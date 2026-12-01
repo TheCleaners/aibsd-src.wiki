@@ -81,6 +81,10 @@ GPL code. [DRM integration](DRM-integration#shadowing-headers).
 a rump kernel when it has none of its own.
 [Testing](Testing#rump-pitfalls).
 
+**ioctl window** (a) — while a Linux ioctl runs, the range of the kernel
+buffer holding its argument, which `copy_from_user`/`copy_to_user`
+serve from the buffer. [Compat layer](Linux-compatibility-layer).
+
 **IPL** (N) — interrupt priority level; what a spin mutex blocks.
 [Kernel basics](Kernel-programming-basics#execution-contexts).
 

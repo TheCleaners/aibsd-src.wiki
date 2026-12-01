@@ -27,6 +27,30 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`sys/lwp.h`** — `LP_MUSTJOIN`, `LW_SYSTEM`, `l_nopreempt`, `l_name`,
   `l_private`; `curlwp` is `curcpu()->ci_curlwp` (rump overrides it).
 
+### Descriptors and files
+
+- **`sys/file.h`** — `struct file` (`f_ops`, `f_flag`, `f_type`,
+  `f_data` = `f_undata.fd_data`), `struct fileops` (`fo_read`,
+  `fo_write`, `fo_ioctl`, `fo_fcntl`, `fo_poll`, `fo_stat`, `fo_close`,
+  `fo_kqfilter`, `fo_restart`, `fo_mmap`, ...), defaults
+  `fnullop_fcntl/poll/kqfilter/restart`, `fbadop_*`; `DTYPE_MISC`;
+  `FOF_UPDATE_OFFSET`.
+- **`kern/kern_descrip.c`** — `fd_alloc(p, want, &fd)` reserves a
+  number only; `fd_allocfile(&fp, &fd)` a number **and** a `file_t`
+  (from a private pool: no public way to get just a `file_t`);
+  `fd_affix(p, fp, fd)` installs; `fd_abort(p, fp, fd)` (fp may be
+  NULL) gives a reservation back; `fd_getfile(fd)`/`fd_putfile(fd)`
+  hold a descriptor; **`fd_close(fd)` must be called with the
+  descriptor held by `fd_getfile`** and releases that hold (gotcha);
+  `fd_set_exclose(l, fd, on)`; `fd_clone()` for cloning devices.
+- **`kern/sys_generic.c`, `sys_ioctl()`** — copies `IOC_IN` arguments
+  into a kernel buffer, zeroes `IOC_OUT` ones, and for `IOC_VOID`
+  commands stores the user's argument itself in the buffer
+  (`*(void **)data = SCARG(uap, data)`); handles `FIONBIO` in
+  `fp->f_flag` (`FNONBLOCK`) and passes it on.
+- **`uvm/uvm_extern.h`** — `VMSPACE_IS_KERNEL_P(vm)`;
+  `VM_MAXUSER_ADDRESS` bounds user addresses.
+
 ### specificdata
 
 - **`kern/subr_specificdata.c`** — `specificdata_setspecific()`

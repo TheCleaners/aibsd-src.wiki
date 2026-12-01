@@ -338,6 +338,51 @@ as in FreeBSD's LinuxKPI, Linux code gets its own `struct device`:
   and drvdata lives in the device, so `pci_get_drvdata(pdev)` and
   `dev_get_drvdata(&pdev->dev)` agree.
 
+### Files — `<linux/fs.h>`, `<linux/file.h>`, `linux_file.c`
+
+NetBSD and Linux both have a `struct file`, and Linux code reaches into
+fields NetBSD's lacks (`private_data`, `f_op`, `f_mapping`).  As with
+devices, Linux code gets its own: `<linux/file_netbsd.h>` includes
+the NetBSD headers that use `struct file` (`sys/file.h`, `filedesc.h`,
+`vnode.h`), then defines `file` as `linux_file`; the DRM build
+force-includes it.  NetBSD's stays reachable as `file_t`.
+
+- **A Linux file** has Linux's fields, its own reference count and an
+  inode (all anonymous files share one).  `fput()` releases it through
+  `f_op->release` — at once if the caller may sleep, else from a
+  workqueue, as Linux defers it.
+- **Descriptors, Linux's way.**  Linux reserves a number
+  (`get_unused_fd_flags`), creates the file independently, then
+  installs it (`fd_install`) or gives the number back
+  (`put_unused_fd`).  NetBSD's `fd_allocfile()` takes a number *and* a
+  `file_t` (there is no public way to get one without the other), so
+  the reservation keeps both on the calling task; `fd_install` turns
+  the `file_t` into one whose fileops (`linux_fileops`) call the Linux
+  `file_operations`, and affixes it (`fd_affix`); `put_unused_fd`
+  aborts it (`fd_abort`).  The `file_t` then holds the file's
+  reference, dropped when NetBSD closes it; `dup` and `fork` share the
+  `file_t`.
+- **The ioctl window.**  NetBSD's `sys_ioctl` copies an ioctl's
+  argument into a kernel buffer before calling the driver; Linux
+  drivers expect a user pointer and copy themselves (`drm_ioctl`
+  does).  So the Linux ioctl is handed the kernel buffer's own address
+  as its "user" pointer, and while it runs the task records the
+  buffer: `copy_from_user`, `copy_to_user`, `strncpy_from_user` and
+  `clear_user` serve that range from it.  A kernel address is never a
+  valid user address, so there is no ambiguity, and user pointers
+  embedded in the argument (arrays) still go to `copyin`/`copyout`.
+  Commands without a payload (`IOC_VOID`) get the user's argument,
+  which `sys_ioctl` stores in the buffer.  (After FreeBSD's LinuxKPI,
+  which uses a fake address range instead.)
+- **poll**: a file's `poll` method calls `poll_wait()` for each wait
+  queue that can make it ready; that attaches the file's `selinfo` to
+  the queue, whose wakeups already `selnotify` it.  Release detaches
+  the file from its queues *before* calling the driver's `release`,
+  which may free them.
+- Not yet: `mmap` (with GEM storage) and kqueue.  dma-bufs and sync
+  files still use the 5.6 design, where they *are* NetBSD files; they
+  move onto Linux files next.
+
 ### Tasks — `<linux/sched.h>`, `<linux/pid.h>`, `linux_sched.c`
 
 Linux code reads `current->comm`, `->group_leader`, `->flags`,
@@ -426,8 +471,9 @@ that, so, as in FreeBSD's LinuxKPI:
   scatterlist is NetBSD-shaped; with unedited Linux code they must
   take `struct device *` (the tag stored in the compat device, as
   LinuxKPI's `dma_priv`) and use Linux's scatterlist layout.
-- **File layer**: following LinuxKPI, a separate Linux-shaped
-  `struct linux_file`, an adapter `fileops`, and the fd
-  reserve/install/abort sequence on `fd_allocfile`/`fd_affix`/`fd_abort`.
+- **dma-bufs and sync files on Linux files**: `dma_buf->file` must be
+  a Linux file (`drm_prime.c`), and `sync_file_create()` must take only
+  the fence; both still use the 5.6 NetBSD-file design.
+- **mmap and kqueue for Linux files** (mmap comes with GEM storage).
 - **GPL-only helpers** to replace with BSD-licensed versions, starting
   with `drm_managed`.
