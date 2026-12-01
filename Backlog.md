@@ -58,6 +58,9 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | No VRAM cgroups (dmem) | no per-group VRAM limits |
 | Xen dom0 not detected | GPU passthrough paths for dom0 are not taken |
 | A failed module load leaves an extra reference on its dependency | the dependency cannot be unloaded until reboot (to investigate) |
+| Threads made with Linux's `kthread_run` are woken by `kthread_stop` only from `schedule_timeout`; one blocked in `wait_event` notices on its next wakeup or timeout | stopping such a thread can take as long as its poll interval |
+| Statically defined rate limits (`DEFINE_RATELIMIT_STATE`) get the default 5 second interval: their interval is written with `HZ`, not a constant here | a static limit with another interval behaves as if it were 5 seconds |
+| `__MUTEX_INITIALIZER` cannot initialize a NetBSD mutex; each such mutex needs `mutex_init` from glue (amdgpu's `mgpu_info.mutex` has it) | a new static mutex inside a structure must be added to its driver's glue |
 
 ## Driver features configured off
 
@@ -79,6 +82,13 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
 amdgpu first; then i915 (needs `i915_mm.c` handled and shmem GEM),
 radeon, nouveau, vmwgfx; Rust drivers (nova) if a GPU generation would
 otherwise go unsupported.
+
+## Build tooling
+
+| Problem | Effect | Way forward |
+|---|---|---|
+| `ctfmerge` crashes merging amdgpu's objects: deterministic (also single-threaded), not a stack-size limit (crashes with a 256 MiB stack too) -- runaway recursion in its type comparison (`equiv_node`/`equiv_su`) | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data; a kernel with amdgpu built in would hit the same crash | bisect the inputs to the type that triggers it, fix the comparison, report upstream with the reduced case; or move to illumos's libctf-based merger |
+| `ctfmerge` parallelizes poorly: ~2.6 cores on average; the final pairwise reduction is nearly serial | slow CTF merges for large modules and kernels | the same refresh; FreeBSD's pending fix for a FIFO race in this code (PR 290958) does not apply to the crash above |
 
 ## Testing
 
