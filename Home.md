@@ -99,7 +99,9 @@ pointers, to be written out.
     - `proc`/`lwp`, specificdata, kthreads and joining, exit order;
       Linux tasks, pids, kthreads; per-LWP tasks in the compat layer
 11. **[Devices and drivers](Devices-and-drivers)** [written]
-    - autoconf (`cfdriver`, `cfattach`, `device_t`, softc, deferred
+    - why devices form a tree, enumerated vs described hardware,
+      matching and binding, why detaching is the hard part; autoconf
+      (`cfdriver`, `cfattach`, `device_t`, softc, deferred
       attach, references); Linux's driver model (kobject, device,
       driver, bus, class, devres); the two `struct device`s
 12. **[Files, descriptors and device nodes](Files-descriptors-and-device-nodes)** [written]
@@ -109,8 +111,11 @@ pointers, to be written out.
       `/dev/dri`; select/poll, kqueue, epoll, and kqueue on Linux poll
       methods
 13. **[PCI](PCI)** [written]
-    - attach args, config space, BARs and `bus_space(9)`, interrupts
-      and MSI, `struct pci_dev` built on NetBSD
+    - how PCI Express works: topology, config space (mechanism #1,
+      ECAM), enumeration, BAR sizing and windows, posted writes and
+      read flushes, MSI/MSI-X as memory writes, resizable BAR, links;
+      attach args, `bus_space(9)`, interrupts, `struct pci_dev` built
+      on NetBSD
 14. **[Virtual memory, from the ground up](Virtual-memory)** [written]
     - address spaces, map entries, UVM's two layers (objects, amaps of
       anons), copy-on-write, the fault path and its locking, the life of

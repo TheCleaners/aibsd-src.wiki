@@ -296,6 +296,15 @@ upstream-offerable.
    is below the top of RAM (32-bit-only devices on large machines).
    Modern GPUs address 40+ bits and do not hit it; implement when one
    does (or with an IOMMU, item to scope then).
+9. **Resizable BAR**: amdgpu enlarges its VRAM BAR
+   (`pci_resize_resource`) so the CPU can reach all of video memory;
+   NetBSD's PCI code can read the capability but not resize a BAR or
+   the bridge windows above it.  Without it a GPU keeps the BAR size
+   the firmware chose: all of VRAM when the firmware's resizable-BAR
+   setting is on, 256 MiB otherwise, which costs performance (buffers
+   must be moved into the window to be reached).  Needs BAR and
+   bridge-window reassignment in `dev/pci`; scope when the attach
+   path runs on real hardware.
 
 ## Other open questions
 

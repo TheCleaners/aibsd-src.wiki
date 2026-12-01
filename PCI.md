@@ -2,7 +2,8 @@
 
 *Part III of the [system development guide](Home).*
 
-Nearly every GPU is a PCI (Express) device.  This chapter shows how a
+Nearly every GPU is a PCI (Express) device.  This chapter explains how
+PCI Express works, then shows how a
 PCI device is found, configured and talked to on NetBSD and on Linux,
 and how a Linux driver's `struct pci_dev` is built on NetBSD.  Read
 [devices and drivers](Devices-and-drivers) first.
@@ -24,6 +25,111 @@ Whatever the OS, a PCI function has:
   address, one or many vectors, never shared);
 - **bus mastering**: the device reads and writes system memory by
   itself (DMA), which must be enabled in the command register.
+
+## How PCI Express works
+
+PCI was a shared parallel bus; PCI Express replaced the wires with
+serial point-to-point **links** but kept PCI's software model, so an
+operating system still sees buses, bridges and functions.
+
+**Topology.**  The **root complex** connects the CPU and memory to the
+PCI world.  Its **root ports** each lead a link to one device: an
+**endpoint** (a GPU, an NVMe drive) or a **switch**, which fans one
+link out to several.  To software, every port is a PCI-to-PCI
+**bridge** with a bus behind it:
+
+```
+ CPU, memory -- root complex
+                  |-- root port (bridge) -- bus 1 -- GPU 01:00.0 (+ 01:00.1 audio)
+                  |-- root port (bridge) -- bus 2 -- switch upstream port (bridge)
+                                                         |-- downstream port -- bus 4 -- NVMe 04:00.0
+                                                         |-- downstream port -- bus 5 -- NIC 05:00.0
+```
+
+A function is named **bus:device.function**: up to 256 buses, 32
+devices per bus, 8 functions per device.  A GPU is typically function
+0, and its HDMI/DisplayPort audio controller function 1 of the same
+device.
+
+**Configuration space** is how software identifies and sets up a
+function.  Two ways to reach it:
+
+- the legacy *mechanism #1*: write the bus/device/function/register to
+  I/O port `0xCF8`, then read or write the data at `0xCFC` -- 256 bytes
+  per function, one access at a time, through a global pair of ports;
+- **ECAM** (enhanced configuration access, "MMCONFIG"): all of it
+  mapped as memory, 4 KiB per function, at
+  `base + (bus << 20 | device << 15 | function << 12 | register)`,
+  with the base from the ACPI **MCFG** table.  It is needed for the
+  extended space above 256 bytes, where PCI Express keeps its
+  extended capabilities (AER error reporting, resizable BARs,
+  SR-IOV).
+
+NetBSD's x86 code uses mechanism #1 (`arch/x86/pci/pci_machdep.c`)
+and ECAM when ACPI provides MCFG (`dev/acpi/acpi_mcfg.c`).
+
+**Enumeration.**  To find what is there, software reads the vendor ID
+of every possible device on bus 0 (`0xFFFF` means nothing), and for
+each bridge assigns its *secondary* and *subordinate* bus numbers and
+scans the bus behind it, recursively.  The firmware usually has done
+this already; the OS walks what it finds.
+
+**BARs and address assignment.**  A function's **base address
+registers** say how big each of its windows is and where it is.  The
+size is found by writing all ones to a BAR and reading it back: the
+bits that stay zero are the size (a 256 MiB BAR reads back with its
+low 28 address bits clear).  Low bits of the BAR describe the window:
+I/O or memory, 32- or 64-bit (a 64-bit BAR uses two registers),
+**prefetchable** (reads have no side effects, so the CPU may combine
+and prefetch -- true for video memory, false for registers).  Someone
+then writes an address into each BAR, and every bridge on the path
+gets a window (I/O, memory, prefetchable memory) that contains its
+children's BARs.  Firmware does this at boot; operating systems may
+redo it.  Large windows only fit above 4 GiB, which firmware does only
+with "above 4G decoding" enabled.
+
+**Transactions.**  Links carry **transaction layer packets** (TLPs):
+memory reads and writes, configuration accesses, completions,
+messages.  Two rules matter to drivers:
+
+- **Writes are posted**: the writer does not wait for them to arrive.
+  A register write may sit in a buffer in a switch or the root complex
+  while the CPU moves on.
+- **Reads do not pass earlier writes** in the same direction, and a
+  read needs a completion.  So reading any register of a device after
+  writing others guarantees the writes have reached it.  That is why
+  drivers "flush" with a dummy read before relying on a write -- e.g.
+  before waiting for an interrupt the write was to trigger.
+
+A device that does DMA sends memory TLPs of its own; the **bus
+master** bit in its command register allows it to.
+
+**Interrupts as messages.**  The legacy INTx interrupt is a virtual
+wire (sent as messages on PCIe), shared and level-triggered.  **MSI**
+and **MSI-X** are plain memory writes: the OS gives the function an
+address and a data value, and the function writes that value to that
+address to interrupt.  On x86 the address lies in the local APIC's
+range (`0xFEExxxxx`) and selects a CPU; the data selects the vector.
+MSI-X keeps a table of address/data pairs, one per vector, in one of
+the function's BARs, so a device can have many independent
+interrupts (a GPU: one per engine or ring), never shared.
+
+**Resizable BAR.**  A GPU's video memory is reached through a BAR, but
+the BAR a GPU shows by default is small (256 MiB, a compatibility
+choice), so the CPU sees only a window of its many gigabytes.  The
+*Resizable BAR* extended capability lets software pick a larger size
+-- up to all of VRAM -- if the bridge windows above it can hold it;
+drivers then reach any buffer directly instead of moving it into the
+window ("Smart Access Memory" is AMD's name).  amdgpu asks for it
+(`amdgpu_device_resize_fb_bar` calls `pci_resize_resource`).  NetBSD
+defines the registers (`PCI_EXTCAP_RESIZBAR`) but cannot resize a BAR,
+so on aiBSD a GPU keeps the size its firmware gave it -- which is
+already all of VRAM when the firmware has "resizable BAR" enabled.
+
+**Links.**  A link has a generation (2.5 GT/s per lane for PCIe 1, up
+to 64 GT/s for PCIe 6) and a width (x1 to x16).  Both are negotiated
+at reset and can be lowered to save power; GPU drivers read them from
+the PCI Express capability to report bandwidth and manage power.
 
 ## NetBSD
 

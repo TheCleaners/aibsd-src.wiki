@@ -11,6 +11,70 @@ questions differently.  This chapter explains both, and then how
 aiBSD runs Linux drivers on NetBSD by giving Linux code a convincing
 copy of its own model.
 
+## The ideas underneath
+
+Before the two kernels' answers, the questions they answer.
+
+**Why a tree.**  Hardware is reached *through* other hardware: a GPU
+through a PCI Express port, a USB keyboard through a hub, through a
+USB controller, through PCI.  The parent provides what the child needs
+-- addresses, interrupts, power, a way to send it commands -- and
+when the parent goes, the child goes too.  So every kernel keeps
+devices in a tree that mirrors these dependencies, and the order of
+operations follows it: a parent is set up before its children and
+taken down after them; children are suspended before their parent and
+resumed after it.  NetBSD's autoconf attaches from the root down and
+detaches and suspends leaves first (`DEVITER_F_LEAVES_FIRST`),
+resuming from the root (`DEVITER_F_ROOT_FIRST`, `kern/kern_pmf.c`).
+
+**Who finds the hardware.**  Some buses describe themselves: PCI and
+USB devices carry identifiers that software can read
+(vendor/product, class), so the bus driver *enumerates* its children
+and asks drivers which of them they can handle.  Other hardware cannot
+be discovered by probing -- the devices inside a laptop's chipset or
+an ARM system-on-chip, legacy ports -- and is *described* by firmware
+instead: the ACPI namespace on PCs, a device tree on ARM and RISC-V.
+For those, the "bus" is the firmware description, walked by its own
+driver (`acpi`, `fdt`), which offers each described device to drivers
+the same way.
+
+**Matching and binding.**  A driver says what it handles: a list of
+identifiers (Linux's `pci_device_id` tables, ACPI and device-tree
+"compatible" strings) or a match function that looks at the device
+(NetBSD's `match`).  The framework offers each new device to the
+candidate drivers, picks one, and *binds* them: the driver's attach
+or probe routine runs and takes over the device.  Matching must not
+touch the hardware beyond reading identifiers; attaching may do
+anything, may fail, and must then leave nothing behind.
+
+**Why detaching is the hard part.**  Attaching starts from nothing;
+detaching must undo everything the device has become part of while
+other code may still be using it:
+
+- **open files**: a process may hold the device's node open and call
+  `read`, `ioctl` or `poll` on it at any moment;
+- **mappings**: a process may have device memory or buffers mapped,
+  and touch them without any system call at all;
+- **work in flight**: interrupts, timers, workqueue items, DMA the
+  device is still doing;
+- **other drivers**: children, and drivers that hold references (a
+  display using a GPU's output, a DMA buffer shared with another
+  device).
+
+A kernel therefore detaches in stages: first stop new use (mark the
+device gone, refuse new opens), then make existing users fail cleanly
+(revoke open files, unmap mappings so the next access faults and
+gets an error), then wait for in-flight work, and only then free the
+state.  NetBSD has pieces for each stage: `activate(DVACT_DEACTIVATE)`
+to mark the hardware gone, `vdevgone()` to revoke every open vnode of
+the device's minor numbers, localcount(9) references that
+`config_detach` waits for.  Linux DRM wraps every entry point in
+`drm_dev_enter()`/`drm_dev_exit()` (an SRCU read section) so that
+`drm_dev_unplug()` can wait for all of them, and unmaps user mappings
+with `unmap_mapping_range()`.  Graphics makes this especially hard
+because so much of a GPU is shared: buffers mapped into processes,
+fences other drivers wait on, a console on top of it.
+
 ## NetBSD: autoconfiguration
 
 NetBSD's device framework is called **autoconf** (autoconf(9)).  It

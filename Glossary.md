@@ -5,6 +5,8 @@
 Terms used in this guide, with where to read more.  (L) marks Linux
 terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 
+
+
 **acquire, release** — memory-ordering guarantees: a release store
 makes earlier writes visible before it, an acquire load keeps later
 accesses after it; paired, they publish data between CPUs.  See
@@ -104,6 +106,10 @@ Linux's Kbuild makefile.
 runs hooks on device attach/detach.
 [State and events](Exporting-state-and-events).
 
+**ECAM (MMCONFIG)** — memory-mapped PCI configuration space, 4 KiB per
+function, located by the ACPI MCFG table; needed for PCI Express
+extended capabilities.
+
 **fence (dma_fence)** (L) — a one-shot signal that some GPU work has
 finished. [Compat layer](Linux-compatibility-layer).
 
@@ -173,6 +179,11 @@ undefined behaviour.
 **`MKDRM_GPL`** (a) — the planned build switch for GPL-only DRM files
 (default yes).
 
+**MSI, MSI-X** — message-signalled interrupts: the device interrupts by
+writing a value to an address the OS gave it (on x86, in the local
+APIC's range).  MSI-X keeps one address/data pair per vector in a table
+in a BAR.
+
 **page daemon** — UVM's reclaim thread (`uvm_pageout`): keeps free
 memory above its target by paging out inactive pages; allocating threads
 wait for it rather than reclaiming themselves.
@@ -195,6 +206,10 @@ aperture.
 
 **pmf** (N) — NetBSD's power-management framework. [Power](Power-management).
 
+**posted write** — a PCI write the sender does not wait for; it may sit
+in buffers along the way.  A later read from the same device cannot
+overtake it, so reading a register flushes earlier writes.
+
 **probe** (a) — the local syntax-check tool ranking DRM sources' first
 errors. [Testing](Testing).
 
@@ -214,6 +229,14 @@ that page tables appear as a window of virtual memory (`PTE_BASE`,
 
 **reservation object (dma_resv)** (L) — the set of fences attached to a
 buffer, with how each uses it. [Compat layer](Linux-compatibility-layer).
+
+**resizable BAR** — a PCI Express capability letting software enlarge a
+BAR -- for a GPU, to expose all of VRAM instead of a 256 MiB window. 
+Not supported by NetBSD's PCI code (planned core change).
+
+**root complex, root port** — where PCI Express meets the CPU and
+memory; each root port leads one link to an endpoint or a switch, and
+appears to software as a PCI-to-PCI bridge.
 
 **rump kernel** (N) — NetBSD kernel code running in a user process;
 used for unit tests, including on Linux hosts.
@@ -280,4 +303,3 @@ shmem pages are wirings.
 **write-combining (WC)** — a caching mode where writes are buffered
 and sent in bursts, reads uncached; used for mapping GPU buffers.
 Mixing WC and cached mappings of one page is undefined on some CPUs.
-
