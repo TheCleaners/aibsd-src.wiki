@@ -338,10 +338,23 @@ GNU `void *` arithmetic, casts away `const`, initializes non-`const`
 `-Wmaybe-uninitialized` off.  Since `dist/` is not edited, upstream
 files are compiled with Linux's profile (`DRM_LINUX_CWARNFLAGS`),
 which `drm2netbsd` emits per upstream file; our own compat and glue
-code keeps NetBSD's warnings.  `-Wformat` is off for upstream files
-too: Linux prints `u64` with `%llu`, and our `u64` must be `uint64_t`
-(`unsigned long` on 64-bit NetBSD) because Linux code mixes the two
-types through pointers.
+code keeps NetBSD's warnings.  `-Wformat` is off for upstream files.
+
+**Integer model.**  C fixes only minimum sizes, so each system picks a
+model.  Linux and NetBSD agree on the sizes (64-bit `long` and pointers
+on 64-bit machines) but not on one type: Linux's 64-bit integers
+(`u64`, `s64`, and even `uint64_t`) are `long long` on every
+architecture, while NetBSD's `int64_t` is `long` on 64-bit ones.  The
+two have the same size and representation but are different types, and
+Linux code mixes them freely, also through pointers: DC passes a
+`uint64_t *` where it declares `long long *`.  Turning the resulting
+errors off would hide real pointer mistakes too, so DRM sources are
+compiled with Linux's model instead.  NetBSD takes `int64_t` from the
+compiler's `__INT64_TYPE__` (`sys/common_int_types.h`), and
+`<linux/compiler_types.h>`, force-included first, redefines it as
+`long long`.  Within DRM sources NetBSD's 64-bit types are Linux's; the
+ABI is unchanged.  NetBSD's `PRIu64` still says `"lu"`, so our own code
+prints 64-bit values with `%llu` and a cast.
 
 ## Glue status (7.3)
 
