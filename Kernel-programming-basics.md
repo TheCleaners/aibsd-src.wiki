@@ -181,8 +181,8 @@ consumer's later reads.  The fences membar_ops(9) `membar_release()` /
 **Linux names.**  `atomic_t` with `atomic_inc`, `atomic_dec_and_test`,
 `atomic_cmpxchg`...; `READ_ONCE`/`WRITE_ONCE` (relaxed);
 `smp_load_acquire(p)` and `smp_store_release(p, v)` (both take a
-pointer, like NetBSD's — the compat layer's first version of
-`smp_store_release` got that wrong); `smp_mb()`, `smp_rmb()`, `smp_wmb()`;
+pointer, like NetBSD's — an easy mistake when mapping
+`smp_store_release`); `smp_mb()`, `smp_rmb()`, `smp_wmb()`;
 `smp_mb__before_atomic()`.  The compat layer maps them in
 `<linux/atomic.h>`, `<linux/compiler.h>` and `<asm/barrier.h>`.
 

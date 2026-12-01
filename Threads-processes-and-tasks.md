@@ -44,9 +44,8 @@ The thread runs `func(arg)` and ends by calling `kthread_exit(0)`.
 code should be MP-safe).  With `KTHREAD_MUSTJOIN`, the thread waits in
 `kthread_exit` until someone calls `kthread_join`, so the joiner can
 rely on the LWP still existing; without it, the LWP is freed as soon
-as it exits and must not be touched.  (Rump kernels did not implement
-the join handshake until aiBSD fixed it; see
-[testing](Testing#what-testing-has-caught).)
+as it exits and must not be touched.  (In rump kernels before
+aiBSD's fix, `kthread_join` did not wait for this handshake.)
 
 kthread(9) is for long-lived threads.  For work items, use
 workqueue(9) (a pool of threads running queued work), softint(9)

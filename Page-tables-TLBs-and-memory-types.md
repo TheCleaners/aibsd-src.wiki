@@ -106,7 +106,7 @@ done.  The `pte` argument tells it whether the entry was global (then
 all CPUs, not only those running the pmap) and whether it was a large
 page.  The rule of thumb: **after changing or removing a live entry,
 shoot down every address whose translation went through it** — the
-last part is the one that bites (see the case study).
+last part is the one that bites (see [the pitfall](#pitfall-stale-translations-of-page-tables)).
 
 CPUs may also fill TLBs **speculatively**: a translation can be cached
 for an address the program never actually reached.  Never assume an
@@ -306,54 +306,46 @@ and PAT): only write-back is accepted.  i386 and KASAN/KMSAN kernels
 have no direct map: modes are recorded and enforced, there is nothing
 to split.
 
-## Case study: the stale recursive translation
+## Pitfall: stale translations of page tables
 
-The first version passed every test once.  A loop running all of them
-thousands of times panicked after a few minutes:
+The TLB caches translations of *every* virtual address, including the
+addresses through which the kernel reads page tables.  Changing a page
+table's shape therefore needs a shootdown of the window onto it, not
+only of the addresses it maps.
 
-```
-panic: kernel diagnostic assertion "opte & PTE_P" failed:
-    file ".../pmap_cacheattr.c", line 232 va 0xffff875177c00000 not mapped
-```
+Splitting a direct-map large page shows the trap:
 
-Step 4 had read the 4 KiB entry of a page it had just split — and
-found it not present.  The address was the *first* page of a 2 MiB
-region.  What happened:
-
-- The code read the entry through the recursive mapping:
+- The kernel can read a 4 KiB entry through the recursive mapping, at
   `PTE_BASE + pl1_i(va)`.
-- Before the split, the L2 entry was a large page.  Through the
-  recursive window, the address `PTE_BASE + pl1_i(va)` therefore
-  translated to the region's **first data page** (bit 7, `PS`, read as
-  the PAT bit at the last level) — and that translation was global,
-  because the large page was.
-- Some CPU had that translation in its TLB — possibly only
-  speculatively.  Step 3 shot down `va` (the direct-map address) but
-  not `PTE_BASE + pl1_i(va)` (its page table's address in the
-  recursive window).
-- After the split, that CPU read "the page table" and got the data
-  page: here zeros, so "not present".  Worse, the compare-and-swap in
-  step 4 would have *written* into the data page whenever its contents
-  happened to look like a valid entry — silent memory corruption.
+- While the L2 entry is still a large page, that window address does
+  not point at a page table at all: the walk stops one level early,
+  so it translates to the region's **first data page** (bit 7, `PS`,
+  read as the PAT bit at the last level) — and globally, because the
+  large page is global.
+- Any CPU may hold that translation, even only speculatively.  A
+  shootdown of `va` (the direct-map address) does not remove it.
+- After the split, such a CPU reading "the page table" through the
+  window reads the data page.  If it holds zeros, the entry looks not
+  present:
 
-The fix has two parts: the split now also shoots down the recursive
-window's address of the new page table, and direct-map entries are
-read and written through the **direct map of the page-table page**,
-an alias that is always a plain 4 KiB mapping and never changes size.
-FreeBSD's `pmap_demote_pde` invalidates the same address, for the same
-reason.  Afterwards: 300 rounds of eight cases (19.7 million mode
-changes, 1209 splits) without a failure.
+  ```
+  panic: kernel diagnostic assertion "opte & PTE_P" failed:
+      file ".../pmap_cacheattr.c", line 232 va 0xffff875177c00000 not mapped
+  ```
 
-Lessons:
+  If it happens to look like a valid entry, a compare-and-swap on it
+  writes into the data page — silent memory corruption.
 
-- **A page-table change invalidates more than the address you were
-  thinking of**: every address whose translation went *through* the
-  changed entry, including the recursive window's.
-- **Stress tests find what single runs cannot**, and assertions turn
-  silent corruption into a crash with a line number.
-- **Run kernel stress loops detached** and check `uptime` afterwards:
-  a panic reboots the VM, and a loop driven over SSH simply hangs
-  ([Testing](Testing)).
+Two measures avoid it, and `pmap_cacheattr.c` takes both: a split also
+shoots down the window address of the new page table, and direct-map
+entries are read and written through the **direct map of the
+page-table page**, an alias that is always a plain 4 KiB mapping and
+never changes size.  FreeBSD's `pmap_demote_pde` invalidates the same
+address for the same reason.
+
+Bugs of this kind are rare and timing-dependent: they need a CPU to
+hold the stale entry at the wrong moment, so only long stress loops on
+several CPUs show them.
 
 ## Try it
 

@@ -121,7 +121,7 @@ pointers, to be written out.
     - x86-64 paging and entry bits, large pages, TLBs and shootdowns,
       PAT/MTRR memory types and the aliasing rule; NetBSD's pmap, the
       recursive mapping and the direct map; per-page cache attributes
-      (M0) as worked example; case study: a stale recursive translation
+      (M0) as worked example; pitfall: stale translations of page tables
     - Reading: Intel SDM vol. 3 ch. 4 and 11; FreeBSD's amd64 pmap
 16. **[Firmware](Firmware)** [written]
     - `firmload(9)` vs `request_firmware()`
@@ -197,10 +197,9 @@ pointers, to be written out.
     - Booting a built image in the VM; running tests unattended;
       collecting results over the serial console
     - The dev VM: install once, copy and run tests over ssh
-30. **What testing has caught so far** [notes]
-    - Augmented-erase propagation bug; interval-tree overlap bug in trunk;
-      inverted `str_has_prefix`; xarray, fence and fence-array bugs;
-      two bugs in rump itself
+30. **What each kind of test finds** [written]
+    - Contracts, locking, randomized models, postconditions, stress
+      loops, a second kernel, pmap stress, module loading
 
 ## Part VII — Working with upstreams
 

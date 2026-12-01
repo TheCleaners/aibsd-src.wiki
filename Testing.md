@@ -116,7 +116,7 @@ test programs, copies them in and runs them with `atf-run | atf-report`
 about two seconds per cycle.  Reinstall the image only after changes
 outside the tests (libc, the rump libraries).
 
-Details that cost time: the extra-files mechanism of the image build
+Image-build details: the extra-files mechanism of the image build
 cannot create directories (ship files under `/etc` and move them from
 `rc.local`); images built one after another reuse the work directory,
 so give every image variant the same file list and vary only the
@@ -125,8 +125,8 @@ too — take the newest one for the VM's MAC address.
 
 ## Rump pitfalls
 
-Things that are true of a rump kernel and not of the real one, each of
-which made a test fail or hang:
+Things that are true of a rump kernel and not of the real one; each
+can make a test fail or hang:
 
 - **Two virtual CPUs by default**, set with `RUMP_NCPU` before
   `rump_init()` (the drm test programs ask for 8).  Virtual CPUs are
@@ -168,15 +168,11 @@ which made a test fail or hang:
   detached (`nohup sh loop.sh > log &`) and are checked afterwards
   *together with `uptime`*: a panic reboots the VM, and a loop driven
   over SSH then just hangs.  `vmstat -e` counters show progress.
-- **Run them on both systems.**  The task-sleep test passed 300 runs
-  in rump on Linux while failing a few times in a thousand on NetBSD
-  (different timing, different clock): three bugs — two in the test
-  (publishing a pointer after announcing it; waking a task that had
-  exited, without holding a reference), one in the code (a timed-out
-  one-tick sleep reported time left, because the tick counter had not
-  visibly advanced).
-- **Run them hundreds of times.**  A failure in 1 run of 75 was a real
-  use-after-free (in rump itself); one run would have passed.
+- **Run them on both systems.**  Rump on Linux and NetBSD differ in
+  timing and clock granularity; a race can pass hundreds of runs on
+  one and fail a few times in a thousand on the other.
+- **Run them hundreds of times.**  A bug that fails one run in 75 is
+  invisible to a single run.
 - **Fork per test** in host harnesses, and give hanging runs a timeout;
   attach gdb to a hung run and look at every thread.
 
@@ -193,48 +189,47 @@ Gotcha: put only the headers under test on the host include path —
 the host's libc includes `<linux/limits.h>` and would pick up the
 compat version.
 
-## What testing has caught
+## What each kind of test finds
 
-- **Augmented erase** kept a stale cached value in the successor node
-  (caught by the randomized harness before commit).
-- **Interval-tree queries** in NetBSD's old compat layer missed
-  intervals starting before the query range (found while
-  reimplementing; reported upstream).
-- **`str_has_prefix`** returned the inverted result (found while
-  reimplementing; reported upstream).
-- **xarray**: `xa_load` under `xa_lock` would have recursed on a spin
-  mutex (7.3 does this in `drm_minor_acquire`); `xa_find_after`
-  skipped an entry at the inclusive maximum and could wrap past
-  `ULONG_MAX`; `xa_alloc` leaked a node when the range was full
-  (found while updating; now covered by `t_linux_xarray`).
-- **`xa_store` on an existing key** removed the new node instead of the
-  old one, corrupting the tree — the first VM test run crashed on it.
-  On trunk since 2024; reported upstream.
-- **`dma_fence_wait_any_timeout`** re-checked an element past the end
-  of the array after waking; a `KASSERT` tested a bit number as a mask
-  (found while converting; reported).
-- **Fence arrays**: the member callback asserted the array's lock while
-  running under the member's; the pending count was decremented under
-  two different locks; contexts were truncated to 32 bits (found while
-  converting; reported).
-- **Rump itself**, found by running the stress tests in rump on Linux:
-  a heap overflow in `librumpuser` at every `rump_init()` (copying
-  symbol names into a buffer sized for a string table whose linker
-  shares suffixes; AddressSanitizer), and `kthread_join()` reading the
-  lwp after the joined thread had freed it (rare hangs on a garbage
-  thread handle).  Both reported.
-- **Our own tests**: readers that never slept starved rump's cross-call
-  threads; writers that finished before readers started; a check that
-  relied on rump counting spin mutexes.  See the pitfalls above.
-- **Task sleeping** (`set_current_state`/`schedule_timeout`): passed 300
-  runs in rump on Linux, failed a few times in a thousand on NetBSD —
-  a one-tick timeout reported time left, a test published a pointer
-  after announcing it, and woke a task that had exited.
-- **Per-page cache attributes**: a 300-round kernel stress loop hit a
-  stale TLB translation of the recursive page-table mapping after a
-  direct-map split — page-table writes would have gone to a data page.
-  See the case study in
-  [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types#case-study-the-stale-recursive-translation).
+Different techniques catch different classes of bug; a compat API is
+covered when each class has a test that could see it.
+
+- **Reimplementing against the Linux semantics** (reading Linux's
+  documentation and callers, not the old code) finds wrong contracts:
+  an inverted predicate (`str_has_prefix`), an interval query that
+  misses intervals starting before the range, an off-by-one at an
+  inclusive maximum or a wrap past `ULONG_MAX` (`xa_find_after`), a
+  replaced entry removing the new node instead of the old
+  (`xa_store`), 64-bit identifiers truncated to 32 bits.
+- **Locking contracts** — which lock a caller already holds — show up
+  as recursion on a spin mutex (`xa_load` under `xa_lock`, as
+  `drm_minor_acquire` does) or as a callback asserting a lock it runs
+  without (fence-array callbacks run under the member's lock, not the
+  array's).  `LOCKDEBUG` kernels and assertions on every lock
+  assumption make these fail at once rather than deadlock later.
+- **Randomized comparison with a simple model** (operations on the
+  real structure and on an obviously-correct one, then compare) finds
+  invariant violations: an augmented red-black tree whose cached value
+  goes stale on erase.
+- **Postcondition checks** — memory returned zeroed, inside the DMA
+  mask, mapped where claimed — find arithmetic and plumbing errors,
+  such as a host macro silently changed by a compat redefinition
+  (see [`PAGE_MASK`](Memory-and-DMA#dma)).
+- **Stress loops run hundreds of times** find races that one run never
+  shows: references dropped twice, use after free (in rump itself:
+  `kthread_join()` reading a freed lwp), counters updated under two
+  different locks.  With AddressSanitizer, also plain memory errors
+  (a heap overflow in `librumpuser`).
+- **The same test on another kernel** (rump on Linux, then NetBSD)
+  changes timing and clock granularity: a one-tick timeout that reports
+  time left, a pointer published after it is announced, a wakeup of a
+  task that already exited.
+- **Kernel stress loops** for pmap work find hardware-coherence bugs:
+  stale TLB entries after page-table changes (see
+  [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types#pitfall-stale-translations-of-page-tables)).
+- **Loading the real modules** (a test module that depends on
+  `drmkms_linux`) checks module linkage — link sets, unresolved
+  symbols — which no compile test sees.
 
 ## Running the system tests
 

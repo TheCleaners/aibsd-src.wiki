@@ -162,11 +162,10 @@ and `LINUX_EXITCALLS_RUN()` at unload.
 
 - **No filtering by module name.**  A loadable module's link set holds
   only its own entries; in a built-in kernel the first module to load
-  runs everyone's, as Linux does.  A first design filtered by
-  `KBUILD_MODNAME`, which would have silently skipped entries compiled
-  under another module's flags (many attributes inherit
-  `CPPFLAGS.drmkms`).  Lesson: avoid designs whose failure mode is
-  "nothing happens".
+  runs everyone's, as Linux does.  Filtering by `KBUILD_MODNAME` would
+  silently skip entries compiled under another module's flags (many
+  attributes inherit `CPPFLAGS.drmkms`); designs whose failure mode
+  is "nothing happens" are best avoided.
 - **Exit pairing per translation unit**: `module_exit` runs only if its
   unit had no init, or all its inits succeeded.  A failed init cleans
   up after itself (Linux's rule), so its exit does not run.
