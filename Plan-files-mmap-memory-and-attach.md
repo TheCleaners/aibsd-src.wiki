@@ -205,12 +205,43 @@ shmem; later.
 
 ## Open questions and risks
 
-1. **Cache aliasing.**  Linux changes the kernel direct map's caching
-   for pages it maps WC/UC to user space (`set_pages_array_wc`).
-   NetBSD's x86 pmap has no per-page direct-map attribute change; a
-   WB alias of a WC page is undefined behaviour on some CPUs.  May
-   need x86 pmap work (aiBSD kernel change), or cached mappings only
-   at first.
+1. **Cache aliasing** (x86 only; **decision pending**).  Linux changes
+   the kernel direct map's caching for system pages it maps WC/UC to
+   user space (`set_pages_array_wc/uc`, from `ttm_pool_apply_caching`,
+   which is `#ifdef CONFIG_X86`).  NetBSD's amd64 direct map is 2 MiB
+   write-back pages with no per-page attribute change; a WB alias of a
+   WC page is undefined behaviour on some CPUs.  Two parts:
+   - **Without pmap work (proposed first step).**
+     `amdgpu_bo_support_uswc()` (and radeon's equivalent) return false
+     when `CONFIG_X86_PAT` is not defined: all GTT system memory is
+     then cached and snooped by the GPU — Linux's own supported
+     fallback, costing some streaming-upload speed.  amdgpu's other
+     uncached placements (doorbells, MMIO remap) are device memory, not
+     RAM.  So: drop `CONFIG_X86_PAT` from the three flag lists, and make
+     the compat `set_pages_array_wc/uc` and `set_memory_wc/uc` fail
+     loudly, so a driver that still asks shows up at once.  ARM is not
+     affected: `drm_arch_can_wc_memory()` is false there.
+   - **The pmap work (later: performance, and before i915/xe).**  A
+     machine-dependent `pmap_set_cacheattr(pa, npages, mode)` behind
+     `set_pages_*`/`set_memory_*`: split the containing 2 MiB
+     direct-map page into 4 KiB entries (allocate a page-table page,
+     install it atomically with identical translations, minding
+     large-page-split errata); set PAT bits on the small entries
+     (`pat_init` already programs a WC slot, `pmap_pat_flags` already
+     encodes it); shoot down the TLB on all CPUs (direct-map entries
+     are global); `clflush` the pages when going to WC/UC; record each
+     page's mode in `struct pmap_page` so `kmap`/`vmap` match it and
+     conflicting requests are refused (Linux's memtype tracking);
+     restore WB before pages return to UVM (TTM calls `set_pages_wb`
+     before freeing); no eager re-merge.  Tests: a kernel test that
+     changes a page and checks its PTE, a concurrency stress, AMD and
+     Intel machines.  Rough size: a few hundred lines in a delicate
+     area, about a week plus testing.  i386 has no direct map: mostly
+     bookkeeping there.
+   - Related, smaller: the direct map spans every physical address up
+     to the end of RAM, so with RAM above 4 GiB it includes the PCI
+     window below 4 GiB — a WB alias of 32-bit BARs (effectively UC
+     through firmware MTRRs).  Belongs with the pmap work.
 2. **Shrinkers** need a UVM pagedaemon hook (kernel change) to give
    memory back under pressure.
 3. **pv tracking** missing on some architectures (above).

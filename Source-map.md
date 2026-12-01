@@ -155,6 +155,16 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `uobj->vmobjlock` held; it must unlock all (`uvmfault_unlockall`)
   and `pmap_update()`; `ERESTART` restarts the fault, `ENOMEM` waits
   for memory then restarts.
+- **`arch/x86/x86/pmap.c`** — `pat_init()` (PAT slots: WB, WC, UC-,
+  UC), `pmap_pat_flags()` (`PMAP_WRITE_COMBINE` → `PGC_WC`, ...),
+  `pmap_init_directmap()` (amd64 direct map of 0..end of RAM in 2 MiB
+  `PTE_PS` pages, write-back; covers PCI holes below the end of RAM),
+  `pmap_changeprot_local()` (changes write permission only; no
+  attribute change exists).
+- **Linux 7.3 `amd/amdgpu/amdgpu_object.c`, `amdgpu_bo_support_uswc()`**
+  (MIT) — no WC GTT without `CONFIG_X86_PAT`; `ttm/ttm_pool.c`,
+  `ttm_pool_apply_caching()` — `set_pages_array_wc/uc`, x86 only;
+  `include/drm/drm_cache.h`, `drm_arch_can_wc_memory()` — false on ARM.
 - **`uvm/pmap/pmap_pvt.c`** — `pmap_pv_track(start, size)` (sleeps:
   `kmem_zalloc`), `pmap_pv_untrack`, `pmap_pv_tracked(pa)` (linear
   walk of tracked ranges under pserialize).  Without

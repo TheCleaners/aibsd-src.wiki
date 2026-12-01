@@ -183,8 +183,18 @@ behaviour on some CPUs (corrupted data or machine checks).  Linux
 therefore changes the attribute of the kernel's own mapping first
 (`set_pages_array_wc()`, `set_memory_wc()`).  NetBSD's x86 pmap can
 set attributes per mapping (`PMAP_WRITE_COMBINE` in `pmap_enter`) but
-not change the direct map per page: an open problem for system pages
-mapped WC ([plan](Plan-files-mmap-memory-and-attach#open-questions-and-risks)).
+not change the direct map per page — on amd64 it is built from 2 MiB
+write-back pages (`pmap_init_directmap`).  Changing one page means
+splitting its 2 MiB page, setting PAT bits on the small entry,
+shooting down every CPU's TLB and flushing the page from the caches:
+see the [plan](Plan-files-mmap-memory-and-attach#open-questions-and-risks).
+
+Drivers can be asked not to need it.  amdgpu and radeon only request
+write-combined *system* memory when the kernel says PAT works
+(`CONFIG_X86_PAT`); without it they use cached memory that the GPU
+snoops, Linux's own fallback.  On ARM, DRM never asks
+(`drm_arch_can_wc_memory()`): many ARM platforms ignore PCIe
+"no snoop", so uncached GPU access would lose coherency.
 
 ## Memory pressure
 
