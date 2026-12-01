@@ -339,6 +339,14 @@ including the header, entries or not.  So `LINUX_STATIC_INIT_RUN()`
 and `LINUX_INITCALLS_RUN()` declare their set inside their own braces,
 and only code that runs a set refers to it.
 
+That still leaves a module that runs a set with no entries -- TTM has
+no `module_init`, so its set of init calls is empty.  Running a set
+therefore also adds an *anchor* entry to it, which the run loops skip.
+The anchor points to a sentinel object (`linux_link_set_anchor`), not
+to `NULL`, because the generated linker script (`sys/conf/mkldscript.sh`)
+lists only sets whose entries have relocation records, and a null
+pointer has none.
+
 ### xarray — `<linux/xarray.h>`, `linux_xa.c`
 
 Callers may take `xa_lock()` themselves to make several operations

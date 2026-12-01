@@ -356,8 +356,13 @@ types through pointers.
 - The DRM core links into the `drmkms` module, which loads (running
   DRM's own initialization), unloads and loads again.  `drm_stub.c`,
   which defined `drm_ioctl` in kernels without DRM, is gone: it kept
-  the module from loading.  The TTM module (still 5.6's list of
-  sources), attaching a driver (amdgpu first) and the console bridge
+  the module from loading.
+- TTM: `drmkms_ttm` is Linux's `ttm.ko` built from the upstream
+  sources, plus the GEM helper (`drm_ttm_helper.ko` upstream); NetBSD's
+  5.6 replacements (`ttm_bo_vm.c` as a UVM pager, `ttm_bus_dma.c`) are
+  gone, since 7.3's fault handler runs on the mmap bridge and its page
+  pool on `alloc_pages` and the DMA API.  It loads after `drmkms` and
+  unloads.  Attaching a driver (amdgpu first) and the console bridge
   come next.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
