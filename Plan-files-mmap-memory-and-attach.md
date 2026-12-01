@@ -174,7 +174,7 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
 - Architectures without pv tracking (riscv, sparc64, ...): mapping
   device memory fails with a diagnostic until they have it.
 
-### Pages and DMA (M4) — done except shmem and folios
+### Pages and DMA (M4) — done
 
 - Pages (**done**): `alloc_pages`/`__free_pages` on `uvm_pagealloc` /
   `uvm_pglistalloc`, `struct page` fields overlaid on unused `vm_page`
@@ -191,11 +191,10 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
   [Memory and DMA](Memory-and-DMA#dma).
 - `list_lru` (plain locked lists) and `shrinker` (**done**, on UVM
   reclaim hooks; core change 2), `cc_platform_has` (**done**: false).
-- shmem and folios (**next**): TTM moves idle buffers out to shmem
-  under memory pressure (`ttm_backup`), and GEM shmem drivers keep
-  their buffers there.  Without it TTM cannot give memory back beyond
-  its pools, which users would feel, so shmem files on UVM anonymous
-  objects (with the folio calls 7.3 makes on them) are part of M4.
+- shmem and folios (**done**): shmem files on UVM anonymous objects,
+  page references as wirings, single-page folios.  Tested through real
+  swap (`t_linux_mm shmem_swap`).  See
+  [Memory and DMA](Memory-and-DMA#pages-and-virtual-memory-objects).
 
 ### PCI driver bridge (M5) — done
 

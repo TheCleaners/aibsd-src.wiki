@@ -161,6 +161,13 @@ can make a test fail or hang:
 - **Make sure the threads overlap.**  A writer that finishes in 13 ms
   while readers sleep a 10 ms tick tests little; let writers run until
   every reader has done a minimum number of passes (with a cap).
+- **Swap needs real memory pressure.**  To test that pages go to swap
+  and come back, a test module can hold free pages
+  (`uvm_pagealloc()` in a loop, pausing when it fails) until the page
+  daemon has paged out the object under test -- checked by the object's
+  pages no longer being resident -- then free them all.  Deactivating
+  the object's pages first (`pgo_put(..., PGO_DEACTIVATE)`) makes them
+  the first candidates.  The VM needs swap (`swapctl -a` on a file).
 - **Kernel code that rump cannot run** (pmap, page tables): a test
   kernel module exposing sysctl nodes, driven by an ATF program that
   loads it (`tests/modules/x86_pte_tester` + `t_x86_pte`, and

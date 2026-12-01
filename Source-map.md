@@ -141,6 +141,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
   registry that lets `vunmap`/`iounmap` find a mapping's size.
 - **`common/include/linux/gfp.h`, `slab.h`** — GFP flags; kmalloc
   asks kmem(9) only whether it may sleep.
+- **`drm2/linux/linux_shmem.c`, `drm2/include/linux/shmem_fs.h`,
+  `folio_batch.h`** — shmem files on anonymous objects; folio
+  references as wirings.
+- **`sys/uvm/uvm_object.c`** — `uvm_obj_wirepages()` /
+  `uvm_obj_unwirepages()`: bring an object's pages in and wire them;
+  for anonymous objects also marks them dirty and frees their swap
+  copy.
 - **`sys/uvm/uvm_pdpolicy_clock.c`** — page-queue intents: dequeues are
   batched per CPU and realized later (`uvmpdpol_pagerealize`).
 - **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist

@@ -117,6 +117,30 @@ does; `memremap(MEMREMAP_WB)` of RAM returns the direct map.  A
 `pgprot_t` is a UVM protection ored with a pmap cache mode, which is
 what `pmap_kenter_pa` takes.
 
+**shmem files on UVM anonymous objects** (`linux_shmem.c`).  Linux's
+shmem files are swappable anonymous memory with a file's interface;
+TTM keeps swapped-out buffers in them and GEM's shmem objects live in
+them.  UVM's equivalent is the **anonymous object**
+(`uao_create(size, 0)`): a UVM object whose pager produces zero-filled
+pages on first use and reads pages back from swap, and whose pages the
+page daemon pages out like any anonymous memory.  So a compat shmem
+file is an anonymous Linux file whose inode's `address_space` holds
+such an object (`a_obj`), released with the inode.
+
+Linux holds a page through a **reference count**; UVM keeps a page in
+memory by **wiring** it.  The two meet in `uvm_obj_wirepages()` and
+`uvm_obj_unwirepages()`, which bring a range of an object's pages in
+and wire or unwire them.  `shmem_read_folio_gfp()` wires the page and
+returns it; `folio_put()` unwires it.  Wirings count, so references
+nest, and once the last one is gone the page is an ordinary anonymous
+page again, free to go to swap.  The page's busy bit (`PG_BUSY`) is
+Linux's page lock.
+
+Folios are single pages here: shmem pages are single pages, and TTM
+does not make compound pages.  `struct folio` therefore *is* its page,
+and the folio calls reduce to page calls (`folio_nr_pages()` is 1,
+`folio_index()` is the page's offset in its object).
+
 ## Mapping memory into a process
 
 This is how user space gets at GPU buffers: it `mmap`s the DRM device
