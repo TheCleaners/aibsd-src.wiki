@@ -191,6 +191,11 @@ pointers, to be written out.
 27. **Drivers** [todo]
     - i915, amdgpu, radeon, nouveau, vmwgfx; firmware; Rust drivers
       (nova, tyr) and what supporting them would take
+28. **[GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)**
+    - A GPU as many processors; rings, doorbells and fences
+    - Memory domains, memory types and the GPU's own MMU
+    - Failure handling; code shared across operating systems; what
+      porting it teaches; a reading order
 
 ## Part VI — Testing
 
