@@ -175,6 +175,38 @@ and `LINUX_EXITCALLS_RUN()` at unload.
 - `<linux/init.h>` includes `<sys/module.h>` first: NetBSD declares its
   own `module_init()` there.
 
+### Files from character devices, and kqueue — `linux_file.c`
+
+Linux: a character device is a major number with `file_operations`
+(`register_chrdev`); opening a node creates a `struct file` and runs
+`fops->open(inode, file)`, which may switch the file to other
+operations (`replace_fops`: DRM's stub does, to the driver's).
+NetBSD: a `cdevsw` whose `d_open` clones a descriptor (`fd_clone`).
+
+Implementation: `register_chrdev` records the operations by Linux
+major; `linux_chrdev_open(linux_major, dev, fflags)` is what a cdevsw's
+`d_open` calls: inode for `dev` (so `iminor` is NetBSD's minor), Linux
+file, `open`, `fd_clone`.  A failed open does not call `release`.
+
+**kqueue.**  Linux has none; epoll is built on the poll method.  On
+NetBSD, kqueue is how Wayland compositors wait (through epoll-shim), so
+every Linux file with a poll method supports `EVFILT_READ` and
+`EVFILT_WRITE`:
+
+- Attaching runs `poll` once with a poll table marked `pt_kqueue`, so
+  the file's `selinfo` is attached to the wait queues it uses (as for
+  poll(2), but without registering the thread for select).
+- A wakeup of any of those queues activates the knote (`NOTE_SUBMIT`),
+  without calling `poll`: wakeups can come with spin locks held or from
+  interrupt context, and poll methods may take other locks.
+- When kqueue scans, it re-checks level-triggered knotes with hint 0
+  in thread context; then the filter asks `poll(file, NULL)` for the
+  real state.  A wakeup that finds nothing ready costs one check.
+- Notifications and knote attach/detach are serialized by a per-file
+  spin lock (`f_sellock`, IPL_VM), which `selnotify` requires.
+- Limitation: a wait queue polled by several files notifies only the
+  first (it carries one `selinfo`); `poll_wait` reports it.
+
 ### Wait queues — `<linux/wait.h>`, `linux_wait.c`
 
 Linux: `wait_event*(wq, cond)` sleeps until a C expression becomes

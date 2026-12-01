@@ -213,6 +213,19 @@ marked **(gotcha)** caused a bug or a wasted hour.
   per-VMA objects found by handle; **`linux_page.c`** —
   `lkpi_vmf_insert_pfn_prot_locked()`, and `lkpi_unmap_mapping_range()`
   whose arguments differ from Linux's (callers are patched).
+- **`kern/kern_event.c`** — `filter_event(kn, hint, submitting)`;
+  `knote()` calls filters with the caller's hint and the object lock
+  held (so `KNOTE`/`selnotify` must run under the lock that guards the
+  klist); `kqueue_scan()` re-checks every non-`EV_ONESHOT` knote by
+  calling its filter with hint 0, without `kq_lock` but with the fd
+  table's `fd_lock` and the knote's foplock held (adaptive); register
+  also checks once with hint 0.  `kevent1()` takes `struct kevent_ops`,
+  so kernel code (tests) can use kqueue with kernel buffers.
+- **`kern/sys_select.c`** — `selnotify(sip, events, hint)` runs
+  `KNOTE(&sip->sel_klist, hint)` first; `selrecord_knote` /
+  `selremove_knote` insert/remove on that list.
+- **`etc/MAKEDEV.tmpl`, `drm*`** — `dri/cardN` minor N,
+  `dri/renderD(N+128)` minor N+128: 7.3's minor indices.
 - **condvar(9)** — `cv_timedwait(cv, mtx, ticks)` returns `EWOULDBLOCK`
   on timeout (0 ticks = forever); with a one-tick timeout,
   `getticks()` may not have visibly advanced when it returns, so derive

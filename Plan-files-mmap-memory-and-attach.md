@@ -107,7 +107,13 @@ layer asks "what mode is this page in?" from day one.
   path (forced), stress on all CPUs (both paths), holes.  Still to do:
   real AMD and Intel hardware.
 
-### Files and devices (M1)
+### Files and devices (M1) — done
+
+Done as designed; kqueue added (below).  `drm_cdevsw.c` is now a
+cdevsw whose `d_open` is `linux_chrdev_open(DRM_MAJOR, ...)`;
+`drm_gem_vm.c` is gone (mmap returns `ENODEV` until M2).  Still to do:
+the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
+
 
 - `register_chrdev(major, name, fops)` records `major → fops`
   (today a no-op).  A generic cdevsw `d_open` builds an inode with

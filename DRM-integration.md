@@ -305,5 +305,8 @@ interfaces as of 2025.
 - AGP: removed from the DRM core upstream; NetBSD's `drm_agp_hook.c`
   and the `drmkms_agp` module are gone (set lists mark it obsolete).
   radeon's own AGP code will need Linux's AGP backend API on agp(4).
-- `drm_cdevsw.c`, `drm_gem_vm.c` and the rest: see
+- `drm_cdevsw.c`: a cdevsw opening `/dev/dri` nodes as Linux
+  character device `DRM_MAJOR`; 7.3's `drm_stub_open`/`drm_open` run
+  unchanged.  `drm_gem_vm.c` removed.  Done (M1).
+- The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
