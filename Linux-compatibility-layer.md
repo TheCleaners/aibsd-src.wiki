@@ -120,6 +120,32 @@ file.  First errors matter most: one unknown token inside a struct in
 a header breaks everything after it, so raw error counts mislead.
 Work from the top of that ranking.
 
+Once the first errors are mostly big topics, switch views: collect
+*every* "implicit declaration", "undeclared" and "No such file" across
+all logs and rank those.  Small names (`str_yes_no`, `MINORBITS`,
+`readl`, ...) cluster, and a batch of them unblocks several files at
+once — one such batch took the probe from 57 to 68 of 81.
+
+Checklist for each gap:
+
+1. **Does it already exist?**  Grep the compat headers first: twice the
+   "missing" name was defined, just in a header the file does not
+   reach (`string_helpers.h` had the `str_*` helpers; `bitmap.h` had
+   `bitmap_set`).
+2. **Reach it the way Linux does.**  Linux headers include each other
+   in known chains (`fs.h` → `kdev_t.h`, `of.h` → `property.h`,
+   `vga_switcheroo.h` → `fb.h`, `seq_file.h` → `string_helpers.h` →
+   `string_choices.h`).  Copy the chain — the include lines, not the
+   GPL code — instead of adding the include to the `.c` file, which is
+   pristine anyway.
+3. **Is it a CONFIG question?**  A header that stubs a function when
+   `CONFIG_X` is unset clashes with the `.c` file that defines it.
+   If that file is built, `CONFIG_X` belongs in the three flag lists
+   (`files.drmkms`, `sys/modules/drmkms/Makefile.inc`, the probe).
+4. **Pick the stub kind** by the stub policy above, and say in the
+   header why it is safe.
+5. **Test** whatever has behaviour (not pure declarations).
+
 ## Design notes per API
 
 ### Wait queues — `<linux/wait.h>`, `linux_wait.c`
@@ -469,6 +495,11 @@ that, so, as in FreeBSD's LinuxKPI:
 - **GEM backing storage**: `drm_gem.c` now gets pages through Linux's
   shmem/folio API; the compat layer must provide it on UVM anonymous
   objects.
+- **Big topics left in the probe** (each a design of its own):
+  `platform_device` (HDMI audio/CEC sub-devices), `fb_info` (fbdev
+  emulation), folios/`list_lru` (GEM shmem and TTM pools),
+  `dma_map_sgtable`, the glue's AGP/legacy headers, `drm_device.pdev`
+  in the glue.
 - **`kthread_run` signature**: still NetBSD's extra interlock/wait-queue
   arguments (from the 5.6 GPU scheduler); 7.3 drivers use Linux's, and
   `kthread_stop` should now use `wake_up_process`.

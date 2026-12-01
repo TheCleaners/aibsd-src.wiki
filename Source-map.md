@@ -145,6 +145,11 @@ marked **(gotcha)** caused a bug or a wasted hour.
 ### Time
 
 - **`sys/kernel.h`** — `getticks()`; compat `jiffies` is `getticks()`.
+- **`sys/external/bsd/drm2/drm/files.drmkms`** — the head (makeoptions,
+  `CONFIG_*` defines) is hand-kept; the file list below is generated
+  by `drm2netbsd`.  The same `CONFIG_*` set is in
+  `sys/modules/drmkms/Makefile.inc` and the probe: keep all three in
+  step.
 - **condvar(9)** — `cv_timedwait(cv, mtx, ticks)` returns `EWOULDBLOCK`
   on timeout (0 ticks = forever); with a one-tick timeout,
   `getticks()` may not have visibly advanced when it returns, so derive
