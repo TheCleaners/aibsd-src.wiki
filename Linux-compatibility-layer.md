@@ -148,6 +148,33 @@ Checklist for each gap:
 
 ## Design notes per API
 
+### Init calls — `<linux/init.h>`, `linux_static_init.c`
+
+Linux: `module_init(fn)` runs when a module loads (or, built in, at
+the "device" initcall level); `core_initcall`, `subsys_initcall`, ...
+run earlier levels; `module_exit(fn)` runs at unload.  Drivers and the
+DRM core (`drm_core_init`) do their setup there.
+
+Implementation: each macro adds an entry to the link set
+`linux_initcalls`; a NetBSD module runs the set when it loads
+(`LINUX_INITCALLS_RUN()`), by level then link order, each entry once,
+and `LINUX_EXITCALLS_RUN()` at unload.
+
+- **No filtering by module name.**  A loadable module's link set holds
+  only its own entries; in a built-in kernel the first module to load
+  runs everyone's, as Linux does.  A first design filtered by
+  `KBUILD_MODNAME`, which would have silently skipped entries compiled
+  under another module's flags (many attributes inherit
+  `CPPFLAGS.drmkms`).  Lesson: avoid designs whose failure mode is
+  "nothing happens".
+- **Exit pairing per translation unit**: `module_exit` runs only if its
+  unit had no init, or all its inits succeeded.  A failed init cleans
+  up after itself (Linux's rule), so its exit does not run.
+- `KBUILD_MODNAME` labels messages; it is `-DKBUILD_MODNAME_ID=<name>`
+  (a bare token: config(1) mangles quotes) turned into a string.
+- `<linux/init.h>` includes `<sys/module.h>` first: NetBSD declares its
+  own `module_init()` there.
+
 ### Wait queues — `<linux/wait.h>`, `linux_wait.c`
 
 Linux: `wait_event*(wq, cond)` sleeps until a C expression becomes

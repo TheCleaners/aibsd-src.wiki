@@ -297,3 +297,15 @@ architectures without Rust, source-only bootstrap, release cadence)
 are mostly about the whole port list.  NetBSD itself does not plan
 kernel Rust; FreeBSD has userland Rust work and was preparing kernel
 interfaces as of 2025.
+
+## Glue status (7.3)
+
+- `drm_module.c`: runs static initializers and init calls, then
+  sysctl; attaches the cdevsw.  Done.
+- AGP: removed from the DRM core upstream; NetBSD's `drm_agp_hook.c`
+  and the `drmkms_agp` module are gone (set lists mark it obsolete).
+  radeon's own AGP code will need Linux's AGP backend API on agp(4).
+- `drm_cdevsw.c`, `drm_gem_vm.c`: to be replaced by opening `/dev/dri`
+  nodes as Linux files (`drm_stub_fops` → driver fops) and mmap through
+  `f_op->mmap` with a `vm_area_struct` backed by a UVM object.
+  (stub)
