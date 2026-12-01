@@ -87,8 +87,28 @@ otherwise go unsupported.
 
 | Problem | Effect | Way forward |
 |---|---|---|
-| `ctfmerge` crashes merging amdgpu's objects: deterministic (also single-threaded), not a stack-size limit (crashes with a 256 MiB stack too) -- runaway recursion in its type comparison (`equiv_node`/`equiv_su`) | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data; a kernel with amdgpu built in would hit the same crash | bisect the inputs to the type that triggers it, fix the comparison, report upstream with the reduced case; or move to illumos's libctf-based merger |
+| `ctfmerge` crashes merging amdgpu's objects: deterministic (also single-threaded), not a stack-size limit (crashes with a 256 MiB stack too) -- runaway recursion in its type comparison (`equiv_node`/`equiv_su`) | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data; a kernel with amdgpu built in would hit the same crash | bisect the inputs to the type that triggers it, fix the comparison, report upstream with the reduced case; then see below |
 | `ctfmerge` parallelizes poorly: ~2.6 cores on average; the final pairwise reduction is nearly serial | slow CTF merges for large modules and kernels | the same refresh; FreeBSD's pending fix for a FIFO race in this code (PR 290958) does not apply to the crash above |
+
+Ways forward for CTF, in order:
+
+1. **illumos's merger.**  illumos replaced this code with a merger on
+   its libctf (`ctf_merge.c`, Joyent 2020, CDDL like the current code),
+   which runs the pairwise merges on several threads.  It still reduces
+   pairwise -- the last levels run on one or two threads -- and its
+   scaling to inputs of amdgpu's size is unmeasured.
+2. **A BTF-style deduplication.**  Linux has no such problem because it
+   does not use CTF: kernel and module type data is BTF, deduplicated by
+   libbpf's `btf__dedup`, which hashes types by shape, handles cycles
+   with a canonical-type map and makes one pass over a whole module.
+   libbpf is licensed LGPL-2.1 or BSD-2-Clause, so the algorithm can be
+   adapted under BSD-2 to write CTF.
+3. Not suitable as the only path: GCC can emit CTF itself (`-gctf`,
+   deduplicated by GNU ld), but in GNU's CTF format, not the one
+   NetBSD's DTrace reads; Clang emits no CTF at all (BTF only for the
+   BPF target; a `-gbtf` for other ELF targets was proposed in March
+   2026).  NetBSD builds with GCC or Clang, so the fix belongs in the
+   post-processing tools (`ctfconvert`, `ctfmerge`).
 
 ## Testing
 
