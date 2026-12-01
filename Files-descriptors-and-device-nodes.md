@@ -177,6 +177,40 @@ unused, because the descriptor is a cloned Linux file.  NetBSD minors
 already match DRM's minor indices: `dri/cardN` is minor N,
 `dri/renderD(N+128)` minor N+128 (`MAKEDEV`).
 
+## 32-bit processes
+
+A 64-bit kernel can run 32-bit programs (NetBSD's `COMPAT_NETBSD32`:
+i386 binaries on amd64, 32-bit ARM on aarch64).  Their system calls
+mean the same, but their data does not look the same:
+
+- **Sizes.**  32-bit programs use the ILP32 model (`int`, `long` and
+  pointers are 32 bits); 64-bit kernels use LP64 (`long` and pointers
+  are 64 bits).  A structure with a pointer or a `long` in it has a
+  different size and layout on each side.
+- **Alignment.**  i386 aligns 64-bit integers to 4 bytes inside
+  structures, amd64 to 8, so even a structure of plain integers can
+  differ (`drm_ioc32.c` marks such structures `__packed` on x86).
+
+So every interface that passes structures must translate.  NetBSD
+does it in `sys/compat/netbsd32/`: 32-bit system call entry points
+copy the 32-bit structures in, widen them and call the native code.
+For `ioctl`, `netbsd32_ioctl()` converts the commands it knows and
+hands the rest to the file unchanged, with the argument copied in by
+the size the command encodes -- which, for a 32-bit program, is the
+32-bit size.
+
+Linux puts the knowledge with the driver instead: a 32-bit process's
+ioctl goes to the file's **`compat_ioctl`**, which reads the 32-bit
+layout and widens user pointers with `compat_ptr()`.  DRM's is
+`drm_compat_ioctl` (`drm_ioc32.c`): it translates the core ioctls whose
+layout differs and passes the rest to `drm_ioctl`.
+
+The compat layer joins the two: the Linux file's `fo_ioctl` checks
+whether the calling process is 32-bit (`PK_32`) and calls
+`compat_ioctl` instead of `unlocked_ioctl`, through the same argument
+window as native ioctls.  32-bit graphics programs -- Wine, older
+games -- then work as on Linux.
+
 ## Waiting for a descriptor
 
 A compositor waits on many descriptors at once: DRM (vblank and

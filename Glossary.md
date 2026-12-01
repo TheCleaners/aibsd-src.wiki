@@ -7,6 +7,8 @@ terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 
 
 
+
+
 **acquire, release** — memory-ordering guarantees: a release store
 makes earlier writes visible before it, an acquire load keeps later
 accesses after it; paired, they publish data between CPUs.  See
@@ -72,6 +74,11 @@ writes without sync calls.
 **compat layer** (a) — `sys/external/bsd/{common,drm2}`: Linux kernel
 APIs implemented on NetBSD so Linux drivers run unedited.
 [Compat layer](Linux-compatibility-layer).
+
+**compat_ioctl, COMPAT_NETBSD32** — how 32-bit processes' ioctls are
+translated on a 64-bit kernel: NetBSD in `compat/netbsd32`, Linux in
+each file's `compat_ioctl`.  See
+[Files](Files-descriptors-and-device-nodes#32-bit-processes).
 
 **copy-on-write** — sharing a page read-only until someone writes it,
 then copying it for the writer; used for private file mappings and
@@ -149,6 +156,12 @@ confines devices.
 
 **IPL** (N) — interrupt priority level; what a spin mutex blocks.
 [Kernel basics](Kernel-programming-basics#execution-contexts).
+
+**Kconfig, autoconf.h** — Linux's configuration system and the header it
+generates: options on (`#define CONFIG_FOO 1`), as modules
+(`CONFIG_FOO_MODULE`) or off (undefined).  aiBSD's equivalent for DRM is
+`kconfig_netbsd.h`.  See [DRM
+integration](DRM-integration#configuration-and-warnings-building-like-kbuild).
 
 **knote, filterops** — a kqueue registration on an object, and the
 filter functions (`f_attach`, `f_detach`, `f_event`) that decide when it
@@ -310,4 +323,3 @@ shmem pages are wirings.
 **write-combining (WC)** — a caching mode where writes are buffered
 and sent in bursts, reads uncached; used for mapping GPU buffers.
 Mixing WC and cached mappings of one page is undefined on some CPUs.
-

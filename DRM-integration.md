@@ -298,6 +298,51 @@ are mostly about the whole port list.  NetBSD itself does not plan
 kernel Rust; FreeBSD has userland Rust work and was preparing kernel
 interfaces as of 2025.
 
+## Configuration and warnings: building like Kbuild
+
+Linux source is written for Linux's build system, and two of its
+habits must be reproduced for the code to compile -- and, more
+importantly, to mean the same thing.
+
+**Kconfig.**  Every Linux build starts from a configuration: each
+option is `y` (built in), `m` (a module) or `n` (off).  Kconfig turns
+it into a header, `include/generated/autoconf.h`, which the build
+includes into every source file:
+
+| Option | autoconf.h |
+|---|---|
+| `CONFIG_FOO=y` | `#define CONFIG_FOO 1` |
+| `CONFIG_FOO=m` | `#define CONFIG_FOO_MODULE 1` |
+| `CONFIG_FOO=n` | nothing at all |
+| `CONFIG_BAR=100` (an int) | `#define CONFIG_BAR 100` |
+
+Code then asks in two ways: `#ifdef CONFIG_FOO` (is it defined?) and
+`IS_ENABLED(CONFIG_FOO)` (is it `y` or `m`?, usable in `#if` and in C).
+Both give the same answer only because "off" means *undefined*.  A
+build that defines an off option as `0` makes `IS_ENABLED` false but
+`#ifdef` true, and compiles code meant to be absent.
+
+aiBSD keeps the configuration in one header,
+`drm2/include/linux/kconfig_netbsd.h`, in autoconf.h's form.  It is
+force-included into every DRM source (`-include`, in `files.drmkms`
+and the module `Makefile.inc`), and `drm2netbsd` reads the same
+header to decide which upstream sources to build, so the source list
+and what the compiler sees cannot disagree.  Driver options live with
+their drivers.
+
+**Warnings.**  Linux compiles with its own warning set, NetBSD with a
+stricter one, and upstream DRM is clean only under Linux's.  It uses
+GNU `void *` arithmetic, casts away `const`, initializes non-`const`
+`char *` from string literals, and Linux enables `-Wshadow` and
+`-Wmissing-field-initializers` only at `W=2` and turns
+`-Wmaybe-uninitialized` off.  Since `dist/` is not edited, upstream
+files are compiled with Linux's profile (`DRM_LINUX_CWARNFLAGS`),
+which `drm2netbsd` emits per upstream file; our own compat and glue
+code keeps NetBSD's warnings.  `-Wformat` is off for upstream files
+too: Linux prints `u64` with `%llu`, and our `u64` must be `uint64_t`
+(`unsigned long` on 64-bit NetBSD) because Linux code mixes the two
+types through pointers.
+
 ## Glue status (7.3)
 
 - `drm_module.c`: runs static initializers and init calls, then
@@ -308,10 +353,12 @@ interfaces as of 2025.
 - `drm_cdevsw.c`: a cdevsw opening `/dev/dri` nodes as Linux
   character device `DRM_MAJOR`; 7.3's `drm_stub_open`/`drm_open` run
   unchanged.  `drm_gem_vm.c` removed.  Done (M1).
-- The DRM core (`dist/drm/*.c`, 78 files) compiles against the
-  compat layer, checked file by file with the kernel's flags.  Linking
-  it into the `drmkms` module, attaching a driver (amdgpu first) and
-  the console bridge come next.
+- The DRM core links into the `drmkms` module, which loads (running
+  DRM's own initialization), unloads and loads again.  `drm_stub.c`,
+  which defined `drm_ioctl` in kernels without DRM, is gone: it kept
+  the module from loading.  The TTM module (still 5.6's list of
+  sources), attaching a driver (amdgpu first) and the console bridge
+  come next.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 
