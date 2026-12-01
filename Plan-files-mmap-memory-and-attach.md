@@ -214,6 +214,13 @@ each driver port (amdgpu first); real attach is tested then.
 
 ### Console and fbdev (M6)
 
+Phase A done: `<linux/fb.h>` has the fbdev structures and helpers DRM's
+fbdev emulation uses (`drm_fb_helper.c` compiles); `register_framebuffer`
+fails with `-ENODEV` until the console bridge below exists — DRM runs
+without fbdev emulation until then.  7.3 dropped the kgdb hooks
+`drmfb.c` used to show the console in ddb; consider `drm_panic`.
+
+
 - `fb_info` with the fields MIT code uses (`drm_fb_helper.c`,
   `drm_fbdev_ttm.c`); `register_framebuffer` attaches a generic
   wsdisplay/genfb child from it (replaces `drmfb.c`, `drmfb_pci.c`,

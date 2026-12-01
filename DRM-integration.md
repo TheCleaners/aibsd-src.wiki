@@ -310,3 +310,28 @@ interfaces as of 2025.
   unchanged.  `drm_gem_vm.c` removed.  Done (M1).
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
+
+## GPL-only sources: the switch (done)
+
+Policy: GPL-only Linux DRM sources may be built; a switch selects a
+GPL-free DRM, and the build says what is GPL.
+
+- `drm2netbsd` (`sys/external/bsd/drm2/drm/`) reads each upstream
+  source's license header.  GPL-only ones are listed in `files.drmkms`
+  as `drmkms & !drm_no_gpl`, so a kernel with **`options DRM_NO_GPL`**
+  leaves them out.  NetBSD replacements in `drm/` are always used.
+- `drm2netbsd -m` writes `sys/modules/drmkms/srcs.mk` (the module's
+  upstream sources, from the same Kbuild evaluation as `files.drmkms`),
+  GPL-only ones under **`MKDRM_GPL`** (default yes; mk.conf(5)).
+- `drm2netbsd -l` lists the GPL-only sources and whether a BSD
+  replacement exists.  Today: `drm_bridge_helper`,
+  `drm_gem_atomic_helper`, `drm_gem_framebuffer_helper`,
+  `drm_gem_ttm_helper`, `drm_managed`, `drm_simple_kms_helper` — none
+  replaced yet, so a GPL-free build cannot link yet.  Rewrites come over
+  time (`drm_managed` first), never by translating the GPL source.
+- The module build notes when GPL DRM is built together with CDDL code
+  (ZFS, DTrace).
+
+A replacement that falls far behind is worse than none: the 5.6
+`drm_gem_framebuffer_helper` replacement implemented 3 of 7.3's 12
+functions and was removed; upstream's is built by default.
