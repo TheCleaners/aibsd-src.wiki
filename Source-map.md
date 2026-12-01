@@ -155,6 +155,22 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `uobj->vmobjlock` held; it must unlock all (`uvmfault_unlockall`)
   and `pmap_update()`; `ERESTART` restarts the fault, `ENOMEM` waits
   for memory then restarts.
+- **`arch/x86/x86/pmap_cacheattr.c`** (aiBSD) — per-page cache modes:
+  `pmap_page_set_cacheattr()`, split of direct-map 2 MiB pages
+  (`cacheattr_demote`, incl. the recursive-mapping shootdown), erratum
+  383 rendezvous on `xc_broadcast(XC_HIGHPRI)`, cache flush; evcnts
+  `pmap cacheattr` (`vmstat -e`).  Hook: `PMAP_PAGE_FREE` in
+  `uvm_pagefree()` (MI, `uvm/uvm_page.c`).
+- **`arch/amd64/amd64/machdep.c`, `mm_md_direct_mapped_phys()`** — true
+  only for RAM (aiBSD); `/dev/mem`, `dev/efi.c`, `kern/subr_physmap.c`
+  fall back to their own mappings otherwise.
+- **`arch/amd64/include/types.h`** — `__HAVE_DIRECT_MAP` is defined
+  only with `_KERNEL_OPT` (so not in modules) and not with KASAN/KMSAN
+  (no direct map there).
+- **Modules and weak aliases** — the module linker does not resolve
+  `__strict_weak_alias` symbols: `pmap_enter` (an alias of
+  `pmap_enter_default`) fails to link from a module; call
+  `pmap_enter_ma`.
 - **`arch/x86/x86/pmap.c`** — `pat_init()` (PAT slots: WB, WC, UC-,
   UC), `pmap_pat_flags()` (`PMAP_WRITE_COMBINE` → `PGC_WC`, ...),
   `pmap_init_directmap()` (amd64 direct map of 0..end of RAM in 2 MiB

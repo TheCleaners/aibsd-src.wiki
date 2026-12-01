@@ -182,17 +182,36 @@ in the kernel's direct map and WC in a process — is undefined
 behaviour on some CPUs (corrupted data or machine checks).  Linux
 therefore changes the attribute of the kernel's own mapping first
 (`set_pages_array_wc()`, `set_memory_wc()`).  NetBSD's x86 pmap can
-set attributes per mapping (`PMAP_WRITE_COMBINE` in `pmap_enter`) but
-not change the direct map per page — on amd64 it is built from 2 MiB
-write-back pages (`pmap_init_directmap`).  Changing one page means
-splitting its 2 MiB page, setting PAT bits on the small entry,
-shooting down every CPU's TLB and flushing the page from the caches:
-see the [plan](Plan-files-mmap-memory-and-attach#open-questions-and-risks).
+set attributes per mapping (`PMAP_WRITE_COMBINE` in `pmap_enter`), and
+aiBSD adds **per-page cache modes** (`pmap_cacheattr.c`):
 
-Drivers can be asked not to need it.  amdgpu and radeon only request
-write-combined *system* memory when the kernel says PAT works
-(`CONFIG_X86_PAT`); without it they use cached memory that the GPU
-snoops, Linux's own fallback.  On ARM, DRM never asks
+- The mode is recorded with the page (two bits of `pp_attrs`), and
+  every later `pmap_enter` of the page uses it.
+- The amd64 direct map is built from 2 MiB write-back pages.  Changing
+  one 4 KiB page **splits** its 2 MiB page into a page table with the
+  same translations, changes that one entry, shoots down every CPU's
+  TLB, and flushes the page from the caches (`clflush`; skipped on
+  CPUs that self-snoop).
+- Old AMD CPUs (Family 10h, erratum 383) can raise a spurious machine
+  check if a TLB briefly holds both the 2 MiB and a 4 KiB translation
+  of one address; there the split is done while all CPUs are parked.
+- **A lesson from the tests**: NetBSD reads page tables through a
+  *recursive* mapping (the top-level table maps itself, so
+  `PTE_BASE + pl1_i(va)` is the PTE of `va`).  While a direct-map entry
+  was a 2 MiB page, that recursive address translated to the *first
+  data page* of the region.  After the split, a CPU still caching that
+  translation reads — and writes — the data page instead of the new
+  page table.  So a split must also invalidate the recursive address
+  (FreeBSD does the same), and the code now reaches direct-map PTEs
+  through the direct map of the page table itself, an alias that never
+  changes size.  The bug showed as a rare assertion during a stress
+  loop and would otherwise have corrupted memory silently.
+- Only **RAM** is in the direct map: device and firmware memory are
+  reached through `bus_space(9)` mappings with the right attributes.
+
+amdgpu and radeon only request write-combined *system* memory when the
+kernel says PAT works (`CONFIG_X86_PAT`, which aiBSD keeps on); without
+it they use cached memory that the GPU snoops, Linux's own fallback.  On ARM, DRM never asks
 (`drm_arch_can_wc_memory()`): many ARM platforms ignore PCIe
 "no snoop", so uncached GPU access would lose coherency.
 

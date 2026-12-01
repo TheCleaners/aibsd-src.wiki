@@ -161,6 +161,13 @@ which made a test fail or hang:
 - **Make sure the threads overlap.**  A writer that finishes in 13 ms
   while readers sleep a 10 ms tick tests little; let writers run until
   every reader has done a minimum number of passes (with a cap).
+- **Kernel code that rump cannot run** (pmap, page tables): a test
+  kernel module exposing sysctl nodes, driven by an ATF program that
+  loads it (`tests/modules/x86_pte_tester` + `t_x86_pte`, and
+  `cacheattr_tester` + `t_cacheattr`).  Repeat loops in the VM run
+  detached (`nohup sh loop.sh > log &`) and are checked afterwards
+  *together with `uptime`*: a panic reboots the VM, and a loop driven
+  over SSH then just hangs.  `vmstat -e` counters show progress.
 - **Run them on both systems.**  The task-sleep test passed 300 runs
   in rump on Linux while failing a few times in a thousand on NetBSD
   (different timing, different clock): three bugs — two in the test
