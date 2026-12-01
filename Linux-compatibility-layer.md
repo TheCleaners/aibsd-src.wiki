@@ -326,20 +326,19 @@ and the `DEFINE_XARRAY` family.  The pattern of a module taking its own link-set
 and passing them to a common routine is the same as for module
 parameters (`drm_sysctl_init`).
 
-**Link sets in loadable modules.**  Two details made the first
-`modload drmkms_linux` fail with "symbol `__stop_link_set_...` not
-found":
+**Link sets in loadable modules.**  A link set's bounds,
+`__start_link_set_X` and `__stop_link_set_X`, are made by the linker
+when it merges the set's sections.  A kernel module gets them only if
+it is linked with a generated linker script, `MKLDSCRIPT=yes` in its
+Makefile; without one, `modload` fails with "symbol
+`__stop_link_set_X` not found".  Every module with Linux code sets it.
 
-- A module's link-set sections are only merged, and their
-  `__start_`/`__stop_` symbols only defined, if the module is linked
-  with a generated linker script: `MKLDSCRIPT=yes` in its Makefile
-  (as `drmkms`, `amdgpu`, `i915drmkms` already had).
-- `__link_set_decl()` makes a *weak* reference to the set's end, and
-  the kernel's module linker refuses any unresolved symbol, weak or
-  not.  Declared at file scope in a header, every object including it
-  carried that reference, even with no entries.  So the run macros now
-  declare the set inside their own braces: only code that runs a set
-  refers to it.
+`__link_set_decl()` declares the end as a *weak* symbol, and the
+kernel's module linker (kobj) rejects unresolved symbols, weak or not.
+A declaration at file scope would put that reference into every object
+including the header, entries or not.  So `LINUX_STATIC_INIT_RUN()`
+and `LINUX_INITCALLS_RUN()` declare their set inside their own braces,
+and only code that runs a set refers to it.
 
 ### xarray — `<linux/xarray.h>`, `linux_xa.c`
 

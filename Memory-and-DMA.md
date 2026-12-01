@@ -293,16 +293,14 @@ offset, length and DMA address) describe discontiguous buffers.
   scatter-gather mapping beyond a small mask fails cleanly.  Planned
   core change 8 (plan page).
 
-**A trap found here: `PAGE_MASK`.**  Linux's `PAGE_MASK` is
-`~(PAGE_SIZE - 1)`, NetBSD's is `PAGE_SIZE - 1`, and `<linux/mm.h>`
-redefines it the Linux way.  UVM's `round_page()` and `trunc_page()`
-are macros *using* `PAGE_MASK`, so in every file including
-`<linux/mm.h>` they quietly changed meaning: `round_page(12289)` became
-1.  The first coherent allocation was "zeroed" with a one-byte
-`memset`, and the test that checks for zeroed memory caught it.
-`<linux/mm.h>` now defines both macros without `PAGE_MASK`.  The
-general lesson for compat headers: redefining a name the host's own
-macros use changes those macros too.
+**Pitfall: `PAGE_MASK` means opposite things.**  Linux's is
+`~(PAGE_SIZE - 1)` (the page-number bits), NetBSD's is
+`PAGE_SIZE - 1` (the offset bits), and `<linux/mm.h>` defines Linux's.
+UVM's `round_page()` and `trunc_page()` are macros written with
+`PAGE_MASK`, so after the redefinition they would compute nonsense
+(`round_page(12289)` gives 1); `<linux/mm.h>` therefore redefines them
+without it.  The general rule for compat headers: redefining a name
+also changes every host macro that uses it.
 
 ## Further reading
 

@@ -174,12 +174,7 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
 - Architectures without pv tracking (riscv, sparc64, ...): mapping
   device memory fails with a diagnostic until they have it.
 
-### Pages and DMA (M4) — steps 1–2 done
-
-Done: shrinkers and `list_lru` on UVM reclaim hooks (step 1, core
-change 2); Linux scatterlists and the DMA API on bus_dma (step 2,
-`linux_dma.c`, tested in the kernel by `t_linux_dma`).  Next, step 3:
-pages and CPU mappings.
+### Pages and DMA (M4) — DMA and shrinkers done
 
 - `alloc_pages(gfp, order)` / `__free_pages` on `uvm_pglistalloc`
   (contiguous for order > 0, `GFP_DMA32` → below 4 GiB);
@@ -195,9 +190,8 @@ pages and CPU mappings.
   unmapping (FreeBSD's approach) and an untracked 1:1 fast path on x86;
   Linux-layout scatterlists ported from LinuxKPI.  See
   [Memory and DMA](Memory-and-DMA#dma).
-- `list_lru` (plain locked lists), `shrinker` (registered, not yet
-  called: UVM has no reclaim hook — pools are bounded by TTM's
-  limits), `cc_platform_has` (false).  shmem: `shmem_file_setup`
+- `list_lru` (plain locked lists) and `shrinker` (**done**, on UVM
+  reclaim hooks; core change 2), `cc_platform_has` (false).  shmem: `shmem_file_setup`
   fails cleanly at first (TTM swap-out then fails, which it handles);
   shmem on UVM anonymous objects comes with i915 / shmem drivers.
 

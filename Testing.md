@@ -235,14 +235,6 @@ compat version.
   direct-map split — page-table writes would have gone to a data page.
   See the case study in
   [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types#case-study-the-stale-recursive-translation).
-- **`round_page()` under Linux's `PAGE_MASK`**: the DMA test's "is
-  coherent memory zeroed?" check found the second byte non-zero — the
-  size had been rounded to 1.  See
-  [Memory and DMA](Memory-and-DMA#dma).
-- **DRM modules did not load at all** (link sets; see
-  [the compat layer](Linux-compatibility-layer#static-initialization--linuxstatic_init_netbsdh)):
-  nothing had tried before the first test module that depends on
-  `drmkms_linux`.  Loading the modules belongs in every test run.
 
 ## Running the system tests
 
