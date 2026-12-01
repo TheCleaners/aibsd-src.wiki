@@ -174,15 +174,14 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
 - Architectures without pv tracking (riscv, sparc64, ...): mapping
   device memory fails with a diagnostic until they have it.
 
-### Pages and DMA (M4) — DMA and shrinkers done
+### Pages and DMA (M4) — done except shmem and folios
 
-- `alloc_pages(gfp, order)` / `__free_pages` on `uvm_pglistalloc`
-  (contiguous for order > 0, `GFP_DMA32` → below 4 GiB);
-  `struct page` wraps `struct vm_page` (already).
-- CPU mappings: `kmap_local_page` / `kmap` via the direct map where
-  there is one, else `uvm_km` + `pmap_kenter_pa`; `vmap`/`vunmap`;
-  `ioremap_wc/_cache`, `memremap`, `io_mapping_*` on `bus_space` /
-  `pmap_kenter_pa` with cache flags.
+- Pages (**done**): `alloc_pages`/`__free_pages` on `uvm_pagealloc` /
+  `uvm_pglistalloc`, `struct page` fields overlaid on unused `vm_page`
+  fields.  See [Memory and DMA](Memory-and-DMA#pages-and-virtual-memory-objects).
+- CPU mappings (**done**): `kmap_local_page` through the direct map;
+  `vmap`/`vunmap`/`vmap_pfn`, `ioremap*`, `memremap` on
+  `pmap_kenter_pa`, every mapping of a page in that page's cache mode.
 - DMA (**done**): the Linux `struct device` carries the device's 32-
   and 64-bit `bus_dma_tag_t`s (from `pci_attach_args`);
   `dma_map_page/sg`, `dma_alloc_coherent/attrs` on `bus_dmamap_*` /
@@ -191,9 +190,12 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
   Linux-layout scatterlists ported from LinuxKPI.  See
   [Memory and DMA](Memory-and-DMA#dma).
 - `list_lru` (plain locked lists) and `shrinker` (**done**, on UVM
-  reclaim hooks; core change 2), `cc_platform_has` (false).  shmem: `shmem_file_setup`
-  fails cleanly at first (TTM swap-out then fails, which it handles);
-  shmem on UVM anonymous objects comes with i915 / shmem drivers.
+  reclaim hooks; core change 2), `cc_platform_has` (**done**: false).
+- shmem and folios (**next**): TTM moves idle buffers out to shmem
+  under memory pressure (`ttm_backup`), and GEM shmem drivers keep
+  their buffers there.  Without it TTM cannot give memory back beyond
+  its pools, which users would feel, so shmem files on UVM anonymous
+  objects (with the folio calls 7.3 makes on them) are part of M4.
 
 ### PCI driver bridge (M5) — done
 
@@ -249,8 +251,9 @@ shmem; later.
 
 - M1, M4 (allocation, tables): rump on Linux and NetBSD.
 - M4 DMA: a real kernel (rump has no bus_dma and no physical
-  addresses): the `linux_dma_tester` module, which loads
-  `drmkms_linux`, run by `t_linux_dma` in the dev VM.
+  addresses): the `linux_mm_tester` module, which loads
+  `drmkms_linux`, run by `t_linux_mm` in the dev VM (also pages,
+  `struct page` fields, vmap, ioremap).
 - M2, M3 need a real kernel (rump has no faulting pmap): a test kernel
   module exposing a Linux-file character device with `vm_ops->fault`
   and an ioctl that revokes and moves pages; an ATF test maps it,

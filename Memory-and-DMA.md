@@ -61,6 +61,62 @@ of many drivers live in one, reached through the file's
 `address_space` (`file->f_mapping`), the object that also indexes all
 mappings of the file.
 
+**The compat layer: `struct page` is a `struct vm_page`.**  The compat
+`struct page` is a union whose first member is the `vm_page`, so a
+pointer to one is a pointer to the other, and an array of pages indexes
+like the `vm_page` array of its physical segment (`page + i` is the next
+page in memory, as Linux code assumes for multi-page allocations).
+
+Linux code also stores data in a page it owns: TTM's page pool keeps
+the allocation order (or its DMA record) in `page->private` and links
+pooled pages through `page->lru`; amdgpu tags its pages through
+`page->mapping`.  `vm_page` has no spare room, so those names overlay
+fields that UVM does not read for a page without an object or anon:
+
+| Linux field | `vm_page` field(s) | why it is free |
+|---|---|---|
+| `lru` | `pageq` | links only free pages and `uvm_pglistalloc`'s result list |
+| `mapping` | `loan_count`, `wire_count` | read for object and anon pages, and by `uvm_pagefree` |
+| `private` | `offset` | meaningful only with an object |
+
+`__free_pages` clears them before UVM gets the page back, and
+compile-time assertions pin the offsets.
+
+**`pdqueue` and `pqflags` belong to the page daemon, always.**  UVM
+batches page-queue operations: `uvm_pagedequeue()` and friends set an
+*intent* in `pqflags` and put the page in a per-CPU array, and the
+page is unlinked from its active or inactive queue only when that
+batch is processed (`uvmpdpol_pagerealize`).  A page freed from a
+queue can therefore still be linked on it after it has been allocated
+again.  Code that owns a page must never write `pdqueue`: the queue's
+neighbours point at it, and the page daemon panics on the broken links
+("TAILQ_* back", `uvm_pdpolicy_clock.c`) at some later, unrelated
+dequeue.
+
+**Allocating pages** (`alloc_pages`, `linux_page.c`).  A single page
+comes from `uvm_pagealloc()` (which zeroes on request and can use the
+reserve for `__GFP_HIGH`); larger or below-4 GiB requests from
+`uvm_pglistalloc()`, aligned to their size as Linux's buddy allocator
+aligns them.  Who waits follows Linux: a caller that may sleep waits
+for single pages and small orders (up to `PAGE_ALLOC_COSTLY_ORDER`,
+3); larger orders are opportunistic, because a waiting contiguous
+allocation in UVM evicts pages until a large enough run appears.
+`__GFP_RETRY_MAYFAIL` waits while the page daemon can still reclaim
+(`uvm_reclaimable()`), then fails.  Plain `kmalloc` asks kmem(9) only
+one question, whether it may sleep; every other GFP flag is a hint.
+
+**Kernel mappings.**  `kmap_local_page` is the direct map (amd64,
+aarch64), which already has the page's cache mode.  `vmap(pages, n,
+flags, prot)` and `vmap_pfn` map into fresh kernel virtual space and
+record the range by address, because `vunmap(addr)` gets only the
+address.  A page whose cache mode is not write-back is mapped in its
+own mode whatever `prot` says, as `pmap_enter` does (see
+[Caching attributes](#caching-attributes)).  `ioremap*` map device
+memory uncached, write-combining or cached and refuse RAM, as Linux
+does; `memremap(MEMREMAP_WB)` of RAM returns the direct map.  A
+`pgprot_t` is a UVM protection ored with a pmap cache mode, which is
+what `pmap_kenter_pa` takes.
+
 ## Mapping memory into a process
 
 This is how user space gets at GPU buffers: it `mmap`s the DRM device

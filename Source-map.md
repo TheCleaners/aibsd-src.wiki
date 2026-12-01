@@ -132,8 +132,17 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`common/include/linux/slab.h`, `kmalloc()`** — size header +
   `kmem_intr_alloc()`; `kfree()` reads the size back.
 - **`drm2/include/linux/mm.h`** — `kvmalloc()` is `kmalloc()`.
-- **`drm2/include/linux/mm_types.h`** — `struct page` wraps
-  `struct vm_page`.
+- **`drm2/include/linux/mm_types.h`** — `struct page` is a
+  `struct vm_page`; `lru`, `mapping`, `private` overlay `pageq`,
+  `loan_count`/`wire_count`, `offset` (**gotcha**: never `pdqueue`,
+  which the page daemon may still be using after a page is freed).
+- **`drm2/linux/linux_page.c`** — `alloc_pages` (Linux's waiting rules
+  for orders), `vmap`/`vmap_pfn`, `ioremap*`, `memremap`, and the
+  registry that lets `vunmap`/`iounmap` find a mapping's size.
+- **`common/include/linux/gfp.h`, `slab.h`** — GFP flags; kmalloc
+  asks kmem(9) only whether it may sleep.
+- **`sys/uvm/uvm_pdpolicy_clock.c`** — page-queue intents: dequeues are
+  batched per CPU and realized later (`uvmpdpol_pagerealize`).
 - **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist
   (chained tables, iterators, building from pages), ported from
   FreeBSD's LinuxKPI.
