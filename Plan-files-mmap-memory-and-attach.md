@@ -124,7 +124,7 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
 - Errors: `-ERESTARTSYS` → `ERESTART`; `f_flags` from the open flags.
 - accel (`/dev/accel`) has its own major: same mechanism, later.
 
-### VMAs and faults (M2) — `linux_mmap.c`
+### VMAs and faults (M2) — `linux_mmap.c` — done
 
 - `linux_fileops.fo_mmap` (every Linux file: DRM, dma-buf) builds a
   `vm_area_struct` and calls `f_op->mmap(file, vma)`, then returns a

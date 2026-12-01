@@ -219,14 +219,41 @@ reservation lock or for the GPU to finish moving it — may, if
 (`ttm_bo_vm_reserve`, `ttm_bo_vm_fault_idle`).  It is the same idea as
 UVM's `ERESTART` after `uvmfault_unlockall`.
 
-**Compat (planned).**  Linux files get an `fo_mmap` that runs
-`f_op->mmap` on a VMA and returns a UVM object whose `pgo_fault`
-calls `vm_ops->fault`; `vmf_insert_pfn_prot` becomes `pmap_enter`;
-`mmap_read_unlock` inside a fault becomes `uvmfault_unlockall`, and
-`VM_FAULT_RETRY` becomes `ERESTART`.  The VMA's addresses are
-relative to the object, so fork, partial unmapping and `mremap` do not
-disturb it.  Details:
-[the plan](Plan-files-mmap-memory-and-attach#vmas-and-faults-m2--linux_mmapc).
+**The compat layer** (`linux_mmap.c`).  Every Linux file's `fo_mmap`
+builds a VMA, calls `f_op->mmap(file, vma)` and returns a UVM object
+of its own (`struct linux_vma`) that holds the VMA; the object's
+`pgo_fault` calls `vm_ops->fault`.
+
+- **Addresses relative to the mapping.**  When `fo_mmap` runs, UVM has
+  not chosen an address yet, and later `munmap`, `mprotect`, `fork`
+  and `mremap` split, copy and move the map entries.  So `vm_start` is
+  0 and `vm_end` the size, and a fault at byte offset *o* of the
+  mapping has `vmf->address` = *o* and `vmf->pgoff` = `vm_pgoff` +
+  *o* / page size.  Handlers use addresses only relative to
+  `vm_start`, so they cannot tell.
+- **Entering pages.**  `vmf_insert_pfn_prot(vma, address, pfn, prot)`
+  turns the mapping offset back into an address of the faulting map
+  entry (`entry->start + (offset - entry->offset)`) and `pmap_enter`s
+  there, with the cache mode from `prot`; a page with a pmap cache
+  attribute keeps its own.  An offset the entry does not cover is
+  skipped: TTM prefaults the pages after the faulting one, and those
+  may have been unmapped.  On x86 the call is `pmap_enter_ma`, because
+  `pmap_enter` is a weak alias, which modules cannot link.
+- **One VMA per mmap.**  All entries made from one mmap share its VMA.
+  UVM calls `pgo_reference` for each new entry and `pgo_detach` for
+  each one removed: these are Linux's `vm_ops->open` and `close`.  The
+  first reference is the mmap itself, which Linux does not open.
+- **Retry.**  `mmap_read_unlock()` during a fault unlocks UVM's maps
+  (`uvmfault_unlockall`), and the fault ends in `ERESTART`, so UVM
+  looks it up again.  `VM_FAULT_NOPAGE` returns 0 (the access is
+  retried), `VM_FAULT_SIGBUS` is `EINVAL` (SIGBUS), `VM_FAULT_SIGSEGV`
+  `EACCES` (SIGSEGV), `VM_FAULT_OOM` `ENOMEM` (UVM waits for memory).
+  The fault in progress is kept per thread, for `vmf_insert_pfn` and
+  `mmap_read_unlock` to find.
+- **Eager mappings.**  `remap_pfn_range` at mmap time has no address
+  to enter pages at; the ranges are recorded and entered at fault time.
+- dma-bufs map through their exporter's `ops->mmap`, from their own
+  descriptor or forwarded by an importer (`dma_buf_mmap`).
 
 ## Taking mappings back
 

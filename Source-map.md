@@ -141,6 +141,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
   registry that lets `vunmap`/`iounmap` find a mapping's size.
 - **`common/include/linux/gfp.h`, `slab.h`** — GFP flags; kmalloc
   asks kmem(9) only whether it may sleep.
+- **`drm2/linux/linux_mmap.c`** — mmap of Linux files: VMAs as UVM
+  objects with `pgo_fault`, `vmf_insert_pfn(_prot)`, `remap_pfn_range`,
+  `mmap_read_*`.  `vm_area_struct` and `vm_fault` in
+  `drm2/include/linux/mm_types.h`, the API in `mm.h`.
+- **`sys/uvm/uvm_device.c`, `udv_fault()`** — the simplest `pgo_fault`
+  in the tree: object offset from the map entry, `pmap_enter` with
+  `PMAP_CANFAIL`, `uvmfault_unlockall`.
 - **`drm2/linux/linux_shmem.c`, `drm2/include/linux/shmem_fs.h`,
   `folio_batch.h`** — shmem files on anonymous objects; folio
   references as wirings.
