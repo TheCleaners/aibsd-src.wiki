@@ -24,6 +24,18 @@ Linux's way, and how the compat layer maps one onto the other.
   pointers (`ERR_PTR(-ENOMEM)`, `IS_ERR()`, `PTR_ERR()`).  Compat code
   converts at the boundary (`return -error;`).  Linux-only errnos
   (`ERESTARTSYS`, `EPROBE_DEFER`) are defined past NetBSD's `ELAST`.
+- **Modules do not see kernel options.**  A kernel is compiled with
+  `-D_KERNEL_OPT`, and headers include the generated `opt_*.h` files
+  only then; a module is compiled for every kernel of its
+  architecture, so it sees none of them.  A header that declares a
+  function under `#if defined(SOME_OPTION)` and a do-nothing macro
+  otherwise therefore gives modules the macro: their calls compile,
+  link and silently do nothing.  When a module needs such a function,
+  declare it for `_MODULE` as well, and give kernels without the
+  option a real function that does nothing, so the module links
+  everywhere (`uao_find_swslot()` and `uao_dropswap_range()` in
+  `uvm/uvm_aobj.h` are done this way).  To check what a module really
+  calls, list its undefined symbols (`nm -u module.kmod`).
 
 ## Execution contexts
 

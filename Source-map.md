@@ -144,6 +144,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/linux/linux_shmem.c`, `drm2/include/linux/shmem_fs.h`,
   `folio_batch.h`** — shmem files on anonymous objects; folio
   references as wirings.
+- **`sys/uvm/uvm_aobj.h`, `uvm_aobj.c`** — anonymous objects; swap
+  slots per page (`uao_find_swslot()`, `uao_dropswap()`,
+  `uao_dropswap_range()` -- page indices), available to modules on
+  every kernel (aiBSD).  **Gotcha**: such declarations depend on
+  `VMSWAP`, which modules do not see.
+- **`sys/uvm/uvm_page.c`, `uvm_pagereplace()`** — put a new page in an
+  object in place of an old one (used to move shmem pages below 4 GiB).
 - **`sys/uvm/uvm_object.c`** — `uvm_obj_wirepages()` /
   `uvm_obj_unwirepages()`: bring an object's pages in and wire them;
   for anonymous objects also marks them dirty and frees their swap

@@ -136,6 +136,23 @@ nest, and once the last one is gone the page is an ordinary anonymous
 page again, free to go to swap.  The page's busy bit (`PG_BUSY`) is
 Linux's page lock.
 
+Truncating a range frees the pages that are in memory (`pgo_put` with
+`PGO_FREE`) and the swap copies of the whole range
+(`uao_dropswap_range()`, which counts in pages, not bytes), whether
+the pages are in memory or out on swap.
+
+**Pages below 4 GiB.**  The anonymous object's pager takes pages
+wherever UVM finds them, but a device that can address only 4 GiB
+needs its shmem pages below that (Linux: `__GFP_DMA32` in the
+mapping's allocation flags).  Reading a page with `__GFP_DMA32` moves
+it if necessary: a page from below 4 GiB (`uvm_pglistalloc()` with an
+upper limit) gets a copy of the contents and takes the old page's
+place in the object (`uvm_pagereplace()`), and the old page is freed.
+Linux does the same for a page in the wrong memory zone
+(`shmem_replace_folio()`).  A page that goes out to swap and comes back
+may land anywhere again; the next read with `__GFP_DMA32` moves it
+again.
+
 Folios are single pages here: shmem pages are single pages, and TTM
 does not make compound pages.  `struct folio` therefore *is* its page,
 and the folio calls reduce to page calls (`folio_nr_pages()` is 1,
