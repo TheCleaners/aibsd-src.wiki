@@ -12,6 +12,7 @@
 - [Devices and drivers](Devices-and-drivers)
 - [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)
 - [PCI](PCI)
+- [Virtual memory](Virtual-memory)
 - [Memory and DMA](Memory-and-DMA)
 - [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
 - [Firmware](Firmware)

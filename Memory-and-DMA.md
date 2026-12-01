@@ -6,7 +6,9 @@ A GPU driver allocates memory for itself, manages large buffers that
 user space maps and the GPU reads and writes, and tells hardware where
 memory is.  This chapter covers the kernel allocators, pages and
 virtual memory objects, and DMA, on NetBSD, on Linux, and in the
-compat layer.  Page tables, TLBs and memory types have
+compat layer.  The concepts underneath -- address spaces, faults,
+paging, swap -- are explained in
+[Virtual memory, from the ground up](Virtual-memory).  Page tables, TLBs and memory types have
 [their own chapter](Page-tables-TLBs-and-memory-types).
 
 ## Allocating memory
@@ -352,6 +354,70 @@ hoards memory until the page daemon runs, and passes when the page
 daemon called its hook and free memory recovered.
 
 ## DMA
+
+### What DMA involves
+
+A device that reads or writes memory itself -- a GPU fetching
+commands, a disk controller storing a block -- does *direct memory
+access*.  Four things stand between a buffer in the kernel and the
+device, and every DMA API exists to deal with them:
+
+**1. Addresses.**  The device does not use the CPU's virtual addresses
+(it has no access to the CPU's page tables), and not necessarily
+physical addresses either: it uses **bus addresses**, the addresses
+its transactions carry on the bus.  On a plain x86 PC without an
+IOMMU, a bus address *is* the physical address; on other machines the
+bus may see memory at an offset, through a window, or through an
+IOMMU.  The driver must therefore ask for the bus address of each
+piece of memory it hands to the device, and never compute it.
+
+**2. Address limits.**  A device may only be able to generate some
+addresses: 32 bits for old PCI devices, 40 or 44 for many GPUs, a few
+more bits for others.  Its **DMA mask** says which.  Memory beyond the
+mask must either be avoided (allocate below the limit) or **bounced**:
+the DMA layer copies the data through a buffer the device can reach,
+before a transfer to the device and after one from it.  Bouncing is
+correct but slow; drivers that care allocate reachable memory to
+begin with.
+
+**3. IOMMUs.**  An IOMMU (Intel VT-d, AMD-Vi, the SMMU on ARM) is to
+devices what the MMU is to processes: it translates the bus addresses
+a device uses through page tables the kernel controls.  It makes any
+page reachable at any address the device likes (no bouncing), lets a
+scattered buffer look contiguous to the device, and confines a device
+to the memory it was given -- which is a security boundary, against
+malicious or broken devices and in virtual machines.  With an IOMMU,
+"mapping memory for DMA" really creates a mapping, and unmapping
+removes it.
+
+**4. Caches.**  The CPU's caches may hold newer data than memory (the
+CPU wrote, and the line is not yet written back) or older data (the
+device wrote memory behind the cache's back).  On x86 the caches
+**snoop** device traffic, so DMA is *cache-coherent*: devices see what
+the CPU wrote, and the CPU sees what devices wrote.  Many ARM and
+other systems are not coherent for some devices: before a device
+reads, the CPU must write its cached data back (*clean*); after a
+device writes, the CPU must discard its stale cached copies
+(*invalidate*).  The DMA API's **sync** operations are where this
+happens, which is why they are required even on hardware that does
+not need them -- they are also where bounce buffers are copied.
+GPUs add a twist: they often read memory *without* snooping, for
+speed, which is why their buffers are mapped write-combining or
+uncached on the CPU side (see
+[memory types](Page-tables-TLBs-and-memory-types#memory-types)).
+
+**Scatter-gather.**  A large buffer is rarely contiguous in physical
+memory.  Devices that can take a list of (address, length) segments
+-- nearly all modern ones -- are given a **scatter-gather list**; the
+DMA layer may merge adjacent segments, and with an IOMMU may present
+the whole buffer as one.
+
+**Two kinds of DMA memory.**  *Coherent* (or *consistent*) memory is
+allocated for sharing with the device for a long time -- rings,
+descriptors -- and mapped so that CPU and device see each other's
+writes without syncs (uncached where the hardware is not coherent).
+*Streaming* mappings take existing memory for one transfer, with syncs
+around it.
 
 **NetBSD: bus_dma(9).**  Device-visible memory goes through a **tag**
 (`bus_dma_tag_t`, handed down by the bus in the attach args; it knows

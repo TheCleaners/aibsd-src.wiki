@@ -18,6 +18,17 @@ sleeps otherwise; may not be used from hard interrupts.
 cache) and the tree of all mappings of the file (`i_mmap`);
 `unmap_mapping_range()` works on it.
 
+**amap, anon** — UVM's upper layer: an amap is an array of anon slots
+for one map entry; an anon is one page of anonymous memory with a
+reference count, its page if in RAM and its swap slot if paged out. 
+Private changes and copy-on-write copies live here.  See [Virtual
+memory](Virtual-memory#uvms-data-structures).
+
+**anonymous object (aobj)** — a UVM object of swap-backed memory
+(`uao_create`): System V shared memory, tmpfs files, memfd, and the
+compat layer's shmem files.  It records the swap slot of each paged-out
+page.
+
 **attach args** (N) — the structure a bus passes to a child's match
 and attach functions (`struct pci_attach_args`). [PCI](PCI).
 
@@ -27,8 +38,15 @@ match/attach/detach. [Devices](Devices-and-drivers).
 **BAR** — base address register: where a PCI function's memory or I/O
 window is. [PCI](PCI).
 
+**bounce buffer** — memory the device can reach, through which the DMA
+layer copies data for a buffer the device cannot (beyond its DMA mask).
+
 **bsddev** (a) — the NetBSD `device_t` behind a compat Linux
 `struct device`, or NULL. [Devices](Devices-and-drivers).
+
+**bus address** — the address a device uses for DMA; the physical
+address on x86 without an IOMMU, translated otherwise.  See [Memory and
+DMA](Memory-and-DMA#what-dma-involves).
 
 **bus_dma** (N) — NetBSD's machine-independent DMA framework (tags,
 maps, segments). [Memory and DMA](Memory-and-DMA#dma).
@@ -45,9 +63,17 @@ descriptor with its own per-open state (`fd_clone`, returning
 `EMOVEFD`); DRM's nodes are opened this way.  See
 [Files, descriptors and device nodes](Files-descriptors-and-device-nodes#cloning-devices).
 
+**coherent (consistent) DMA memory** — memory allocated to be shared
+with a device long-term, mapped so that CPU and device see each other's
+writes without sync calls.
+
 **compat layer** (a) — `sys/external/bsd/{common,drm2}`: Linux kernel
 APIs implemented on NetBSD so Linux drivers run unedited.
 [Compat layer](Linux-compatibility-layer).
+
+**copy-on-write** — sharing a page read-only until someone writes it,
+then copying it for the writer; used for private file mappings and
+`fork`.
 
 **cross-call (xcall)** (N) — running a function on every (or one) CPU
 and waiting for it; how pserialize and the compat RCU wait for
@@ -64,6 +90,9 @@ linear mapping.  See [Page tables](Page-tables-TLBs-and-memory-types#the-direct-
 
 **`dist/`** (a) — the pristine copy of Linux's DRM sources, never
 edited. [DRM integration](DRM-integration).
+
+**DMA mask** — the addresses a device can generate (e.g. 32 or 44 bits);
+memory beyond it must be avoided or bounced.
 
 **DRM, KMS** (L) — Direct Rendering Manager, the GPU subsystem; kernel
 mode setting, its display half.
@@ -99,9 +128,18 @@ GPL code. [DRM integration](DRM-integration#shadowing-headers).
 a rump kernel when it has none of its own.
 [Testing](Testing#rump-pitfalls).
 
+**intent (page queue)** — a pending change of a page's paging-queue
+state (activate, deactivate, dequeue), recorded in `pqflags` and applied
+later in per-CPU batches.  A freed page may still be on a queue until
+its intent is applied.
+
 **ioctl window** (a) — while a Linux ioctl runs, the range of the kernel
 buffer holding its argument, which `copy_from_user`/`copy_to_user`
 serve from the buffer. [Compat layer](Linux-compatibility-layer).
+
+**IOMMU** — a translation unit between devices and memory (VT-d, AMD-Vi,
+SMMU): devices use addresses the kernel maps, which removes bouncing and
+confines devices.
 
 **IPL** (N) — interrupt priority level; what a spin mutex blocks.
 [Kernel basics](Kernel-programming-basics#execution-contexts).
@@ -123,6 +161,10 @@ may port from.
 the driver (`cdevsw` on NetBSD, a registered `file_operations` on
 Linux), the minor the instance.
 
+**map entry** — one region of a UVM map: `[start, end)`, protection,
+inheritance, an amap and an object at an offset.  Clipped (split) when
+part of it changes.
+
 **memory type (PAT, MTRR)** — how the CPU caches an address: WB, WT,
 WC, UC, UC-.  MTRRs assign types to physical ranges, PAT to individual
 mappings.  Two mappings of one page with different types are
@@ -130,6 +172,10 @@ undefined behaviour.
 
 **`MKDRM_GPL`** (a) — the planned build switch for GPL-only DRM files
 (default yes).
+
+**page daemon** — UVM's reclaim thread (`uvm_pageout`): keeps free
+memory above its target by paging out inactive pages; allocating threads
+wait for it rather than reclaiming themselves.
 
 **pager, pgo_fault** — the part of a UVM object that produces its
 pages on a fault; `pgo_fault` is a pager hook that handles the whole
@@ -173,6 +219,10 @@ buffer, with how each uses it. [Compat layer](Linux-compatibility-layer).
 used for unit tests, including on Linux hosts.
 [Testing](Testing).
 
+**scatter-gather list** — a list of (address, length) segments
+describing a buffer that is not contiguous in memory; Linux's `struct
+scatterlist`.
+
 **self-snoop** — a CPU feature (`CPUID_SS`): caches stay consistent
 when a page's memory type changes, so no explicit flush is needed.
 
@@ -198,6 +248,9 @@ be changed.
 init/fini of Linux's `DEFINE_MUTEX` and friends.
 [Compat layer](Linux-compatibility-layer).
 
+**swap slot** — a page-sized place in swap; where a paged-out anonymous
+page is.  Recorded in the anon or in the anonymous object.
+
 **sysfs, uevent, udev** (L) — Linux's attribute file system, kernel
 events, and the daemon acting on them. [State and events](Exporting-state-and-events).
 
@@ -209,6 +262,9 @@ coherently with page tables; after a change, a shootdown interrupts
 the other CPUs so they invalidate (`pmap_tlb_shootdown`,
 `pmap_update`).
 
+**UVM** — NetBSD's virtual memory system (Charles Cranor's design).  See
+[Virtual memory](Virtual-memory).
+
 **vendor branch** (a) — the git branch holding only imports of
 upstream sources. [DRM integration](DRM-integration).
 
@@ -217,6 +273,11 @@ range of a process, with the file, offset and `vm_ops`; its
 `vm_ops->fault` is called on access to a page not yet mapped.  The
 UVM counterpart is a map entry and its object's pager.
 
+**wiring** — keeping a page off the paging queues so it cannot be paged
+out (`wire_count`); counted.  The compat layer's page references on
+shmem pages are wirings.
+
 **write-combining (WC)** — a caching mode where writes are buffered
 and sent in bursts, reads uncached; used for mapping GPU buffers.
 Mixing WC and cached mappings of one page is undefined on some CPUs.
+
