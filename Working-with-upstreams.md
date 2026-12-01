@@ -71,3 +71,14 @@ possible for good; from then on NetBSD's `trunk` is merged into ours.
 | `netbsd-pr-rumpuser_dl-strtab-overflow.txt` | NetBSD | heap overflow in every `rump_init()` copying symbol names; unneeded `<sys/evcnt.h>` breaks non-NetBSD hosts |
 | `netbsd-pr-drm2-dma_buf-release.txt` | NetBSD | dma-buf exporters' `release` never called: every PRIME export leaks its GEM object |
 | `netbsd-pr-rump-kthread_join-uaf.txt` | NetBSD | rump's `kthread_join()` reads the lwp after `kthread_exit()` freed it; rare hangs |
+
+## Changing the NetBSD core
+
+aiBSD changes NetBSD's core when a gap would cripple what users get
+(see the [plan's core changes](Plan-files-mmap-memory-and-attach#core-changes-planned)).
+Such changes are kept small and in separate commits — new files and
+hooks rather than rewrites — so that merging NetBSD's trunk stays easy
+and each change can be offered to NetBSD on its own.  Upstream churn in
+the files concerned is worth checking first (`git log --since` on
+trunk): `sys/arch/x86/x86/pmap.c`, for instance, changed three times in
+three years.

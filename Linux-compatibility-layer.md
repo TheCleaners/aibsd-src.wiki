@@ -542,12 +542,19 @@ that, so, as in FreeBSD's LinuxKPI:
 
 ### Stubs, and why
 
-| API | Why a stub |
-|---|---|
-| Device tree (`of.h`, `of_graph.h`, `video/of_*`) | x86 has none; NetBSD's ARM DRM drivers use NetBSD's own FDT code |
-| debugfs, sysfs, seq_file users | no equivalents; `struct seq_file` exists and `seq_puts`/`seq_printf`/`seq_write` write nowhere; `dma_resv_describe` is a no-op |
-| Dynamic debug, kmsg_dump, kunit, cgroup_dmem, nomodeset | features NetBSD does not have |
-| `eventfd` | NetBSD has `eventfd(2)` but no in-kernel signalling API yet, so `DRM_IOCTL_SYNCOBJ_EVENTFD` returns EOPNOTSUPP |
+**Rule: when NetBSD lacks something whose absence users would feel,
+change NetBSD.**  Stubs are fine for developer-only facilities and as
+a temporary step to get code compiling; a missing core feature that
+would cripple what end users get is fixed in the core instead — small,
+self-contained, tested, and offered upstream (the per-page cache
+attributes of [M0](Plan-files-mmap-memory-and-attach) are the model).
+
+| API | Why a stub | Users affected? |
+|---|---|---|
+| Device tree (`of.h`, `of_graph.h`, `video/of_*`) | x86 has none; NetBSD's ARM DRM drivers use NetBSD's own FDT code | no (x86) |
+| debugfs, sysfs, seq_file users | no equivalents; `struct seq_file` exists and `seq_puts`/`seq_printf`/`seq_write` write nowhere; `dma_resv_describe` is a no-op | no — developer tools |
+| Dynamic debug, kmsg_dump, kunit, cgroup_dmem, nomodeset | features NetBSD does not have | no |
+| `eventfd` | NetBSD has `eventfd(2)` but no in-kernel signalling API yet, so `DRM_IOCTL_SYNCOBJ_EVENTFD` returns EOPNOTSUPP | **yes** — compositors and Vulkan can wait on syncobjs through eventfds: **core change planned** (an in-kernel eventfd signal API) |
 
 ## Open problems
 

@@ -246,15 +246,40 @@ shmem; later.
   fork, partial munmap, mremap, MAP_PRIVATE refusal, retry/NOPAGE.
   Runs in the dev VM.
 
-## Open questions and risks
+## Core changes (planned)
 
-1. **Cache aliasing** (x86): **resolved by M0** — keep
-   `CONFIG_X86_PAT`; the pmap changes page cache modes (see M0 above).
-2. **Shrinkers** need a UVM pagedaemon hook (kernel change) to give
-   memory back under pressure.
-3. **pv tracking** missing on some architectures (above).
-4. **Built-in kernels**: autoconf matches before module init; the
+Policy: where the NetBSD core lacks something whose absence users
+would feel, aiBSD changes the core rather than living with a stub.
+Stubs may still be used to get code compiling first.  Each item is
+scoped when reached; all are small, separate, tested and
+upstream-offerable.
+
+1. **Cache aliasing** (x86): **done — M0** (per-page cache attributes,
+   RAM-only direct map).
+2. **Memory reclaim for Linux shrinkers**: UVM's page daemon only
+   drains `pool(9)` caches.  Without a hook, TTM page pools and GEM
+   caches never give memory back under pressure.  Add a reclaim-hook
+   interface to UVM's page daemon; `register_shrinker` uses it.
+3. **userptr** (`mmu_interval_notifier`, `pin_user_pages`): used by
+   amdgpu/radeon userptr BOs (Vulkan external host memory, compute).
+   Needs notification when a process's mapping changes — an MMU
+   notifier interface in UVM — and page pinning on UVM.
+4. **In-kernel eventfd signalling** for `DRM_IOCTL_SYNCOBJ_EVENTFD`.
+5. **pv tracking on more architectures** (riscv, sparc64, ...) for
+   revoking mappings of device memory (M3), when DRM targets them.
+6. **Runtime power management** of GPUs (laptops: discrete GPU in
+   D3cold when idle; Linux `pm_runtime_*`, PCI power states, ACPI power
+   resources), and **hybrid graphics** (`vga_switcheroo`): NetBSD has
+   neither framework.
+7. **HDMI/DisplayPort audio**: DRM exposes it as a sub-device for the
+   sound subsystem (`platform_device`, ELD); it needs a bridge to
+   NetBSD's audio (hdaudio) — compat plus audio-side work.
+
+## Other open questions
+
+1. **Built-in kernels**: autoconf matches before module init; the
    `*_guarantee_initialized` kludge must run initcalls (and so
    `pci_register_driver`) before match.
-5. **userptr** (`mmu_interval_notifier`, `pin_user_pages`): stubbed to
-   fail; amdgpu and others handle that.  Real support later.
+2. **Shared wait queues and kqueue** (compat, not core): a wait queue
+   carries one `selinfo`, so when several files poll the same queue
+   only the first is notified; fix by letting a queue notify several.
