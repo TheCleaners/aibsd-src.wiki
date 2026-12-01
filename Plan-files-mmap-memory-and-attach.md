@@ -151,28 +151,16 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
   map entry, as Linux has one per VMA).  Private (copy-on-write)
   mappings are refused, as NetBSD's TTM did.
 
-### Revocation (M3)
+### Revocation (M3) — done
 
-- Each `address_space` keeps a table `pgoff → physical address` of
-  pages inserted for it (xarray), recorded by `vmf_insert_pfn_prot`
-  into `vma->vm_file->f_mapping` *at fault time* (dma-buf mmap
-  switches `vm_file` to the DRM file first, so revocation through
-  the DRM mapping covers it, as in Linux).
-- `unmap_mapping_range(mapping, off, len, even_cows)`: for each
-  recorded page in the range, revoke every user mapping of it —
-  `pmap_page_protect(pg, VM_PROT_NONE)` for RAM, `pmap_pv_protect(pa,
-  VM_PROT_NONE)` for device memory — and drop the record.  Revoking
-  by physical page (not by virtual range) cannot hit unrelated or
-  wired mappings and needs no `vm_map` locks: the mechanism NetBSD's
-  port relied on, keyed by file offset instead of patched driver code.
-- Device memory must be pv-tracked.  Hooks, no driver patches:
-  `arch_io_reserve_memtype_wc` (amdgpu, radeon, nouveau),
-  `io_mapping_init_wc` (i915), and a fallback in
-  `vmf_insert_pfn_prot` that tracks the whole PCI BAR containing an
-  untracked address (one list entry per BAR keeps lookups cheap);
-  untrack at `arch_io_free_memtype_wc` / detach.
-- Architectures without pv tracking (riscv, sparc64, ...): mapping
-  device memory fails with a diagnostic until they have it.
+By mapping, as Linux does, not by physical page: each `address_space`
+lists its VMAs, each VMA records the spans (process, vmspace, entry
+range) it was faulted in, and `unmap_mapping_range` `pmap_remove`s the
+range from the entries that still map it.  This replaced the planned
+pv-tracking design: no device memory needs tracking (pv tracking of a
+resizable BAR would cost about 1% of VRAM in RAM), and it works on
+every architecture, so core change 5 is no longer needed.  See
+[Memory and DMA](Memory-and-DMA#taking-mappings-back).
 
 ### Pages and DMA (M4) — done
 
@@ -281,8 +269,8 @@ upstream-offerable.
    Needs notification when a process's mapping changes — an MMU
    notifier interface in UVM — and page pinning on UVM.
 4. **In-kernel eventfd signalling** for `DRM_IOCTL_SYNCOBJ_EVENTFD`.
-5. **pv tracking on more architectures** (riscv, sparc64, ...) for
-   revoking mappings of device memory (M3), when DRM targets them.
+5. ~~pv tracking on more architectures~~ — not needed: revocation
+   works by mapping (M3), not by physical page.
 6. **Runtime power management** of GPUs (laptops: discrete GPU in
    D3cold when idle; Linux `pm_runtime_*`, PCI power states, ACPI power
    resources), and **hybrid graphics** (`vga_switcheroo`): NetBSD has

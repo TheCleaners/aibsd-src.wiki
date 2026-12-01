@@ -294,10 +294,11 @@ in [Memory and DMA](Memory-and-DMA)):
   UVM, unlike Linux, does not tell an object where its entries are --
   and they change with every clip, fork and `mremap`.
 - **Revoking mappings** (`unmap_mapping_range`, when a buffer moves)
-  will use the pmap's reverse map: unmap a physical page from every
-  pmap with `pmap_page_protect`, or `pmap_pv_protect` for device memory
-  the pmap tracks on request.  The next access faults, and the fault
-  handler maps the buffer's new location.
+  works by mapping, as in Linux: each file lists its VMAs, each VMA
+  remembers where it was faulted in, and revoking removes the range
+  from those map entries with `pmap_remove`.  The next access faults,
+  and the fault handler maps the buffer's new location.  See
+  [Memory and DMA](Memory-and-DMA#taking-mappings-back).
 
 ## Further reading
 

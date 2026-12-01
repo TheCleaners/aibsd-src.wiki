@@ -270,34 +270,61 @@ even_cows)` walks it and clears the page-table entries of every VMA
 that covers that file range.  DRM calls it through
 `drm_vma_node_unmap()`; TTM, amdgpu and i915 call it directly.
 
-**NetBSD** has no reverse map from an object to the map entries
-using it, but it has one from a *physical page* to every mapping of
-it — the **pv list** that pmaps keep for managed pages:
+**Two ways to find mappings.**  Revoking needs a *reverse map*: from
+memory to the page-table entries that map it.  There are two kinds,
+and the choice decides the design:
 
-- `pmap_page_protect(pg, VM_PROT_NONE)` removes every mapping of a
-  `struct vm_page` (RAM).
-- Device memory (a GPU's VRAM aperture) has no `vm_page`; for it,
-  `pmap_pv_track(pa, size)` asks the pmap to keep pv lists for that
-  physical range anyway, and `pmap_pv_protect(pa, VM_PROT_NONE)`
-  removes every mapping of one page in it.  Tracked ranges are a list
-  searched linearly (`uvm/pmap/pmap_pvt.c`), so track a few large
-  ranges (whole BARs), not many pages.  Only some architectures have
-  it (`__HAVE_PMAP_PV_TRACK`: x86, aarch64, arm32, mips, powerpc).
+- **By physical page**: for each page, the list of places it is
+  mapped.  NetBSD's pmaps keep one for RAM (the pv lists;
+  `pmap_page_protect(pg, VM_PROT_NONE)` removes every mapping of a
+  page), and Linux has one too (rmap), used to page memory out.
+  Device memory has no `vm_page`, but NetBSD can be asked to keep pv
+  lists for a physical range anyway (`pmap_pv_track`,
+  `pmap_pv_protect`): 40 bytes per 4 KiB page, in a list of ranges
+  searched linearly, on some architectures only.
+- **By mapping**: for each file (`address_space`), the places it is
+  mapped -- VMAs and their address ranges.  Revoking a file range
+  means visiting those and clearing that range in each.  This is
+  Linux's `unmap_mapping_range`: it walks the mapping's `i_mmap` tree
+  of VMAs.  Its cost is in the number of mappings, not the amount of
+  memory, and it works the same for RAM and device memory.
 
-NetBSD's 5.6 DRM patched the drivers to track their apertures and to
-revoke pages themselves.  **FreeBSD's LinuxKPI** sidesteps the
-problem: its `unmap_mapping_range` takes a different argument, and
-FreeBSD's drm-kmod patches the callers.
+GPU memory tips the balance towards the second: with resizable BAR a
+GPU exposes all of its VRAM, and tracking it page by page would cost
+about 1% of VRAM in RAM (160 MB for 16 GB) and slow every device
+mapping's lookup.
 
-**Compat (planned)**: every `address_space` records which physical
-page each file page was mapped to when a fault inserted it; Linux's
-`unmap_mapping_range` then revokes those physical pages with the pv
-calls above — no driver patches, and no need to touch other processes'
-maps directly.  Device memory gets tracked from the calls drivers
-already make to reserve it (`arch_io_reserve_memtype_wc`,
-`io_mapping_init_wc`), with the enclosing BAR as a fallback.
-Until then `unmap_mapping_range()` panics: silently stale mappings
-of moved memory would corrupt it.
+**NetBSD's 5.6 DRM** used the first kind, with drivers patched to
+track their apertures and revoke pages themselves.  **FreeBSD's
+LinuxKPI** changes `unmap_mapping_range`'s arguments and patches the
+callers.
+
+**The compat layer** (`linux_mmap.c`) does what Linux does, on UVM:
+
+- Every `address_space` lists the compat VMAs mapping it
+  (`a_vmas`); a VMA registers on the file it ends up with after
+  `f_op->mmap` (a dma-buf's file shares the DRM device's mapping, so
+  both are found).
+- UVM does not tell an object where it is mapped, so each VMA learns
+  it at fault time: a fault records the process, its vmspace and the
+  faulting map entry's range (a *span*) before the handler enters any
+  page.  Overlapping spans merge.
+- `unmap_mapping_range(mapping, offset, len, even_cows)` takes a
+  snapshot of the spans whose VMA overlaps the file range, then, for
+  each, checks that the process still has that vmspace, walks the map
+  entries in the span that still map the VMA's object, and
+  `pmap_remove`s the range's pages from them.
+- Spans may be stale -- part of the mapping unmapped, the entry split
+  or replaced.  Removing too much only causes extra faults, so stale
+  spans are harmless; the checks keep them from touching unrelated
+  memory.
+- Nothing is missed: a fault records its span before entering pages,
+  and drivers serialize faults and revocation of a buffer with the
+  buffer's own lock (TTM holds the reservation lock in both), so a
+  revocation sees every span of every page that was entered before it.
+- Faults in another process's address space (a debugger reading a GPU
+  mapping) are refused, since their span would name the wrong
+  process.
 
 ## Caching attributes
 

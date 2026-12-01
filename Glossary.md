@@ -202,7 +202,8 @@ machine-dependent page-table layer; for each managed physical page it
 keeps a **pv list** of all virtual mappings, which is how every
 mapping of a page can be removed at once.  **pv tracking**
 (`pmap_pv_track`) extends that to device memory such as a VRAM
-aperture.
+aperture, at a cost per page; the compat layer revokes by mapping
+instead (see **reverse map**).
 
 **pmf** (N) — NetBSD's power-management framework. [Power](Power-management).
 
@@ -233,6 +234,12 @@ buffer, with how each uses it. [Compat layer](Linux-compatibility-layer).
 **resizable BAR** — a PCI Express capability letting software enlarge a
 BAR -- for a GPU, to expose all of VRAM instead of a 256 MiB window. 
 Not supported by NetBSD's PCI code (planned core change).
+
+**reverse map** — a way from memory to the page-table entries that
+map it: by physical page (NetBSD's pv lists, Linux's rmap) or by
+mapping (a file's list of VMAs, as Linux's `unmap_mapping_range`
+uses and the compat layer does).  See
+[Memory and DMA](Memory-and-DMA#taking-mappings-back).
 
 **root complex, root port** — where PCI Express meets the CPU and
 memory; each root port leads one link to an endpoint or a switch, and
@@ -303,3 +310,4 @@ shmem pages are wirings.
 **write-combining (WC)** — a caching mode where writes are buffered
 and sent in bursts, reads uncached; used for mapping GPU buffers.
 Mixing WC and cached mappings of one page is undefined on some CPUs.
+
