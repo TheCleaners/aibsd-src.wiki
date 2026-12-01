@@ -102,37 +102,43 @@ pointers, to be written out.
     - autoconf (`cfdriver`, `cfattach`, `device_t`, softc, deferred
       attach, references); Linux's driver model (kobject, device,
       driver, bus, class, devres); the two `struct device`s
-12. **[PCI](PCI)** [written]
+12. **[Files, descriptors and device nodes](Files-descriptors-and-device-nodes)** [written]
+    - `struct file`, `fileops`, descriptors, the cdevsw and cloning
+      devices (`fd_clone`, `EMOVEFD`); Linux's file/inode/
+      `file_operations`, `replace_fops`; Linux files on NetBSD and
+      `/dev/dri`; select/poll, kqueue, epoll, and kqueue on Linux poll
+      methods
+13. **[PCI](PCI)** [written]
     - attach args, config space, BARs and `bus_space(9)`, interrupts
       and MSI, `struct pci_dev` built on NetBSD
-13. **[Memory and DMA](Memory-and-DMA)** [written]
+14. **[Memory and DMA](Memory-and-DMA)** [written]
     - `kmem(9)`, pools, UVM pages and objects, `bus_dma(9)`; Linux
       allocators, pages and folios, shmem, the DMA API; mapping memory
       into processes (`pgo_fault` vs VMAs and fault handlers), taking
       mappings back (pv lists), caching attributes, shrinkers
     - Reading: Cranor's UVM thesis; Thorpe's `bus_dma` paper
-14. **[Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types)** [written]
+15. **[Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types)** [written]
     - x86-64 paging and entry bits, large pages, TLBs and shootdowns,
       PAT/MTRR memory types and the aliasing rule; NetBSD's pmap, the
       recursive mapping and the direct map; per-page cache attributes
       (M0) as worked example; case study: a stale recursive translation
     - Reading: Intel SDM vol. 3 ch. 4 and 11; FreeBSD's amd64 pmap
-15. **[Firmware](Firmware)** [written]
+16. **[Firmware](Firmware)** [written]
     - `firmload(9)` vs `request_firmware()`
-16. **[Exporting state and events](Exporting-state-and-events)** [written]
+17. **[Exporting state and events](Exporting-state-and-events)** [written]
     - sysctl, drvctl/devpubd, sysmon vs sysfs, uevents, udev
-17. **[Power management](Power-management)** [written; Linux side abridged]
+18. **[Power management](Power-management)** [written; Linux side abridged]
     - `pmf(9)` vs `dev_pm_ops` and runtime PM
     - Reading: Kunz, *Writing Drivers for NetBSD*
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 
-18. **How the layer works** [notes]
+19. **How the layer works** [notes]
     - Header overrides first, then upstream; `linux_*` symbol renaming
     - Matching Linux's transitive includes (`pm.h`, `device.h`, `kernel.h`)
     - Namespace clashes: `ALIGN`, `struct rb_node`/`rb_left`, `RB_ROOT`, `free`
     - `IS_ENABLED` with Linux semantics (undefined = off)
-19. **Design notes per API** [notes]
+20. **Design notes per API** [notes]
     - Wait queues: generation counter, conditions evaluated unlocked, no
       lost wakeups, no destroy, `selinfo` hook for poll
     - `cleanup.h`: `guard`, `scoped_guard`, `__free`, `CLASS`
@@ -146,18 +152,18 @@ pointers, to be written out.
     - `ww_mutex` with acquire contexts; `iosys_map`; allocation helpers
     - Stubs and why: device tree, debugfs/sysfs, dynamic debug,
       cgroups, kunit, eventfd
-20. **Open problems** [notes]
+21. **Open problems** [notes]
     - GEM backing store: Linux shmem/folios over UVM
     - Task state for sleeping (`set_current_state`, `wake_up_process`)
     - File-descriptor layer
 
 ## Part V — The DRM integration
 
-21. **History and the cost of the old approach** [notes]
+22. **History and the cost of the old approach** [notes]
     - NetBSD's 5.6 import: edits in place, 1,725 `#ifdef`s, unmarked edits
     - Measuring the delta against pristine Linux; classifying hunks
     - What happened to those files upstream by 7.x (rewritten/removed)
-22. **The pristine-`dist/` model** [notes]
+23. **The pristine-`dist/` model** [notes]
     - Rules: never edit `dist/`; compat first, glue second, replacement
       files last; generated renames; generated files outside `dist/`
     - `tools/import`, `tools/verify-dist`, `tools/paths`
@@ -166,44 +172,44 @@ pointers, to be written out.
       replacement with the same API, deriving an API cleanly
     - Stub policy: fail cleanly, do nothing, or panic — chosen by what
       breaks
-23. **Build lists** [notes]
+24. **Build lists** [notes]
     - `drm2netbsd`: evaluating Kbuild, composite objects, NetBSD
       replacements, skipped objects and why
-24. **What was removed and why** [notes]
+25. **What was removed and why** [notes]
     - Legacy DRM (`drmums`), VIA, AGP ioctls; AGP still works for radeon/nouveau
-25. **Drivers** [todo]
+26. **Drivers** [todo]
     - i915, amdgpu, radeon, nouveau, vmwgfx; firmware; Rust drivers
       (nova, tyr) and what supporting them would take
 
 ## Part VI — Testing
 
-26. **Compile testing** [notes]
+27. **Compile testing** [notes]
     - The syntax probe (`tools/probe`, temporary) and reading its output
     - Cross-port kernel builds **[todo]**
-27. **Unit tests** [notes]
+28. **Unit tests** [notes]
     - ATF; rump kernels; private rump libraries and `rumpns_` symbols
       (`tests/dev/usb/t_hid`, `tests/dev/drm`)
     - A rump kernel on the build host (Linux), AddressSanitizer
     - Rump pitfalls: 2 vCPUs, no preemption, cached `curlwp`, implicit lwps
     - Writing stress tests that catch things
     - Host-side randomized harnesses
-28. **System tests** [notes]
+29. **System tests** [notes]
     - Booting a built image in the VM; running tests unattended;
       collecting results over the serial console
     - The dev VM: install once, copy and run tests over ssh
-29. **What testing has caught so far** [notes]
+30. **What testing has caught so far** [notes]
     - Augmented-erase propagation bug; interval-tree overlap bug in trunk;
       inverted `str_has_prefix`; xarray, fence and fence-array bugs;
       two bugs in rump itself
 
 ## Part VII — Working with upstreams
 
-30. **Reporting upstream** [notes]
+31. **Reporting upstream** [notes]
     - Verify against current upstream first; describe fixes in words;
       disclose AI assistance; say whether reproduced
     - Where: NetBSD send-pr/gnats, Linux dri-devel / freedesktop GitLab
     - Drafts are kept outside the tree
-31. **Tracking upstream NetBSD** [notes]
+32. **Tracking upstream NetBSD** [notes]
     - `trunk` mirrors NetBSD; sync, review rewritten areas, merge
 
 ## Tutorials

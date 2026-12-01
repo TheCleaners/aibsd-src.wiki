@@ -40,6 +40,11 @@ and handles). [PCI](PCI).
 kind of parent) and a driver (name, instances).
 [Devices](Devices-and-drivers).
 
+**cloning device** — a character device whose open creates a new
+descriptor with its own per-open state (`fd_clone`, returning
+`EMOVEFD`); DRM's nodes are opened this way.  See
+[Files, descriptors and device nodes](Files-descriptors-and-device-nodes#cloning-devices).
+
 **compat layer** (a) — `sys/external/bsd/{common,drm2}`: Linux kernel
 APIs implemented on NetBSD so Linux drivers run unedited.
 [Compat layer](Linux-compatibility-layer).
@@ -101,6 +106,10 @@ serve from the buffer. [Compat layer](Linux-compatibility-layer).
 **IPL** (N) — interrupt priority level; what a spin mutex blocks.
 [Kernel basics](Kernel-programming-basics#execution-contexts).
 
+**knote, filterops** — a kqueue registration on an object, and the
+filter functions (`f_attach`, `f_detach`, `f_event`) that decide when it
+fires; `KNOTE` runs the filters of an object's knotes.
+
 **kobject** (L) — Linux's named, reference-counted object under every
 device; a sysfs directory on Linux, lifetime only on aiBSD.
 [Devices](Devices-and-drivers).
@@ -109,6 +118,10 @@ device; a sysfs directory on Linux, lifetime only on aiBSD.
 may port from.
 
 **LWP** (N) — a thread (lightweight process). [Threads](Threads-processes-and-tasks).
+
+**major, minor** — the two parts of a device number: the major picks
+the driver (`cdevsw` on NetBSD, a registered `file_operations` on
+Linux), the minor the instance.
 
 **memory type (PAT, MTRR)** — how the CPU caches an address: WB, WT,
 WC, UC, UC-.  MTRRs assign types to physical ranges, PAT to individual

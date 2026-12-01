@@ -10,6 +10,7 @@
 - [Kernel basics](Kernel-programming-basics)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
 - [Devices and drivers](Devices-and-drivers)
+- [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)
 - [PCI](PCI)
 - [Memory and DMA](Memory-and-DMA)
 - [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
