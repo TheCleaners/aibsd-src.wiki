@@ -1,0 +1,433 @@
+# The Linux compatibility layer
+
+*Part IV of the [system development guide](Home).*
+
+Linux DRM code is compiled unmodified against an emulation of the
+Linux kernel API built from NetBSD kernel facilities.  The emulation
+lives in:
+
+- `sys/external/bsd/common/include/linux/` — generic headers shared
+  with other Linux-derived code (`kernel.h`, `list.h`, `slab.h`, ...)
+- `sys/external/bsd/drm2/include/linux/`, `include/asm/`, ... — the
+  rest of the headers
+- `sys/external/bsd/drm2/linux/linux_*.c` — out-of-line
+  implementations, built as `drmkms_linux` (`files.drmkms_linux`,
+  `sys/modules/drmkms_linux`)
+
+## How it fits together
+
+**Include order.**  Overrides come first, then upstream:
+`drm2/include`, `drm2/include/drm`, `common/include`, then
+`dist/include`, `dist/include/drm`, `dist/include/uapi`.  A compat
+header therefore shadows any same-named upstream header.
+
+**Symbol renaming.**  Out-of-line functions are renamed with a macro
+so they cannot collide with NetBSD kernel symbols:
+
+```c
+#define	init_waitqueue_head	linux_init_waitqueue_head
+void	init_waitqueue_head(wait_queue_head_t *);
+```
+
+**Transitive includes.**  Linux headers include a lot indirectly, and
+upstream code silently relies on it: `drm_atomic.h` never includes
+`<linux/completion.h>`; it arrives via `<linux/i2c.h>` →
+`<linux/device.h>` → `<linux/pm.h>`.  When an upstream header fails on
+a type it never included, make the compat headers include what the
+corresponding Linux header does (`pm.h`, `device.h`, `kernel.h`
+have been extended this way), rather than patching upstream.
+
+**Namespace clashes** with NetBSD headers:
+
+- `ALIGN`: NetBSD's `<sys/param.h>` has a one-argument `ALIGN(p)`,
+  Linux a two-argument `ALIGN(x, a)`.  `<linux/kernel.h>` undefines
+  NetBSD's and defines Linux's.
+- `struct rb_node`, `rb_left`, `rb_right`: defined by NetBSD's
+  `<sys/rbtree.h>`.  See the red-black tree notes below.
+- `RB_ROOT`: `<sys/tree.h>` has an unrelated function-like macro.
+- `free`, `current`, `hz` vs `HZ` and similar: handle in the compat
+  header that introduces the Linux meaning.
+
+Prefer solutions that let **both** meanings work in the same file,
+since glue and compat code use the NetBSD meaning next to Linux code:
+
+| Clash | Solution |
+|---|---|
+| `mutex_init`, `mutex_destroy` (Linux: `struct mutex *`; NetBSD: `kmutex_t *`, type, IPL) | C11 `_Generic` on the argument type; parenthesized names `(mutex_init)` reach the real NetBSD functions |
+| `LIST_HEAD(name)` vs `<sys/queue.h>`'s `LIST_HEAD(name, type)` | variadic macro selecting by argument count |
+| `RB_ROOT` (Linux: object-like) vs `<sys/tree.h>`'s `RB_ROOT(head)` | `<linux/rbtree.h>` includes `<sys/tree.h>` first, so its include guard prevents a later redefinition |
+| `ALIGN(x, a)` vs `ALIGN(p)` | Linux's replaces NetBSD's in Linux code |
+| `sprintf` (absent from the NetBSD kernel) | compat version with Linux's unbounded semantics |
+
+**Config options.**  Linux code tests `CONFIG_*` with
+`IS_ENABLED()`, `IS_BUILTIN()`, `IS_REACHABLE()`, `IS_MODULE()`.  The
+compat versions follow Linux's semantics: 1 if the option is defined
+as 1, else 0 — including undefined options — usable in both `#if` and
+C expressions.  (The previous `#define IS_ENABLED(x) (x)` broke on
+undefined options in C code, which is why NetBSD had to pass
+`-DCONFIG_FOO=0` for so many options.)  Options defined as `0` still
+mean off.
+
+**Errors.**  Linux functions return negative errno; NetBSD positive.
+Convert at the boundary (in glue), never inside upstream code.
+
+## What Linux code takes for granted
+
+- **Force-included headers.**  Kbuild passes `-include` for
+  `compiler_types.h`, so Linux sources use `__must_check`,
+  `__always_inline` and the like without including anything.  The
+  drmkms build force-includes a compat `<linux/compiler_types.h>` the
+  same way (`files.drmkms`, `modules/drmkms/Makefile.inc`, and the
+  probe's flag list, which must be kept in sync by hand).
+- **Long include chains.**  Linux headers include a great deal
+  transitively (`device.h` reaches `string.h`, `bitmap.h`,
+  `seq_file.h`, ...); ours are short.  When a Linux file uses something
+  it never included, find the Linux header that would have brought it
+  and include it from our version of that header, with a comment.
+
+## Reading GPL sources
+
+Compat code must not be derived from GPL Linux code, so its behaviour
+is learned from documentation: `Documentation/`, header comments and
+the kernel-doc comments in `.c` files.  To keep that boundary
+mechanical, suspected GPL source is never read directly but through a
+filter that prints only its comments (optionally only those outside
+function bodies, which tend to narrate the implementation, plus the
+one declaration line each comment documents), never code.  Check the
+SPDX tag first: MIT and dual-licensed files (most of DRM) and
+BSD-licensed code may be read normally.
+
+## Prior art: FreeBSD's LinuxKPI
+
+FreeBSD solves the same problem in `sys/compat/linuxkpi`, under
+BSD-2-Clause (a few files MIT or dual-licensed).  Unlike Linux's own
+sources, it may be reused: check it before designing any non-trivial
+piece, and port it where that is simpler than writing our own, keeping
+its copyright notices and adapting to NetBSD (UVM is not FreeBSD's VM).
+Simple shims are written directly.
+
+The file layer follows its model: Linux code's `struct file` is
+renamed to a Linux-shaped `struct linux_file` (`f_op`, `private_data`,
+...), which a native file points to through an operations table that
+forwards to `f_op`.
+
+## Finding what is missing
+
+While DRM does not build, `tools/probe` (local-only, see
+[Testing](Testing)) compiles each DRM source file with the real
+kernel flags, syntax only, and ranks the *first* error of each failing
+file.  First errors matter most: one unknown token inside a struct in
+a header breaks everything after it, so raw error counts mislead.
+Work from the top of that ranking.
+
+## Design notes per API
+
+### Wait queues — `<linux/wait.h>`, `linux_wait.c`
+
+Linux: `wait_event*(wq, cond)` sleeps until a C expression becomes
+true; wakers make it true, then call `wake_up*(wq)`.  NetBSD's 5.6 port
+had none of this and rewrote every call site with explicit condvar
+loops; this was the largest single category of local patches.
+
+Implementation: a wait queue is a spin lock (`wq->lock`, which Linux
+code may take directly), a condvar and a generation counter.
+
+- `wake_up*` increments the counter and broadcasts, under the lock.
+- A waiter snapshots the counter, evaluates `cond` **without holding
+  `wq->lock`**, and if false sleeps until the counter changes.  A
+  wakeup between snapshot and sleep changes the counter, so it cannot
+  be lost.  Not holding the queue lock while evaluating `cond` means
+  `cond` may take other locks without lock-order cycles against wakers
+  that hold those locks while calling `wake_up`.
+- Every wake-up wakes all waiters (Linux can wake one "exclusive"
+  waiter); waiters recheck their condition, so this costs time only.
+- `*_lock_irq(wq, cond, lock)` variants release a caller-held spin
+  lock while asleep; `*_locked` variants run with `wq->lock` held.
+- Timeouts are in ticks; `MAX_SCHEDULE_TIMEOUT` means forever;
+  return values follow Linux (remaining time, at least 1, on success;
+  0 on timeout; `-ERESTARTSYS` on signal).
+- Linux never destroys wait queues, so the lock is `MUTEX_NODEBUG`:
+  freeing memory containing one is safe even under LOCKDEBUG, and no
+  `_destroy` patch is needed.
+- `poll`: an optional `wq->selinfo`, set by NetBSD glue, gets
+  `selnotify` on every wake-up — after dropping the queue lock, since
+  kqueue filters may take other locks.  This replaces NetBSD's old
+  patches calling `selnotify` from upstream code.
+
+Still to do: Linux's lower-level task-state API (`set_current_state`,
+`schedule_timeout`, `wake_up_process`, `prepare_to_wait`), used by i915
+and `drm_syncobj`.
+
+### Scope-based cleanup — `<linux/cleanup.h>`
+
+`guard(mutex)(&m)`, `scoped_guard(mutex, &m) { ... }`,
+`T *p __free(name) = ...`, `DEFINE_FREE`, `CLASS`, `no_free_ptr`, all
+on the compiler's `__attribute__((cleanup))`.  `scoped_guard` is a
+`for` loop over a guarded variable, so `break` leaves the block and
+unlocks.  Lock types provide their guard with `DEFINE_GUARD` (mutex in
+`<linux/mutex.h>`).
+
+### Red-black trees — `<linux/rbtree.h>`, `rbtree_augmented.h`, `linux_rbtree.c`
+
+Linux's API is intrusive and caller-driven: the caller walks the tree
+to find the link, then `rb_link_node()` and `rb_insert_color()`; code
+reads `node->rb_left`/`rb_right` directly; and *augmented* trees cache
+a per-subtree value (largest hole, largest interval end) maintained by
+callbacks.  NetBSD's `rb_tree(3)` is comparator-driven and cannot
+express this, so the 5.6 port patched every caller.
+
+Implementation: the textbook algorithm (Cormen et al., ch. 13) with
+NULL leaves, written from scratch (Linux's `lib/rbtree.c` is GPL).
+Nodes reuse NetBSD's `struct rb_node`, which has the same shape —
+`rb_nodes[2]`, which `<sys/rbtree.h>` already exposes as
+`rb_left`/`rb_right`, and one word, used here for parent pointer |
+black bit.  Linux nodes and `rb_tree(3)` nodes never mix.
+
+Augmented trees follow Linux's callback contract: `rotate(old, new)`
+on every rotation, `copy(old, new)` when erase moves the successor into
+the deleted node's place, `propagate(node, stop)` to recompute
+upwards, stopping early once a value is unchanged.  One subtlety cost
+a bug: after `copy`, the successor carries the deleted node's *stale*
+value, so propagation must go up to the successor and then recompute
+from it unconditionally — otherwise an early stop below it leaves the
+stale value in place.
+
+Interval trees (`INTERVAL_TREE_DEFINE`, `struct interval_tree_node`)
+are augmented trees caching the largest interval end per subtree, so
+an overlap query can descend into subtrees whose intervals start
+before the query.  The previous `rb_tree(3)`-based version returned
+the first interval *starting* at or after the query start, and missed
+intervals that start earlier but overlap.
+
+### Reservation objects — `<linux/dma-resv.h>`, `linux_dma_resv.c`
+
+Linux 5.19 replaced "one exclusive fence + a list of shared fences"
+with a single list of fences, each tagged with an
+`enum dma_resv_usage`: KERNEL < WRITE < READ < BOOKKEEP.  A query for
+usage U covers all fences with usage ≤ U; `dma_resv_usage_rw(write)`
+gives READ for writers (wait for everyone) and WRITE for readers (wait
+for writers).
+
+- Entries pack fence pointer and usage into one word, so a lockless
+  reader never sees a mismatched pair after an in-place replacement.
+- Writers hold the lock.  Appends fill the slot, then publish the
+  count with a release store.  `dma_resv_reserve_fences` grows the
+  list by publishing a new one (dropping signalled fences) and frees
+  the old after an RCU grace period.
+- `dma_resv_add_fence` replaces an existing entry when its fence has
+  signalled, or when the new fence comes from the same context, is no
+  older, and has a usage no broader — otherwise a query could lose a
+  fence it must wait for.
+- Lockless iteration takes each fence with `dma_fence_get_rcu`, skips
+  signalled ones, and restarts (telling the caller) if the list is
+  replaced.  This relies on fences being freed after RCU.
+- NetBSD's `poll` support for dma-bufs stays: POLLIN waits for WRITE
+  fences, POLLOUT for READ fences, with one shared fence callback per
+  poll state.
+
+### Static initialization — `<linux/static_init_netbsd.h>`
+
+Linux defines locks and containers at file scope with no init call
+(`static DEFINE_MUTEX(m);`); NetBSD's must be initialized at run time,
+and the 5.6 port added hand-written init functions for each.  Instead,
+each `DEFINE_*` macro also registers an init/fini pair in the link set
+`linux_static_init`.  Each module containing Linux code runs its set on
+load (`LINUX_STATIC_INIT_RUN()`), before any Linux code, and the fini
+functions on unload.  In a kernel with everything built in, all
+modules' entries merge into one set, so each entry has a done flag and
+acts once.  `drmkms_linux` runs its set first thing at load; available
+for `DEFINE_MUTEX`, `DEFINE_SPINLOCK`, `DEFINE_SRCU`/`DEFINE_STATIC_SRCU`
+and the `DEFINE_XARRAY` family.  The pattern of a module taking its own link-set bounds
+and passing them to a common routine is the same as for module
+parameters (`drm_sysctl_init`).
+
+### xarray — `<linux/xarray.h>`, `linux_xa.c`
+
+Callers may take `xa_lock()` themselves to make several operations
+atomic: `drm_minor_acquire` holds it across `xa_load` and taking a
+reference, so `xa_erase` cannot slip in between.  Linux's `xa_load`
+never takes the lock (it reads under RCU), so that is legal; the
+compat version takes the lock, which would recurse.  `xa_lock()`
+therefore records the owning thread, and every operation takes the
+lock only if the current thread does not already hold it — which is
+also exactly the meaning of Linux's `__xa_store`/`__xa_erase`/
+`__xa_alloc` (for callers holding the lock).  Under a held spin lock,
+allocations must not sleep.  Storage is still an `rb_tree(3)`, not a
+radix tree.
+
+### Fences — `<linux/dma-fence.h>`, `linux_dma_fence.c`
+
+Drivers reach into `struct dma_fence` directly (`flags`, `seqno`,
+`context`, `error`, `ops`, `refcount`, `rcu`, and i915 even `cb_list`
+and `timestamp`), so its field names and types must match Linux,
+while NetBSD-only internals (the condition variable used for waiting)
+stay private additions at the end.  Since 5.6:
+
+- The lock is optional: with `NULL`, the fence uses its own
+  `inline_lock` (`DMA_FENCE_FLAG_INLINE_LOCK_BIT`); code reaches either
+  through `dma_fence_spinlock()`.
+- Sequence numbers are 64-bit per fence (`dma_fence_init64`), compared
+  with `__dma_fence_is_later(fence, a, b)`.
+- `ops` is RCU-protected, and after signalling, a fence whose ops have
+  neither `wait` nor `release` detaches from them (`ops` becomes NULL),
+  so the module providing them can unload while fences live on.
+  Name lookups fall back to fixed strings.
+- `dma_fence_signal*` return nothing; `check_and_signal` reports
+  whether the fence had signalled already.
+- The condition variable and inline lock are released in the fence's
+  release path, so drivers no longer call a NetBSD-only destroy.
+
+The conversion was done in place, keeping NetBSD's locking and race
+handling rather than rewriting from scratch.
+
+### Fence arrays — `<linux/dma-fence-array.h>`
+
+One fence standing for several: it signals when all members have,
+with the first member error.  Signalling is enabled lazily: then a
+callback on each member counts down a pending count, and whoever takes
+it to zero signals the array (from a softint when it is a member
+callback, which runs under the member's lock).  The count is atomic
+because member callbacks run under their own locks; the error is
+passed on under the array's lock by whichever path signals first.
+Until signalling is enabled, asking whether the array has signalled
+asks the members, as on Linux.  7.3 API: `alloc` and `init` (no
+allocation, for reclaim paths), `create` without `signal_on_any`,
+`first`/`next`/`for_each`, `match_context`; `to_dma_fence_array`
+returns NULL for other fences.
+
+### Devices — `<linux/device.h>`, `linux_device.c`, `linux_devres.c`
+
+Linux and NetBSD both call their device structure `struct device`.
+NetBSD's 5.6 port used NetBSD's as Linux's and edited DRM wherever Linux
+code needed more (its own devices for DRM minors and connectors,
+kobjects, managed resources) — impossible with a pristine `dist/`.  So,
+as in FreeBSD's LinuxKPI, Linux code gets its own `struct device`:
+
+- **The name.**  `<linux/device_netbsd.h>` includes NetBSD's
+  `<sys/device.h>` and then defines `device` as `linux_device`.  The DRM
+  build force-includes it, so the rename holds from the first line of
+  every file (Linux headers forward-declare `struct device;`
+  everywhere); compat headers that mention struct device include it
+  too.  NetBSD's structure stays reachable as `device_t`.  Fields named
+  `device` (`pdev->device`) are renamed consistently.  **Expect
+  `linux_device` in compiler errors and in the debugger.**  If a NetBSD
+  header were first read after the rename, its `struct device` would
+  silently become Linux's — strange type errors there are the clue; no
+  NetBSD header DRM reaches uses it as a type today.
+- **The structure** has the fields Linux code uses (`parent`, `type`,
+  `driver`, `class`, `driver_data`, `release`, an embedded `kobj`, DMA
+  masks, PM state) plus `bsddev`: the NetBSD device it stands for, or
+  NULL for devices Linux code creates for itself.
+  `linux_device_bsddev()` finds the nearest one up the parents (the
+  firmware loader needs a NetBSD driver name).
+- **Lifetime** is the kobject's: named, refcounted, a child holding its
+  parent while added; on the last put, managed resources are released
+  and then the device's, its type's or its class's release function
+  runs.  `dev_err()` and friends print through the NetBSD device when
+  there is one, else with the Linux name.
+- **Managed resources** (`devm_*`, ported from LinuxKPI's
+  `linux_devres.c`, BSD-2) are released newest first, when the device
+  is released or when NetBSD glue detaches the driver
+  (`devres_release_all`, called by `linux_pci_dev_destroy`).
+- **sysfs and uevents** do not exist: creating attributes, groups and
+  links succeeds and does nothing; `sysfs_emit()` works, into
+  page-aligned show buffers only, as on Linux.
+- **PCI**: `struct pci_dev` embeds a Linux `struct device dev` (its
+  `bsddev` is the NetBSD device), registered by `linux_pci_dev_init`;
+  `to_pci_dev()` is `container_of`, `dev_is_pci()` checks the bus type,
+  and drvdata lives in the device, so `pci_get_drvdata(pdev)` and
+  `dev_get_drvdata(&pdev->dev)` agree.
+
+### Tasks — `<linux/sched.h>`, `<linux/pid.h>`, `linux_sched.c`
+
+Linux code reads `current->comm`, `->group_leader`, `->flags`,
+`->exit_code`, and keeps a refcounted `struct pid` per open DRM file
+(compared and dereferenced under RCU).  NetBSD's `curproc` cannot carry
+that, so, as in FreeBSD's LinuxKPI:
+
+- **Per-thread tasks.**  An lwp evaluating `current` gets a
+  `task_struct` on first use, kept as lwp-specific data until it
+  exits.  The fields Linux reads are refreshed from the lwp and process
+  on every `current` (cheap: the lookup is lock-free).  Kthreads are
+  `PF_KTHREAD` and named after the lwp.
+- **Per-process task and pid.**  Each process has one more task, its
+  `group_leader`, which owns the process's `struct pid`.  When the
+  process exits, `pid_task()` answers NULL but the pid lives on while
+  referenced.  Tasks are refcounted (`get/put_task_struct`); tasks and
+  pids are freed after an RCU grace period.
+- **Atomic context.**  Creating a task needs `lwp_setspecific()`,
+  which may sleep; a first `current` in atomic context gets a shared
+  placeholder, not cached.  "Can sleep" is tested as the kernel does:
+  not in an interrupt or softint, not in a pserialize read section, no
+  spin mutex held (`MUTEX_NO_SPIN_ACTIVE_P`), preemption not disabled
+  (`l_nopreempt`).
+- **Exit order.**  `exit1()` sets `PS_WEXIT`, closes files, and only
+  then records the exit signal and runs specificdata destructors.  So
+  close-at-exit code sees `PF_EXITING`, but not yet
+  `exit_code == SIGKILL`; the GPU scheduler then waits out a flush
+  timeout instead of dropping a killed process's jobs at once.
+- **Kthreads** made with `kthread_run` keep their state in a structure
+  hung off the thread's task, which holds a reference so that
+  `kthread_stop(task)` works after the thread has exited.
+
+### Other APIs
+
+- **Two-argument `strscpy(dst, src)`** (Linux 6.8+) takes the size
+  from `dst`, which must be an array; the macro dispatches on the
+  number of arguments and checks with `__must_be_array`.
+- **`smp_store_release(p, v)` / `smp_load_acquire(p)`** take pointers.
+- **`delayed_work.timer.expires`**: the GPU scheduler reads when its
+  timeout fires; set (in ticks) wherever the callout is armed.
+- **`hrtimer_try_to_cancel`** cannot tell a running callback from a
+  finished one on NetBSD, so it answers -1 ("may be running") for any
+  timer that had fired; callers loop on `hrtimer_active`.
+
+- **`kthread_worker`**: a thread running queued items one at a time,
+  in order — implemented as an ordered Linux workqueue.
+  `sched_set_fifo` is a no-op for now (vblank work may see more
+  latency than on Linux).
+- **`dma_resv_reserve_fences`** publishes the grown list before
+  dropping the signalled fences it leaves behind, so lockless readers
+  do not keep finding dying fences in the current list.
+- **`ww_mutex_trylock(lock, ctx)`**: since Linux 5.16 a successful
+  trylock with a context joins it, as `ww_mutex_lock` would.
+- **`raw_spinlock_t`**: NetBSD spin mutexes always spin, so it is
+  `spinlock_t` under another name.
+- **`iosys_map`**: a buffer pointer that is either system memory or
+  I/O memory, with copy, read and write helpers.
+- **Allocation helpers**: `k{m,z}alloc_obj{,s}`, `kv*` variants,
+  `GFP_KERNEL_ACCOUNT` (no memory cgroups: same as `GFP_KERNEL`).
+
+### Stubs, and why
+
+| API | Why a stub |
+|---|---|
+| Device tree (`of.h`, `of_graph.h`, `video/of_*`) | x86 has none; NetBSD's ARM DRM drivers use NetBSD's own FDT code |
+| debugfs, sysfs, seq_file users | no equivalents; `struct seq_file` exists and `seq_puts`/`seq_printf`/`seq_write` write nowhere; `dma_resv_describe` is a no-op |
+| Dynamic debug, kmsg_dump, kunit, cgroup_dmem, nomodeset | features NetBSD does not have |
+| `eventfd` | NetBSD has `eventfd(2)` but no in-kernel signalling API yet, so `DRM_IOCTL_SYNCOBJ_EVENTFD` returns EOPNOTSUPP |
+
+## Open problems
+
+- **GEM backing storage**: `drm_gem.c` now gets pages through Linux's
+  shmem/folio API; the compat layer must provide it on UVM anonymous
+  objects.
+- **Task state for sleeping**: `set_current_state`, `schedule()`,
+  `schedule_timeout` and `wake_up_process` on the new `task_struct`.
+  `kthread_run` still takes NetBSD's extra interlock/wait-queue
+  arguments (from the 5.6 GPU scheduler); 7.3 drivers use Linux's
+  signature, so `kthread_stop` must be able to wake a thread sleeping
+  anywhere.
+- **Device nodes for DRM minors**: `drm_sysfs_minor_alloc` must create
+  a Linux device per minor (now possible), and the cdevsw glue find
+  minors through it.
+- **DMA through the Linux device**: `dma_map_sg()` and friends still
+  take a bus_dma tag or `device_t` (5.6-era signatures) and the
+  scatterlist is NetBSD-shaped; with unedited Linux code they must
+  take `struct device *` (the tag stored in the compat device, as
+  LinuxKPI's `dma_priv`) and use Linux's scatterlist layout.
+- **File layer**: following LinuxKPI, a separate Linux-shaped
+  `struct linux_file`, an adapter `fileops`, and the fd
+  reserve/install/abort sequence on `fd_allocfile`/`fd_affix`/`fd_abort`.
+- **GPL-only helpers** to replace with BSD-licensed versions, starting
+  with `drm_managed`.

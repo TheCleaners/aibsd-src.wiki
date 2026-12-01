@@ -1,0 +1,209 @@
+# Building
+
+*Part II of the [system development guide](Home).*
+
+Everything is built with `build.sh`, which first builds a
+cross-toolchain and host tools (`nbmake`, `nbconfig`, ...), then the
+target system with them.  It works the same on NetBSD and on other
+hosts, e.g. Linux.
+
+## build.sh essentials
+
+```sh
+./build.sh -U -u -j64 -m amd64 -O $OBJ -T $TOOLS tools
+./build.sh -U -u -j64 -m amd64 -O $OBJ -T $TOOLS distribution
+./build.sh -U -u -j64 -m amd64 -O $OBJ -T $TOOLS kernel=GENERIC
+./build.sh -U -u -j64 -m amd64 -O $OBJ -T $TOOLS release
+./build.sh -U -u -j64 -m amd64 -O $OBJ -T $TOOLS live-image
+```
+
+| Flag | Meaning |
+|---|---|
+| `-U` | unprivileged build (no root; ownership recorded in a METALOG) |
+| `-u` | update: do not clean first |
+| `-m` | target `MACHINE` |
+| `-O` / `-T` | object directory / tool directory |
+| `-V VAR=value` | set a variable in make's *environment*, e.g. `-V MKKMOD=no` |
+
+Afterwards `$TOOLS/bin/nbmake-$MACHINE` runs make in any directory with
+the right environment, e.g. to rebuild one test.
+
+**`-V` sets environment variables**, and a plain assignment in a
+Makefile (`KERNEL_SETS= GENERIC ...` in `etc/etc.amd64/Makefile.inc`)
+takes precedence over the environment — so such overrides are
+silently ignored.  `-V` works for variables only set with `?=` (like
+the `MK*` options).  For the rest, pass `VAR=value` on the make command
+line via `$TOOLS/bin/nbmake-$MACHINE`, which beats Makefile
+assignments and propagates to sub-makes.
+
+Targets: `tools`; `distribution` (userland and tests into
+`$OBJ/destdir.$MACHINE`); `kernel=CONF`; `release` (sets, kernels,
+install media); `live-image` (a bootable disk image with the system
+installed).
+
+At the end of `distribution`, **`checkflist`** compares what was
+installed against the set lists, and fails on any difference.  See
+[Set lists](#set-lists-and-mtree).
+
+## Host compiler
+
+On a Linux host whose `cc` is clang (seen with clang 23 and glibc), the
+`tools` build used to fail configuring MPFR:
+
+```
+checking for GMP_NUMB_BITS and sizeof(mp_limb_t) consistency... no
+configure: error: GMP_NUMB_BITS and sizeof(mp_limb_t) are not consistent.
+```
+
+The message is misleading.  `config.log` shows MPFR's configure falling
+back to `#define _Float128 __float128`, which then breaks every later
+test that includes glibc's `<bits/floatn.h>`.  `tools/mpfr/Makefile`
+now passes `--disable-float128` (the cross compiler does not use MPFR's
+binary128 functions), and the build works with clang.
+
+**Optimizing the host tools.**  By default they are built with plain
+`-O` — including the cross compiler, which compiles everything else.
+Since tools built for one machine only run there, it is worth building
+them with `HOST_CFLAGS`/`HOST_CXXFLAGS='-O2 -march=native'` (which
+also implies `-mtune=native`; use `-mtune=native` or a fixed baseline
+such as `-march=x86-64-v3` for tools meant to run elsewhere).  LTO is
+not worth the trouble with GCC's and the configure scripts' build
+systems.  Separately, set packaging compresses with single-threaded
+`xz -9`; `-V XZ_OPT="-9 -T0"` uses all cores (`XZ_OPT` is a `?=`
+variable, so `-V` works).
+
+**Never mix host compilers in one tools directory.**  Parts configured
+with one compiler cache decisions that break under the other (e.g.
+`-no-cpp-precomp`, added only for clang, then rejected by gcc).  To
+switch, start a fresh tools directory; to keep using an existing one,
+pass the same `HOST_CC`/`HOST_CXX` it was built with.
+
+## Known noise
+
+`ld: bootx64.efi.so.tmp: error: PHDR segment not covered by LOAD
+segment` (and the same for `bootia32.efi`) appears during the build
+but does not stop it: the EFI boot loaders are linked with
+`--noinhibit-exec`, so output is written anyway.  Whether the result
+boots is checked by booting it (see [Testing](Testing)).
+
+## Kernel configuration
+
+A kernel config (`sys/arch/$MACHINE/conf/GENERIC` etc.) lists options
+and devices; `include` pulls in another config and `no` removes
+entries from it:
+
+```
+include "arch/amd64/conf/GENERIC"
+no i915drmkms*	at pci?
+```
+
+`config(8)` (`nbconfig` when cross-building) reads it together with the
+`files.*` descriptions and writes a build directory with a Makefile.
+In `files.*`:
+
+- `define name: deps` declares an attribute; devices depend on
+  attributes, and a `file` line is built only if its condition holds
+- `file path condition` adds a source file
+- `makeoptions attr "VAR"+="..."` adds flags, e.g. per-file
+  `"CWARNFLAGS.foo.c"+="-Wno-shadow"` or per-attribute `CPPFLAGS`
+- `defflag OPTION: attrs` declares an option
+
+**Object basenames must be unique across a kernel**: two files called
+`foo.c` in different directories collide.  This is why NetBSD renamed
+nouveau/amdgpu/radeon files; aiBSD instead generates wrapper files
+outside `dist/` (see [DRM integration](DRM-integration)).
+
+Loadable modules are built separately under `sys/modules`, each with
+its own Makefile listing `SRCS`; keep it in step with the `files.*`
+list.  `-V MKKMOD=no` skips modules entirely — useful while some
+module does not compile.
+
+## Pitfalls
+
+- **Build products in the source tree.**  `nbmake` in a directory
+  without an object directory builds in place.  Run `nbmake obj` first
+  (build.sh does), and before committing check the staged files for
+  `.o`, `.d`, `.depend`, `.gdbinit` and binaries — `git add <dir>`
+  takes them all.
+- **Editing a running script.**  `sh` reads a script as it executes,
+  so rewriting one in place while it runs (a long build-and-test script,
+  say) makes it continue at a shifted offset.  Write a new file and
+  rename it over the old one.
+- **Waiting for a process by name.**  `pgrep -f 'pattern'` also matches
+  the shell running the wait loop, whose command line contains the
+  pattern; wait on a process ID instead.
+
+## Set lists and mtree
+
+Every installed file must appear in a set list under
+`distrib/sets/lists/<set>/` (`mi` for machine-independent, `md.$ARCH`
+otherwise), with its set name and build flags:
+
+```
+./usr/tests/dev/drm/t_linux_rbtree	tests-fs-tests	atf,rump
+```
+
+Directories need entries too, and in `etc/mtree/NetBSD.dist.*`.  Some
+conventions that are easy to get wrong:
+
+- Debug **directories** for tests are listed in `tests/mi`; the
+  `.debug` **files** in `debug/mi`.  Copy what a neighbouring entry
+  does.
+- Removed files are not deleted from the lists but marked obsolete:
+  set name `base-obsolete` (or `man-obsolete`, ...), flag `obsolete`.
+
+## Images
+
+The amd64 **live image** (`distrib/amd64/liveimage/emuimage`) is a
+GPT disk image with EFI and BIOS boot, the system installed, and boot
+scripts (`resize_gpt`, `resize_root`) that grow the partition and file
+system to fill the disk on first boot.  It also enables DHCP and sshd.
+Its kernel set defaults to `kern-GENERIC`.  To use another kernel,
+set `KERNEL_SETS` and `KERN_SET` on the **make command line**, through
+the wrapper (see below why `-V` does not work here):
+
+```sh
+$TOOLS/bin/nbmake-amd64 -j64 KERNEL_SETS=<CONF> KERN_SET=kern-<CONF> release
+$TOOLS/bin/nbmake-amd64 -j64 KERNEL_SETS=<CONF> KERN_SET=kern-<CONF> live-image
+```
+
+Run them as two commands: in one parallel make, `live-image` starts
+before `release` has produced the kernel set it needs.
+
+`release` also builds boot CD images whose Makefiles hardcode
+`netbsd-GENERIC.gz`, so it fails when GENERIC is not built.  For a
+live image only, skip `release`:
+
+```sh
+./build.sh ... -V MKKMOD=no distribution sets
+(cd etc && $TOOLS/bin/nbmake-amd64 KERNEL_SETS=<CONF> kernset-<CONF>)
+$TOOLS/bin/nbmake-amd64 KERNEL_SETS=<CONF> KERN_SET=kern-<CONF> \
+    "SETS=base etc comp games gpufw man manhtml misc rescue text tests base32" \
+    live-image
+```
+
+With `MKKMOD=no` there is no `modules` set, so leave it out of `SETS`.
+Extra files go into the image with `IMGFILE_EXTRA` (source/target
+pairs) and `SPEC_EXTRA` (their modes); setting either replaces the
+emulator image's own list, so repeat its entries.  A `boot.cfg` with
+`consdev=com0` gives a serial console.
+
+While DRM does not compile, test images use a local-only kernel config
+`sys/arch/amd64/conf/AIBSD_NODRM` (GENERIC minus the DRM drivers,
+excluded from git).
+
+## The test VM
+
+A libvirt VM modelled on a modern machine: q35 with 12 PCIe root
+ports, UEFI without secure boot (NetBSD does not support it), 16 vCPUs
+host-passthrough, 24 GiB, an NVMe root disk (a 256 GiB thin qcow2
+image; grow with `qemu-img resize`), a SATA CD drive, virtio
+net/gpu/rng/balloon, TPM 2.0 on **TIS** (NetBSD's `tpm(4)` rejects
+CRB), serial console, SPICE on localhost.  No virtual IOMMU (NetBSD
+has no driver for one).  Keep a copy of the domain XML outside libvirt, so the machine can be
+recreated.  Keep two such VMs: one for interactive work, and an
+identical, disposable one whose disk automated test runs overwrite.
+
+With the host IOMMU enabled, a spare consumer AMD (RDNA3) or NVIDIA
+(Ampere) GPU can be passed through to test amdgpu or nouveau on real
+hardware.

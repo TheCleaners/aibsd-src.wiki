@@ -1,0 +1,213 @@
+# Appendix C — Source map: what is where, and what we verified
+
+*Part of the [system development guide](Home).*
+
+Facts learned by reading NetBSD's sources while doing the DRM work,
+recorded with where they live, so they can be found again without
+rereading the code.  Line numbers drift: search for the function name.
+Each entry says what to look at and what we confirmed there.  Entries
+marked **(gotcha)** caused a bug or a wasted hour.
+
+## Kernel core (`sys/kern`, `sys/sys`)
+
+### Processes, threads, exit
+
+- **`kern/kern_exit.c`, `exit1()`** — order: sets `PS_WEXIT` and stops
+  the other LWPs; **`fd_free()`** (files closed, drivers' `close` run);
+  then `p_xexit`/`p_xsig` recorded; then `lwp_finispecific()` and
+  `proc_finispecific()` (specificdata destructors).  **(gotcha)** close
+  at exit cannot see the exit signal yet.
+- **`kern/kern_lwp.c`, `lwp_free()`** — runs `lwp_finispecific()` for
+  LWPs other than the last.
+- **`kern/kern_kthread.c`** — `kthread_create()` sets `LP_MUSTJOIN` for
+  `KTHREAD_MUSTJOIN`; `kthread_exit()` waits (on `kthread_cv`, through
+  `l_private`) until the joiner arrives; `kthread_join()` hands the
+  thread a pointer to a local `exited` flag and waits for it, never
+  touching the LWP afterwards.  Exiting otherwise frees the LWP.
+- **`sys/lwp.h`** — `LP_MUSTJOIN`, `LW_SYSTEM`, `l_nopreempt`, `l_name`,
+  `l_private`; `curlwp` is `curcpu()->ci_curlwp` (rump overrides it).
+
+### specificdata
+
+- **`kern/subr_specificdata.c`** — `specificdata_setspecific()`
+  `ASSERT_SLEEPABLE()`s and may `kmem_zalloc(KM_SLEEP)` to grow the
+  table; `specificdata_getspecific()` takes the container's adaptive
+  mutex (so `proc_getspecific()` cannot be used with a spin lock
+  held); `specificdata_key_delete()` runs the destructor for the key in
+  **every** container (module unload cleans up all instances).
+- **`kern/subr_lwp_specificdata.c`** — `lwp_getspecific()` uses the
+  *unlocked* getter: safe in any context for the current LWP.
+- **`kern/kern_proc.c`** — `proc_getspecific/setspecific`,
+  `proc_finispecific()`.
+
+### "May I sleep?"
+
+- **`kern/kern_lock.c`, `assert_sleepable()`** — panics if the CPU is
+  idle (and not `cold`), in a hard interrupt, in a softint, or in a
+  pserialize read section.  It does **not** check held spin mutexes
+  (LOCKDEBUG does).  A predicate version needs also
+  `MUTEX_NO_SPIN_ACTIVE_P(curcpu())` (`sys/mutex.h`; `ci_mtx_count` is
+  minus the number of spin mutexes held, maintained in the MI
+  `kern/kern_mutex.c`) and `curlwp->l_nopreempt == 0`.
+
+### Autoconf and device events
+
+- **`sys/device_impl.h`** — the real `struct device` (`dv_xname`,
+  `dv_parent`, `dv_cfdriver`, `dv_cfattach`, `dv_private`,
+  `dv_properties`, `dv_localcount`, pmf hooks...); not for drivers.
+- **`sys/device.h`** — `struct cfdriver`, `struct cfattach`,
+  `CFATTACH_DECL*_NEW`, accessors, `device_lookup_acquire()`,
+  `device_acquire()`/`device_release()`, `DVACT_DEACTIVATE`.
+- **`kern/subr_autoconf.c`** — `config_match()`, `config_search()`,
+  `config_found()` (and `_acquire` variants), `config_attach()`,
+  `config_detach_enter/exit()`, `config_interrupts()`,
+  `config_mountroot()`, `config_pending_incr/decr()`;
+  `devmon_report_device()` on attach/detach.
+- **`kern/kern_drvctl.c`, `devmon_insert()`** — queues the event for
+  `drvctl(4)` readers (devpubd(8)).
+- **`kern/subr_device.c`, `device_properties()`**.
+
+### PCI and firmware
+
+- **`dev/pci/pcivar.h`** — `struct pci_attach_args`;
+  `PCI_INTR_TYPE_{INTX,MSI,MSIX,SIZE}`; `pci_intr_alloc()`,
+  `pci_intr_establish_xname()`, `pci_intr_release()`.
+- **`dev/pci/pci_map.c`** — `pci_mapreg_type()`, `pci_mapreg_info()`
+  (BAR address and size, no mapping), `pci_mapreg_map()`.
+- **`dev/pci/pci.c`** — `pci_get_capability()`,
+  `pci_get/set_powerstate()`.
+- **`sys/bus_proto.h`** — `BUS_SPACE_MAP_LINEAR` (then
+  `bus_space_vaddr()` works), `BUS_SPACE_MAP_PREFETCHABLE`.
+- **`dev/firmload.h`** — `firmware_open(driver, name, &fh)`,
+  `firmware_get_size`, `firmware_read(fh, off, buf, len)`,
+  `firmware_close`, `firmware_malloc(size)`,
+  `firmware_free(buf, size)`; search path sysctl `hw.firmware.path`
+  (default `/libdata/firmware`, `/usr/libdata/firmware`), directory per
+  driver name.
+- **`distrib/sets/lists/gpufw/mi`** — GPU firmware: `amdgpu`, `radeon`,
+  `nouveau`, `nvidia`; **no `i915`**.
+
+### Power, events, sysctl
+
+- **`kern/kern_pmf.c`, `pmf_system_suspend()`** — refuses if any
+  device lacks pmf handlers (`pmf_check_system_drivers()`); syncs;
+  suspends leaves first; a failing handler is only logged (**gotcha**:
+  not an abort).
+- **`sys/sys/pmf.h`** — `pmf_device_register()` = `register1(...,
+  NULL)` (no shutdown handler); class helpers.
+- **`sys/sys/power.h`** — `PSWITCH_TYPE_*` (power, sleep, lid, reset,
+  AC adapter, hotkey).
+- **`sbin/devpubd`** — hooks in `/libexec/devpubd-hooks`
+  (`01-makedev`, `02-wedgenames`), run by `devpubd-run-hooks`; `-f`
+  foreground.
+- **`sys/sys/sysctl.h`** — `sysctl_createv()`, `sysctl_teardown()`.
+- **`drm2/drm/drm_sysctl.c`** — module parameters under `hw.drm2`.
+
+### Memory and DMA
+
+- **`common/include/linux/slab.h`, `kmalloc()`** — size header +
+  `kmem_intr_alloc()`; `kfree()` reads the size back.
+- **`drm2/include/linux/mm.h`** — `kvmalloc()` is `kmalloc()`.
+- **`drm2/include/linux/mm_types.h`** — `struct page` wraps
+  `struct vm_page`.
+- **`drm2/include/linux/scatterlist.h`, `linux_sgt.c`** — NetBSD-shaped
+  sg table (page array + bus_dma map and tag), not Linux's chain.
+- **`drm2/include/linux/dma-mapping.h`** — `dma_map_sg(bus_dma_tag_t,
+  ...)`, `dma_addressing_limited(device_t)`: **5.6-era NetBSD
+  signatures**, to become Linux's (`struct device *`).
+- **`sys/uvm/uvm_extern.h`** — `uao_create()`, `uvm_pglistalloc()`;
+  **`share/doc/papers/bus_dma`** — Thorpe's paper.
+
+### Time
+
+- **`sys/kernel.h`** — `getticks()`; compat `jiffies` is `getticks()`.
+- **callout(9)** — `callout_stop()` returns true if the callout had
+  already fired (it may be running); `callout_halt()` waits for it.
+
+## Rump kernels (`sys/rump`, `lib/librumpuser`)
+
+- **`rump/librump/rumpkern/threads.c`** — `kthread_create()` via
+  `rumpuser_thread_create()` (`l_ctxlink` = the host thread cookie);
+  `kthread_exit()`; `kthread_join()` = host `pthread_join`.
+  **(gotcha, fixed in aiBSD)** `kthread_exit()` freed the LWP before
+  the joiner read `l_ctxlink`; now uses the kernel's handshake (lock
+  set up with `RUN_ONCE`, since `rump_thread_init()` runs before kernel
+  mutexes work).
+- **`rump/librump/rumpkern/lwproc.c`** — `rump_lwproc_rfork()` creates
+  a process and switches to its new LWP; `rump_lwproc_switch()`;
+  `rump_lwproc_releaselwp()`; `rump_lwproc_curlwp()` returns NULL for
+  the implicit LWP; `lwproc_freelwp()` runs `lwp_finispecific()`;
+  `lwproc_proc_free()` runs `proc_finispecific()`.
+- **`rump/librump/rumpkern/scheduler.c`** — LWPs marked `LW_WEXIT` are
+  freed when they unschedule; `yield()`/`preempt()` unschedule and
+  immediately reschedule (same CPU wins); `kpreempt_disable()`
+  increments `l_nopreempt`, but **`kpreempt_disabled()` always returns
+  true** (gotcha).
+- **`rump/librump/rumpkern/rump_curlwp*.h`** — `curlwp` by hypercall or
+  `__thread` (`RUMP_CURLWP`, `Makefile.rump`); the `__thread` version
+  is `__attribute__((const))`, so the compiler may reuse it within a
+  function (gotcha when switching LWPs).
+- **`lib/librumpuser/rumpuser.c`** — `RUMP_NCPU` (default **2**,
+  `host` = all host CPUs).
+- **`lib/librumpuser/rumpuser_pth.c`** — threads, mutexes, condvars on
+  pthreads; `rumpuser_thread_join()`.
+- **`lib/librumpuser/rumpuser_dl.c`** — at `rump_init()`, copies rump
+  symbol names into private tables for the module loader.
+  **(gotcha, fixed)** heap overflow when the linker shares string
+  suffixes.
+- Rump kernels have no preemption and run cross-call threads per
+  virtual CPU: spinning threads stall pserialize and RCU; see
+  [testing](Testing#rump-pitfalls).
+
+## Build system
+
+- **`build.sh` `-V`** sets environment variables, which assignments in
+  Makefiles override; pass such variables on the `nbmake` command
+  line.  `?=` assignments do take environment values.
+- **`share/mk/bsd.lib.mk`** — shared libraries depend on
+  `SHLIB_LDSTARTFILE`/`SHLIB_LDENDFILE` (crti/crtbegin) and `DPLIBC`,
+  all `?=` (overridable for foreign hosts).
+- **config(5) `makeoptions`** — per-attribute flags:
+  `makeoptions drmkms "CPPFLAGS.drmkms"+="..."`; `-include` works
+  there.  The drm2 probe keeps its own copy of these flags.
+- **`files.drmkms`** — hand-written header, generated list after
+  `# Generated from drm2netbsd.`
+- **Set lists** (`distrib/sets/lists/*/mi`) are sorted by path; debug
+  *directories* go in `tests/mi`.
+- **Live images** (`distrib/common/bootimage/Makefile.bootimage`) —
+  `IMGFILE_EXTRA` copies files but cannot create directories; the work
+  directory is reused between builds (stale files break the spec);
+  `rc.conf.emuimage` enables dhcpcd and sshd.
+
+## DRM compat layer (`sys/external/bsd/{common,drm2}`)
+
+- **`drm2/linux/linux_module.c`** — init order of the compat
+  subsystems; runs the static-initializer set first.
+- **`drm2/drm/drm_module.c`, `drm_init()`** — 5.6-era hand
+  initialization of DRM globals (to become static initializers).
+- **`common/linux/linux_work.c`** — delayed work on callouts; every
+  arming goes through `dw_callout_schedule()` (sets `timer.expires`).
+- **`common/linux/linux_rcu.c`** — `synchronize_rcu` via
+  `xc_broadcast`/`xc_wait`; callbacks run by a GC thread.
+- **`drm2/linux/linux_irq_work.c`** — irq_work on a softint.
+- **`drm2/linux/linux_pci.c`** — `linux_pci_dev_init/destroy`; fake
+  parent bridges built from `pci(4)`/`ppb(4)` softcs.
+- **`drm2/linux/linux_kthread.c`** — `kthread_run` with NetBSD's extra
+  interlock/wait-queue arguments.
+- **`drm2/include/drm/drm_wait_netbsd.h`** — `DRM_SPIN_WAIT_*` macros
+  used by NetBSD-side code.
+- **`drm2/pci/drm_pci.c`** — establishes PCI interrupts for drivers at
+  `IPL_DRM` (= `IPL_VM`, `drm_irq_netbsd.h`).
+- **`drm2/linux/linux_pci.c`, `pci_iomap()`** — memory BARs only,
+  `bus_space_map(LINEAR | flags)` and `bus_space_vaddr()`.
+- **`drm2/linux/linux_firmware.c`** — firmware directory = NetBSD
+  driver name via `linux_device_bsddev()`; strips a matching
+  `<driver>/` prefix; `_direct`/`_nowarn` = plain request; `_nowait`
+  on a workqueue.
+- **`common/include/linux/rcupdate.h`** — `rcu_read_lock()` is
+  `kpreempt_disable()`; **`common/linux/linux_rcu.c`** —
+  `synchronize_rcu()` is `xc_wait(xc_broadcast(...))`.
+- **`common/include/linux/slab.h`** — `GFP_KERNEL` → `KM_SLEEP`,
+  `GFP_ATOMIC`/`GFP_NOWAIT` → `KM_NOSLEEP`.
+- **`drm2/include/linux/spinlock.h`** — `spinlock_t`, `rwlock_t` are
+  spin kmutexes at `IPL_VM`.

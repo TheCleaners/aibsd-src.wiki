@@ -1,0 +1,142 @@
+# Threads, processes and tasks
+
+*Part III of the [system development guide](Home).*
+
+Every kernel needs a structure for "something that runs" and one for
+"the container it runs in".  NetBSD has two, Linux has one that plays
+both roles.  This chapter covers both, kernel threads, and how aiBSD
+gives Linux code its `current`.
+
+## NetBSD: processes and lightweight processes
+
+| Object | Type | Handle | What it is |
+|---|---|---|---|
+| process | `struct proc` | `curproc`, a pid | the container: address space (`p_vmspace`), open files (`p_fd`), credentials, signals, name (`p_comm`), its threads |
+| LWP | `struct lwp` | `curlwp`, `lwp_t *` | one thread of execution: its own stack, scheduling state, `l_lid` (thread id within the process), `l_proc` (its process), an optional name (`l_name`), flags (`l_flag`, `l_pflag`) |
+
+Every thread in the kernel is an LWP, and every LWP belongs to a
+process.  User programs' threads belong to their process.  Kernel
+threads belong to **proc0**, the kernel's own process (whose first
+thread is `lwp0`); they are marked `LW_SYSTEM`.  `curlwp` is the
+running LWP, `curproc` is `curlwp->l_proc`.
+
+Both structures are large and mostly locked; code outside the kernel
+core reads a few fields and calls accessors.  To attach your own data
+to one, use **specificdata** (specificdata(9)): create a key once
+(`lwp_specific_key_create(&key, dtor)`,
+`proc_specific_key_create(...)`), then `lwp_setspecific(key, p)` /
+`lwp_getspecific(key)` for the current LWP.  The destructor runs when
+the LWP or process goes away, or for every instance when the key is
+deleted (as a module unloads).  `lwp_getspecific` needs no lock;
+setting may sleep (it may grow the per-LWP table).
+
+### Kernel threads
+
+```c
+error = kthread_create(PRI_NONE, KTHREAD_MPSAFE | KTHREAD_MUSTJOIN,
+    NULL /* any CPU */, func, arg, &l, "name%d", n);
+...
+kthread_join(l);	/* if KTHREAD_MUSTJOIN */
+```
+
+The thread runs `func(arg)` and ends by calling `kthread_exit(0)`.
+`KTHREAD_MPSAFE` means it does not need the big kernel lock (all new
+code should be MP-safe).  With `KTHREAD_MUSTJOIN`, the thread waits in
+`kthread_exit` until someone calls `kthread_join`, so the joiner can
+rely on the LWP still existing; without it, the LWP is freed as soon
+as it exits and must not be touched.  (Rump kernels did not implement
+the join handshake until aiBSD fixed it; see
+[testing](Testing#what-testing-has-caught).)
+
+kthread(9) is for long-lived threads.  For work items, use
+workqueue(9) (a pool of threads running queued work), softint(9)
+(software interrupts, for short work that must not sleep) or callout(9)
+(run a function after a delay, in softint context).
+
+### How a process exits
+
+`exit1()` does things in an order that matters to drivers:
+
+1. marks the process exiting (`PS_WEXIT`) and stops its other threads;
+2. closes its files (`fd_free()`) — this is when drivers' `close`
+   routines run for a process that was killed;
+3. records the exit status and signal (`p_xexit`, `p_xsig`);
+4. runs the specificdata destructors of the last LWP and the process.
+
+So a driver closing a file at exit can see that the process is exiting,
+but not yet why.
+
+## Linux: tasks
+
+Linux has one structure, `struct task_struct`, for each thread.  What
+NetBSD calls a process is, in Linux, a **thread group**: the tasks
+sharing an address space and files, led by its first task, the
+**group leader** (`task->group_leader`).  Kernel threads are tasks
+with no user address space (`PF_KTHREAD` in `task->flags`).
+
+- `current` is the running task.  Linux code reads its fields
+  directly: `current->comm` (name), `current->pid` (thread id),
+  `current->tgid` (the group's id, what user space calls the pid),
+  `current->flags` (`PF_EXITING` while exiting), `current->exit_code`.
+- **pids are objects.**  `struct pid` is a reference-counted identity
+  for a task or thread group that outlives it: `get_pid(task_tgid(
+  current))` keeps one; `pid_task(pid, PIDTYPE_TGID)` gives the task
+  back, or NULL once it has exited.  DRM keeps the pid of each open
+  file's process this way.
+- **Kernel threads**: `kthread_run(fn, data, "name")` creates and
+  starts one and returns its task; the thread loops until
+  `kthread_should_stop()`, and `kthread_stop(task)` asks it to and
+  waits.  `kthread_park()`/`kthread_unpark()` pause one.
+- **Sleeping** is done through task state: a thread sets
+  `set_current_state(TASK_INTERRUPTIBLE)`, checks its condition, and
+  calls `schedule()`; another wakes it with `wake_up_process(task)`.
+  Wait queues (`wait_event()`) wrap this pattern.
+
+## aiBSD: tasks on LWPs
+
+`current` cannot be `curproc`: Linux code needs a per-thread object
+with Linux's field names, and a pid object that outlives the process.
+So, as in FreeBSD's LinuxKPI:
+
+- **One task per LWP**, made the first time that LWP evaluates
+  `current`, kept as LWP specificdata, freed when the LWP exits.  Each
+  evaluation of `current` refreshes the fields Linux reads (`comm` from
+  `l_name` for kernel threads or `p_comm` otherwise, `PF_KTHREAD` from
+  `LW_SYSTEM`, `PF_EXITING` and `exit_code` from the process).
+- **One extra task per process**, its `group_leader`, kept as proc
+  specificdata.  It owns the process's `struct pid`.  When the process
+  goes, the pid stops naming it (`pid_task()` answers NULL) but lives
+  on while referenced.
+- **References and RCU.**  Tasks are reference counted
+  (`get_task_struct`/`put_task_struct`); tasks and pids are freed after
+  an RCU grace period, because Linux code looks them up under
+  `rcu_read_lock()`.
+- **Kernel threads** made with `kthread_run` keep their stop/park state
+  in a structure hung off the thread's task, which holds a reference to
+  the task so `kthread_stop(task)` works even after the thread has
+  exited.
+
+The disguise has visible seams:
+
+- A task can only be made where sleeping is allowed.  The first
+  `current` of an LWP in atomic context (interrupt, spin lock held,
+  preemption disabled) gets a shared placeholder task named `?`.
+- Because of NetBSD's exit order (above), close-at-exit code sees
+  `PF_EXITING` but not `exit_code == SIGKILL`.
+- Task-state sleeping (`set_current_state`/`schedule`/
+  `wake_up_process`) is not implemented yet, and `kthread_run` still
+  takes NetBSD-specific extra arguments.
+
+## Try it
+
+- `tests/dev/drm/t_linux_task`: `task_pid` creates a process in a rump
+  kernel, takes a pid reference, lets the process exit and checks that
+  the pid survives but no longer names it.
+- In `linux_sched.c`, find where a task is created and list every way
+  `current` can avoid creating one.
+
+## Further reading
+
+kthread(9), specificdata(9), workqueue(9), softint(9), callout(9);
+`sys/kern/kern_exit.c` (`exit1`); FreeBSD's
+`sys/compat/linuxkpi/common/src/linux_current.c`.

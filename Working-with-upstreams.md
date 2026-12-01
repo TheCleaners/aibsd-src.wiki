@@ -1,0 +1,67 @@
+# Working with upstreams
+
+*Part VII of the [system development guide](Home).*
+
+NetBSD and Linux do not accept AI-generated code, so aiBSD does not
+send them patches.  It does send **bug reports** for problems it finds
+in their code.
+
+## Before reporting
+
+- **Verify against current upstream.**  Several candidates found by
+  diffing NetBSD's 5.6-era DRM turned out fixed, unreachable or
+  trivial in Linux 7.3.7; only one held up, and it was NetBSD's.  Read
+  the current code and every call site before writing anything.
+- **Check reachability.**  An affected helper is only a real bug if a
+  built caller reaches it; say which callers are affected and which are
+  not (e.g. the interval-tree report notes that `drm_mm` and i915
+  userptr use other code paths on NetBSD).
+- **Say how it was found**: by code reading, or reproduced, and on
+  what.
+
+## Writing the report
+
+- Describe the fix in words rather than sending a patch; a one-line
+  configuration flag is fine to quote.
+- Disclose that the problem was found with AI assistance.
+- Keep drafts outside the tree (they are not committed); a
+  maintainer submits them.
+
+## Where
+
+- NetBSD: `send-pr(1)` or the web form at gnats.netbsd.org (categories
+  such as `kern`, `toolchain`).
+- Linux DRM: the freedesktop.org GitLab issue tracker of the relevant
+  driver, or the dri-devel mailing list.
+
+## Tracking upstream NetBSD
+
+aiBSD's `trunk` is a mirror of NetBSD's (the official git mirror on
+GitHub), and aiBSD work lives on branches merged from it.  Sync
+regularly:
+
+1. Fast-forward the fork's `trunk` to NetBSD's — on GitHub with its
+   "Sync fork" button or `gh repo sync`, or locally from an `upstream`
+   remote.  Never with `--force` or "Discard commits", which would
+   throw away anything committed to `trunk`.
+2. Fetch, and list the new upstream commits touching what aiBSD has
+   rewritten (`sys/external/bsd/drm2`, `common`, the drmkms modules,
+   `tests/dev/drm`, set lists): each needs a decision — port, adapt or
+   drop (changes to NetBSD's old 5.6 `dist/` are dropped).
+3. Merge `trunk` into the working branches.
+
+Once aiBSD commits land on `trunk` itself, fast-forwarding stops being
+possible for good; from then on NetBSD's `trunk` is merged into ours.
+
+## Reports so far
+
+| Draft | Upstream | Summary |
+|---|---|---|
+| `netbsd-pr-drm2-str_has_prefix.txt` | NetBSD | compat `str_has_prefix` returns the inverted result; named TV modes never match |
+| `netbsd-pr-tools-mpfr-clang.txt` | NetBSD | `build.sh tools` fails in MPFR configure with clang on glibc hosts |
+| `netbsd-pr-drm2-interval_tree.txt` | NetBSD | compat interval-tree queries miss overlapping intervals; affects radeon/amdgpu GPU VA overlap checks |
+| `netbsd-pr-drm2-linux_xa.txt` | NetBSD | compat `xa_store` on an existing key corrupts the tree; `xa_find_after`, `xa_alloc` edge cases |
+| `netbsd-pr-drm2-linux_dma_fence.txt` | NetBSD | `dma_fence_wait_any_timeout` checks past the end of the array; a `KASSERT` tests a bit number as a mask |
+| `netbsd-pr-drm2-dma_fence_array.txt` | NetBSD | fence-array member callback asserts the wrong lock (DIAGNOSTIC panic); racy pending count; truncated context |
+| `netbsd-pr-rumpuser_dl-strtab-overflow.txt` | NetBSD | heap overflow in every `rump_init()` copying symbol names; unneeded `<sys/evcnt.h>` breaks non-NetBSD hosts |
+| `netbsd-pr-rump-kthread_join-uaf.txt` | NetBSD | rump's `kthread_join()` reads the lwp after `kthread_exit()` freed it; rare hangs |

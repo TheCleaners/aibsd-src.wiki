@@ -1,0 +1,299 @@
+# The DRM integration
+
+*Part V of the [system development guide](Home).*
+
+aiBSD carries Linux's DRM/KMS graphics stack (`drivers/gpu/drm`) in
+`sys/external/bsd/drm2`, like NetBSD.  NetBSD's copy stopped at Linux
+5.6.  This chapter explains why updating it was so costly, how aiBSD
+keeps future updates cheap, and how to import a new Linux release.
+
+## Why the old approach did not scale
+
+NetBSD imported Linux 5.6-rc3 (commit `f8788d86ab28`) in 2021 and then
+adapted the code *in place*.  Measured against pristine Linux, the
+`dist/` directory carried:
+
+| | |
+|---|---|
+| Files identical to Linux (ignoring RCS ids, blank lines) | 2,869 |
+| Files modified | 773 |
+| Changed blocks (hunks) | 5,221 |
+| Lines added / removed | +14,725 / −1,873 |
+| Modified files with no `#ifdef __NetBSD__` at all | 422 (≈2,500 lines) |
+
+Counting `#ifdef __NetBSD__` alone (1,725 blocks in 351 files)
+undercounts: many edits were unmarked.  Only a diff against the exact
+upstream commit gives the real picture.
+
+Sorting the core-DRM hunks by theme showed most of them were not
+NetBSD-specific logic at all, but work-arounds for gaps in the Linux
+compatibility layer, repeated at every call site:
+
+- hand-written condition-variable waits instead of `wait_event()`
+- `rb_tree(3)` calls instead of Linux's red-black tree API
+- `f_data`/`fileops` instead of Linux's file layer
+- lock `_destroy` calls Linux does not have
+- errno sign flips (`/* XXX errno NetBSD->Linux */`)
+- compiler-warning edits: `const`, `PRIx64`, `void *` arithmetic,
+  `__unused`
+- stubbed-out features (`#ifndef __NetBSD__ /* XXX fb info */`, sysfs,
+  debugfs, vga_switcheroo)
+
+Then the decisive measurement: how much of that patched code still
+exists upstream?  Comparing each patched file against Linux 7.4:
+
+| Fate of the file in Linux since 5.6 | Files | NetBSD patch lines |
+|---|---|---|
+| Removed or renamed | 95 | 1,799 |
+| Heavily rewritten (<60% unchanged) | 210 | 6,186 |
+| Moderately changed (60–90%) | 236 | 5,619 |
+| Barely changed (≥90%) | 232 | 2,994 |
+
+Only about 18% of the patch lines sat in code that was still roughly
+the same.  The rest would have to be redone, not merged, at every
+update.  So the 5.6 patches are best treated as a *list of
+requirements* — what NetBSD had to solve — not as patches to carry.
+
+## The model: pristine `dist/`
+
+1. **`dist/` is byte-identical to an upstream Linux tag.**  It is never
+   edited.  `tools/verify-dist` checks it (including that no extra
+   files crept in).
+2. **Adaptations go, in order of preference:**
+   1. into the **Linux compatibility layer**
+      (`sys/external/bsd/common/include/linux`,
+      `sys/external/bsd/drm2/{include,linux}`), so every driver
+      benefits once;
+   2. into **drm2 glue** outside `dist/` (autoconf attachment, cdevsw,
+      mmap/UVM, build lists);
+   3. only when code truly cannot work otherwise, a **NetBSD
+      replacement file** outside `dist/` that the build uses instead of
+      the upstream one (e.g. `drm2/drm/drm_cache.c`), with a comment
+      saying why.
+3. **Renames needed by `config(8)`** (duplicate basenames across
+   drivers) are done by generated wrapper files that `#include` the
+   `dist/` source, never by renaming files in `dist/`.
+4. **Override headers shadow upstream ones.**  `drm2/include/drm` comes
+   before `dist/include/drm` on the include path, so a NetBSD header
+   there hides the upstream one of the same name — and silently keeps
+   its old API across imports.  After each import, list the shadowed
+   headers and decide each: if upstream's is MIT or dual-licensed,
+   drop the NetBSD replacement (and its `.c`) and build upstream's; if
+   upstream's is GPL-only, keep the BSD replacement but update it to
+   the new API.  At v7.3: `drm_client`, `drm_vma_manager` → upstream;
+   `drm_lease`, `drm_sysfs`, `drm_writeback`, `drm_mipi_dsi` → updated
+   BSD replacements.
+5. **Files Linux generates at build time** (radeon's `*_reg_safe.h`)
+   live outside `dist/`, e.g. `drm2/include/radeon/`.  Note that
+   `dist/` contains Linux's own `.gitignore` files, which would silently
+   keep such files out of git if they were put there.
+
+## Shadowing headers
+
+`drm2/include/drm` comes before `dist/include/drm` on the include path,
+so a NetBSD header there **hides** the upstream header of the same
+name.  That was how the 5.6 port replaced pieces it could not use, and
+it is a trap on every import: the old header keeps its old API while
+everything around it moves on, and the errors show up far away
+(conflicting prototypes, missing struct members) in files that merely
+include it.
+
+**Finding them.**  After an import, list NetBSD headers with an
+upstream namesake and the upstream licence:
+
+```sh
+cd sys/external/bsd/drm2
+for f in $(cd include/drm && find . -name '*.h'); do
+	u=dist/include/drm/$f
+	[ -f $u ] && printf '%s\t%s\n' $f \
+	    "$(grep -m1 -o 'SPDX-License-Identifier:.*' $u)"
+done
+```
+
+**Deciding.**
+
+- **Upstream MIT or dual-licensed: delete the NetBSD header** (and its
+  NetBSD `.c` replacement in `drm/`, so `drm2netbsd` lists upstream's
+  again), unless the reason it was written still holds.  Most reasons
+  were gaps in the compat layer that are gone now (`drm_vma_manager`
+  wanted Linux red-black trees, `task_barrier` wanted semaphores).
+- **Upstream GPL-only: keep a BSD replacement, updated to the new
+  API.**  Kernels built with GPL DRM code (`MKDRM_GPL=yes`, the
+  default) will build upstream's header and source instead; kernels
+  built without use the replacement.  Both must therefore offer the
+  *same* API — structure layouts drivers reach into included — and
+  the replacement may implement less (see the stub policy below).
+
+**Deriving a GPL header's API without copying it.**
+
+1. Collect what callers in **MIT-licensed** files use: function names,
+   argument lists (from call sites), structure members accessed.
+2. Read the GPL header and source **only through the comment filter**
+   (`gpl-comments -d -s`): kernel-doc comments describe structure
+   members and functions, and the first line of each declaration is
+   interface, not implementation.
+3. Write the declarations yourself.  Do not read GPL callers or
+   bodies; where the documentation leaves an argument order open,
+   take it from an MIT caller.
+
+**At v7.3:**
+
+| Header | Upstream licence | Now |
+|---|---|---|
+| `drm_client.h` | GPL-2.0 or MIT | upstream (NetBSD stub removed) |
+| `drm_vma_manager.h` | MIT | upstream (vmem-based replacement removed) |
+| `task_barrier.h` | MIT | upstream (rewrite removed) |
+| `drm_sysfs.h` | GPL-2.0 | BSD replacement, 7.3 API; events are no-ops |
+| `drm_writeback.h` | GPL-2.0 | BSD replacement, 7.3 structures; no writeback without GPL |
+| `drm_lease.h` | GPL-2.0-or-later | BSD replacement; compiles against 7.3 |
+| `drm_mipi_dsi.h` | GPL-2.0-only | BSD replacement; not yet reached by built code |
+
+## Stub policy
+
+Much of Linux has no NetBSD counterpart yet (or ever).  A stub must
+still be honest about it.  Choose by what goes wrong if the stub is
+reached:
+
+| If the missing feature... | then the stub... | Examples |
+|---|---|---|
+| is optional, and callers handle its absence | fails cleanly (`-ENODEV`, `-EOPNOTSUPP`, NULL) | writeback connectors in GPL-free kernels; `DRM_IOCTL_SYNCOBJ_EVENTFD` |
+| only exports or observes (no one depends on it) | succeeds and does nothing | sysfs attributes, uevents, debugfs, `seq_file` output, runtime PM |
+| would silently compute wrong results or corrupt memory | **panics** with "not yet implemented" | `unmap_mapping_range()` (stale mappings of moved buffers) |
+| is unreachable given the above | asserts it | writeback job functions in GPL-free kernels |
+
+Never return success from something whose effect others rely on.
+Every stub says why in a comment, and the compat layer's
+[stub table](Linux-compatibility-layer) lists the larger ones.
+
+## What is imported
+
+The mapping from upstream paths to `dist/` lives in `tools/paths`, read
+by both `tools/import` and `tools/verify-dist`:
+
+| Upstream | `dist/` |
+|---|---|
+| `drivers/gpu/drm` | `drm` |
+| `drivers/gpu/buddy.c` | `gpu/buddy.c` |
+| `include/drm` | `include/drm` |
+| `include/uapi/drm` | `include/uapi/drm` |
+| `include/linux/gpu_buddy.h` | `include/linux/gpu_buddy.h` |
+
+The GPU buddy allocator moved out of `drivers/gpu/drm` in Linux 7.x;
+`drm_buddy.c` is now a thin wrapper, so the allocator itself must be
+imported too.  Watch for such moves on every import: the build list
+generator reports objects it cannot find a source for.
+
+The whole of `drivers/gpu/drm` is imported, including drivers aiBSD
+does not build, so that `dist/` stays a plain copy and diffs against
+upstream stay trivial.  (The v7.3 tree is about 8,400 files, 606 MB,
+mostly amdgpu's generated register headers.)
+
+## Importing a new Linux release
+
+Imports live on the git branch `vendor/linux-drm`, which only ever
+changes `dist/`.  Each import is one commit, tagged
+`linux-drm-<tag>`, then merged into the working branch.  Because
+`dist/` carries no local changes, these merges never conflict, and
+`git diff linux-drm-vA linux-drm-vB` shows exactly what upstream
+changed.
+
+Stable point releases (`v7.3.7`) come from the linux-stable
+repository, not Linus's tree:
+
+```sh
+git -C $LINUX fetch --no-tags \
+    https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git tag vX.Y.Z
+
+git switch vendor/linux-drm
+cd sys/external/bsd/drm2
+tools/import $LINUX vX.Y.Z
+tools/verify-dist $LINUX vX.Y.Z
+git add -A dist
+git commit -m 'Import drm from Linux vX.Y.Z (commit <id>) as pristine source.'
+git tag linux-drm-vX.Y.Z
+git switch <working branch>
+git merge --no-ff linux-drm-vX.Y.Z
+```
+
+Then regenerate the build lists, fix the compat layer and glue, and
+update the `Current import` line in `drm2/README`.
+
+## Build lists: `drm2netbsd`
+
+`drm/drm2netbsd` generates the DRM core part of `files.drmkms` from
+Linux's own Kbuild makefile:
+
+- It evaluates `dist/drm/Makefile` with GNU make and the `CONFIG_*`
+  options NetBSD wants, and expands composite objects (`drm.o`,
+  `drm_kms_helper.o`, `drm_ttm_helper.o` = `drm_gem_ttm_helper.c` +
+  `drm_fbdev_ttm.c`, ...) into their sources.
+- If `drm/<name>.c` exists, it is a NetBSD replacement and is listed
+  instead of `dist/drm/<name>.c` — automatically, not by hand-editing
+  the list.
+- Objects NetBSD does not build are listed commented out, with the
+  reason recorded in the script: `drm_ioc32.c` (NetBSD uses
+  `compat_netbsd32`), `drm_trace_points.c` (Linux tracepoints),
+  `drm_client_sysrq.c` (magic SysRq), `drm_privacy_screen_x86.c`.
+- Options deliberately left off are documented there too, e.g.
+  `CONFIG_DRM_PRIVACY_SCREEN` (its provider side embeds a Linux
+  `struct device`; with it off, the consumer API is stubbed upstream).
+- The Linux `display/` helper library (DP, MST, HDMI, DSC) is a Kbuild
+  subdirectory and gets its own list (todo).
+
+## What was removed
+
+- **Legacy DRM (`drmums`)** — `drm_bufs`, `drm_context`, `drm_dma`,
+  `drm_lock`, `drm_scatter`, the AGP ioctl layer — and the **VIA**
+  driver that needed it.  Linux deleted all of it.  Keeping it would
+  have meant a frozen second copy of the whole 5.6 DRM core plus a
+  matching compat layer, not loadable alongside the new one, for a
+  DRI1 driver enabled only in `ALL` kernels whose userland half
+  Mesa dropped long ago.  It remains in git history.
+- **AGP itself is not lost:** radeon and nouveau keep their own AGP
+  support in v7.3 through Linux's AGP backend interface, which the
+  compat layer provides on top of `agp(4)`.
+
+## Licensing
+
+Most of Linux DRM is MIT or dual GPL-2.0/MIT, which NetBSD has always
+used under MIT.  Some files are GPL-only, and more of them than in 5.6
+(notably `drm_managed.c`, several GEM helpers, `display/drm_dp_cec.c`,
+`drm_hdcp_helper.c`, `amdgpu_atpx_handler.c`, i915's `intel_acpi.c`).
+
+NetBSD's 5.6 import already contained a few GPL-tagged files, mostly
+never compiled (selftests, ast, r128, i810).  Two were built:
+`intel_acpi.c` and `drm_agpsupport.h`.
+
+aiBSD's policy: GPL-only files may be built, but deliberately — listed
+in an allowlist checked by `tools/license-check`, and kept behind a
+build switch so GPL-free kernels can be built without them.  BSD
+replacements, written from documented behaviour, are preferred over
+time (`drm_managed` first).  GPL obligations attach to whoever
+distributes binaries; mixing GPL modules with CDDL code (ZFS, DTrace)
+is a grey area to keep in mind.
+
+```sh
+find dist -name '*.[ch]' | tools/license-check -s      # survey
+tools/license-check -a allowlist $(compiled files)      # enforce
+```
+
+## Rust drivers
+
+Linux 7.x has Rust DRM drivers: **nova** (NVIDIA GSP-based, in
+`drivers/gpu/nova-core` and `drivers/gpu/drm/nova`), **tyr** (Arm
+Mali), plus Rust DRM abstractions in `rust/kernel/drm`.  They are
+written against Linux's Rust `kernel` crate, so the C compat layer
+cannot host them; supporting them would need a Rust toolchain in the
+kernel build and a NetBSD implementation of that crate.  Out of scope
+until the C side is current.
+
+**Policy:** aiBSD adds kernel Rust support only when an importable
+Linux driver exists in Rust that we would otherwise go without — not
+for Rust's own sake.  The likeliest trigger is NVIDIA: if new GPU
+generations are supported only by nova and no longer by nouveau.  If
+it comes to that, scope it to the ports that need it (amd64, aarch64)
+and accept a prebuilt bootstrap compiler; NetBSD's objections (many
+architectures without Rust, source-only bootstrap, release cadence)
+are mostly about the whole port list.  NetBSD itself does not plan
+kernel Rust; FreeBSD has userland Rust work and was preparing kernel
+interfaces as of 2025.

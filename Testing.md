@@ -1,0 +1,237 @@
+# Testing
+
+*Part VI of the [system development guide](Home).*
+
+aiBSD follows NetBSD's three layers:
+
+1. **Compile coverage** — `build.sh` builds, including `ALL` kernels,
+   for every port that enables the code.
+2. **Unit tests** — ATF tests in `src/tests`, installed in `/usr/tests`,
+   run with `atf-run` or `kyua`.  Kernel code is tested in a **rump
+   kernel**: the real kernel sources, linked into a user process.
+3. **System tests** — boot a freshly built image and run the installed
+   test suite in it (what NetBSD's `anita` automates).
+
+## Compile testing while code does not build yet
+
+`sys/external/bsd/drm2/tools/probe` is a temporary, local-only aid
+(listed in `.git/info/exclude`): it syntax-checks DRM source files with
+the compile flags of a real configured kernel and ranks the first
+error of each failing file.
+
+```sh
+cd sys/external/bsd/drm2
+tools/probe $TOOLS $OBJ/drm-probe-kernel
+tools/probe -l files.txt -o logs/ $TOOLS $OBJ/drm-probe-kernel
+```
+
+The kernel build directory comes from configuring GENERIC minus the
+DRM drivers (recipe in the script's header), since `config(8)` fails on
+driver lists not yet converted.  Read the *first-error* ranking, not
+the total error count: a single unknown token in a header produces
+hundreds of follow-on errors, and the total rises as files get further.
+Delete the probe once DRM builds through the normal kernel build.
+
+Also compile every compat-layer source after changing compat headers
+(`tools/probe -l` with the `file` lines of `linux/files.drmkms_linux`):
+header changes made for new code can break code that already worked.
+
+## Unit tests in a rump kernel
+
+Pattern (modelled on `tests/dev/usb/t_hid`):
+
+- A **private rump library** built from the kernel sources under test
+  (`tests/dev/drm/liblinux/Makefile`: `LIBISPRIVATE=yes`, `.PATH` to
+  the sources, `.include "${RUMPTOP}/Makefile.rump"`).  Add a source
+  file here when it gets tests.
+- An **ATF C program** linked with `-Wl,--whole-archive` against it and
+  `${LIBRUMPBASE}`.  It calls `rump_init()` and `rump_schedule()`, then
+  the kernel functions under their rump names: rump prefixes kernel
+  symbols with `rumpns_`, so the test maps them first:
+
+  ```c
+  #define linux_rb_insert_color rumpns_linux_rb_insert_color
+  #include <linux/rbtree.h>
+  ```
+
+  Inline functions and macros from kernel headers then work in the
+  test as is.
+- Register the test: `TESTS_SUBDIRS` in the parent Makefile, the
+  program and directory in `distrib/sets/lists/tests/mi`, the `.debug`
+  file in `debug/mi`, the directories in `etc/mtree/NetBSD.dist.tests`.
+
+**Kernel headers stay in the kernel.**  Most compat headers include
+kernel-only headers (`<lib/libkern/libkern.h>`, ...), so ATF code
+cannot include them.  Put the test logic in the private rump library
+instead: a kernel-side file (`tests/dev/drm/liblinux/*_test.c`) with
+one function per test case returning `NULL` on success or a failure
+message, listed in `liblinux/drm_linux_tests.h`, which declares them
+under their plain names in the kernel and their `rumpns_` names for
+the ATF side.  The ATF program then only calls them and reports, as in
+`t_linux_xarray`.  (`t_linux_rbtree` includes its few self-contained
+headers directly; new tests should use the kernel-side pattern.)
+
+`tests/dev/drm/t_linux_rbtree` checks the red-black tree, augmented
+tree and interval tree code with randomized operations, verifying the
+red-black invariants, parent links, ordering, iterators, cached
+subtree maxima and leftmost nodes after every step, and comparing
+interval queries against brute force.
+
+## A rump kernel on the build host
+
+Rump kernels are portable: NetBSD's kernel code runs in an ordinary
+process of another OS, on top of `librumpuser` (threads, memory,
+clocks from the host).  For the compat layer this is the fastest loop
+there is: the drm2 tests run on a Linux build host in about 0.3 s, in
+plain processes, with gdb and AddressSanitizer available.
+
+- **Building.**  The old `buildrump.sh` tool (rumpkernel project, last
+  changed 2017) still works with current sources given a few make
+  variables: `NOGCCERROR=yes` (newer host compilers warn about code the
+  tree has not been cleaned up for), and empty `SHLIB_LDSTARTFILE`,
+  `SHLIB_LDENDFILE` and `DPLIBC` (NetBSD's makefiles otherwise expect
+  NetBSD's C startup files and libc in the staging area).  Its third
+  stage (`librumpclient`, for remote system calls) fails on
+  `sys/endian.h`; it is not needed — `librump` and `librumpuser` are.
+- **Our tests.**  The `rumpmake` wrapper it produces builds the private
+  test library (`tests/dev/drm/liblinux`) with the host compiler; a
+  small host program calls `rump_init()`, then each test function
+  (`rumpns_drm_linux_test_*`) in a child process of its own, as ATF
+  does, so a crash fails one test only.  On Linux, include
+  `<sys/types.h>` and `<stdint.h>` before `<rump/rump.h>`.
+- **AddressSanitizer** on the host program intercepts `malloc`, which
+  rump's kernel allocator ends up in, and so watches kernel memory.  It
+  found a heap overflow in every `rump_init()` within a minute.
+- It complements, not replaces, the NetBSD runs: it is a host NetBSD
+  never targets, so it finds different problems — and misses some.
+
+## The dev VM
+
+The second fast loop runs the tests on NetBSD itself without building
+an image each time.  A persistent VM runs an image built from the
+tree once (a variant of the test image whose test list is empty, so it
+stays up), with sshd and a root key.  A script then rebuilds just the
+test programs, copies them in and runs them with `atf-run | atf-report`
+(the image has no kyua), or single cases directly (`./t_prog case`):
+about two seconds per cycle.  Reinstall the image only after changes
+outside the tests (libc, the rump libraries).
+
+Details that cost time: the extra-files mechanism of the image build
+cannot create directories (ship files under `/etc` and move them from
+`rc.local`); images built one after another reuse the work directory,
+so give every image variant the same file list and vary only the
+contents; and after a reinstall the DHCP server keeps the old lease
+too — take the newest one for the VM's MAC address.
+
+## Rump pitfalls
+
+Things that are true of a rump kernel and not of the real one, each of
+which made a test fail or hang:
+
+- **Two virtual CPUs by default**, set with `RUMP_NCPU` before
+  `rump_init()` (the drm test programs ask for 8).  Virtual CPUs are
+  only scheduling slots; more than the host has is fine.
+- **No preemption.**  A thread keeps its virtual CPU until it blocks.
+  Threads that spin (stress-test readers) starve the others — including
+  the per-CPU cross-call threads that RCU grace periods, `pserialize`
+  and even `kthread_create` wait for.  `preempt()`/`yield()` do not
+  help: the scheduler hands the CPU straight back.  Sleep briefly
+  (`kpause(..., 1, ...)`) every so often.
+- **`kpreempt_disabled()` always returns true**; test
+  `curlwp->l_nopreempt` instead (what `kpreempt_disable()` counts on
+  every kernel).
+- **Spin mutexes are host mutexes**, so held spin mutexes are not
+  counted; use `kpreempt_disable()` to create atomic context in a test.
+- **`curlwp` may be cached.**  The `__thread` flavour of rump's
+  `curlwp` is `__attribute__((const))`, so the compiler may reuse an
+  earlier value within a function.  Harmless in a real kernel (a
+  thread's lwp never changes); wrong in a test that switches lwps with
+  `rump_lwproc_rfork()`/`rump_lwproc_switch()`.  Ask
+  `rump_lwproc_curlwp()` instead.
+- **The calling host thread runs on an implicit lwp**, which
+  `rump_lwproc_curlwp()` reports as NULL and which cannot be switched
+  back to; run tests that create processes in a kthread.
+
+## Writing stress tests
+
+- **Make bugs visible.**  Test objects carry a liveness magic cleared
+  on release, and a global count of live objects must be zero at the
+  end: a reader holding a released object, or a leaked or doubly
+  dropped reference, then fails the test instead of passing by luck.
+- **Make sure the threads overlap.**  A writer that finishes in 13 ms
+  while readers sleep a 10 ms tick tests little; let writers run until
+  every reader has done a minimum number of passes (with a cap).
+- **Run them hundreds of times.**  A failure in 1 run of 75 was a real
+  use-after-free (in rump itself); one run would have passed.
+- **Fork per test** in host harnesses, and give hanging runs a timeout;
+  attach gdb to a hung run and look at every thread.
+
+## Host-side harnesses
+
+For pure algorithms, a quicker loop is compiling the kernel sources on
+the build host with tiny stand-ins for the few NetBSD headers they
+include, under AddressSanitizer and UBSan.
+A harness kept outside the tree does this for `linux_rbtree.c`
+(candidate to move into the tree).  It is not a substitute for the rump test, which
+runs in the real kernel environment, but it gives results in seconds.
+
+Gotcha: put only the headers under test on the host include path —
+the host's libc includes `<linux/limits.h>` and would pick up the
+compat version.
+
+## What testing has caught
+
+- **Augmented erase** kept a stale cached value in the successor node
+  (caught by the randomized harness before commit).
+- **Interval-tree queries** in NetBSD's old compat layer missed
+  intervals starting before the query range (found while
+  reimplementing; reported upstream).
+- **`str_has_prefix`** returned the inverted result (found while
+  reimplementing; reported upstream).
+- **xarray**: `xa_load` under `xa_lock` would have recursed on a spin
+  mutex (7.3 does this in `drm_minor_acquire`); `xa_find_after`
+  skipped an entry at the inclusive maximum and could wrap past
+  `ULONG_MAX`; `xa_alloc` leaked a node when the range was full
+  (found while updating; now covered by `t_linux_xarray`).
+- **`xa_store` on an existing key** removed the new node instead of the
+  old one, corrupting the tree — the first VM test run crashed on it.
+  On trunk since 2024; reported upstream.
+- **`dma_fence_wait_any_timeout`** re-checked an element past the end
+  of the array after waking; a `KASSERT` tested a bit number as a mask
+  (found while converting; reported).
+- **Fence arrays**: the member callback asserted the array's lock while
+  running under the member's; the pending count was decremented under
+  two different locks; contexts were truncated to 32 bits (found while
+  converting; reported).
+- **Rump itself**, found by running the stress tests in rump on Linux:
+  a heap overflow in `librumpuser` at every `rump_init()` (copying
+  symbol names into a buffer sized for a string table whose linker
+  shares suffixes; AddressSanitizer), and `kthread_join()` reading the
+  lwp after the joined thread had freed it (rare hangs on a garbage
+  thread handle).  Both reported.
+- **Our own tests**: readers that never slept starved rump's cross-call
+  threads; writers that finished before readers started; a check that
+  relied on rump counting spin mutexes.  See the pitfalls above.
+
+## Running the system tests
+
+A local script builds the distribution and sets, the test kernel's
+set and a live image whose `rc.local` runs the requested test
+directories when `/etc/aibsd-autotest` exists, printing results
+between `AIBSD-AUTOTEST` markers on the serial console and powering
+off.  It writes the image over a **dedicated, disposable** VM's disk —
+it refuses any VM not marked as such, so a VM used for interactive
+work is never wiped — boots it, and reads the results from the
+serial log.  A run takes about a minute after the build.  This is the
+final check before pushing; day to day, use the two fast loops above.
+
+Build the test programs in their object directories (`nbmake obj`
+first): built in place, their `.o`, `.d`, `.depend` and binaries land
+next to the Makefiles and are easily committed by accident.
+
+## Still to set up
+
+- Cross-port compile coverage: amd64 and i386 GENERIC and ALL, evbarm
+  GENERIC and GENERIC64.
+- Rump tests for wait queues and `ww_mutex`.
+- Moving the host harness for rump into the tree.
