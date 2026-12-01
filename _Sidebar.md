@@ -25,6 +25,7 @@
 **V — DRM**
 - [DRM integration](DRM-integration)
   - [Plan: files, mmap, memory, attach](Plan-files-mmap-memory-and-attach)
+  - [Backlog](Backlog)
 - [GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)
 
 **VI — Testing**

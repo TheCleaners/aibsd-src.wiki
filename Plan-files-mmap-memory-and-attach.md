@@ -250,6 +250,10 @@ shmem; later.
 
 ## Core changes (planned)
 
+All deferred work, these included, is collected in the
+[Backlog](Backlog).
+
+
 Policy: where the NetBSD core lacks something whose absence users
 would feel, aiBSD changes the core rather than living with a stub.
 Stubs may still be used to get code compiling first.  Each item is
