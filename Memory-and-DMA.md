@@ -259,22 +259,50 @@ of existing memory, with `dma_sync_*` and `dma_unmap_*`; scatter-gather
 tables (`struct sg_table`, chains of `struct scatterlist` with page,
 offset, length and DMA address) describe discontiguous buffers.
 
-**Compat today, and where it is going.**
+**The compat layer: Linux's API on bus_dma** (`linux_dma.c`,
+`<linux/dma-mapping.h>`, `<linux/scatterlist.h>`).
 
-- `struct sg_table` holds a **NetBSD-shaped** scatterlist: an array of
-  pages plus a bus_dma map and tag (`linux_sgt.c`), built from pages or
-  from bus_dma memory.  Linux 7.3 code walks scatterlists entry by
-  entry (`for_each_sgtable_dma_sg`, `sg_dma_address`), so this needs
-  Linux's layout. (open)
-- `dma_map_sg()` and `dma_addressing_limited()` take a **bus_dma tag or
-  NetBSD device_t**, a 5.6-era edit that matched NetBSD-edited callers.
-  With unedited Linux code they must take the Linux `struct device`.
-  (open)
-- The 5.6 port put the DMA tag in `struct drm_device` by editing it;
-  with pristine headers that is not possible.  The natural home is the
-  compat `struct device` (FreeBSD's LinuxKPI keeps a `dma_priv` there):
-  the PCI glue would store the attach args' tag in `pdev->dev`, and
-  every `dma_*` call would find it there. (planned)
+- **Where the tag lives.**  The PCI bridge gives each Linux
+  `struct device` a `struct linux_dma` (`dev->dma_nb`) holding the
+  attach args' 32-bit tag and, if the bus can, the 64-bit one.
+  `dma_set_mask()` picks between them; a mask in between (40 bits,
+  say) gets a tag narrowed with `bus_dmatag_subregion()`, and a mask
+  too small for the 32-bit tag is refused with `-EIO`, as on Linux.
+- **Streaming mappings.**  On x86 without an IOMMU a DMA address *is*
+  the physical address.  So `dma_map_page()` of memory inside the mask
+  just returns the physical address and keeps nothing to undo.  Memory
+  outside the mask, or other architectures, get a real bus_dma map,
+  remembered in a red-black tree keyed by DMA address because
+  `dma_unmap_page()` hands back only the address.  When neither works,
+  the call returns `DMA_MAPPING_ERROR` — never an address the device
+  cannot reach.
+- **Scatter-gather.**  The scatterlist is Linux's own layout (ported
+  from FreeBSD's LinuxKPI): entries with `page_link` (a page pointer
+  whose low bits mark *chain* and *end*), chained tables, the iterators
+  `for_each_sgtable_sg`/`_page`/`_dma_sg`.  `dma_map_sgtable()` builds
+  one bus_dma segment list from the whole table and does one
+  `bus_dmamap_load_raw()`, which also merges adjacent segments; the
+  resulting DMA segments are written back into the table, so `nents`
+  (DMA view) can be smaller than `orig_nents` (CPU view).
+- **Coherent memory.**  `dma_alloc_coherent()` is `bus_dmamem_alloc` +
+  `bus_dmamem_map` + a loaded map.  `dma_alloc_wc()` first sets the
+  pages write-combining through the pmap cache attributes (see
+  [Caching attributes](#caching-attributes)), *then* maps them, so no
+  write-back alias ever exists; freeing sets them back to write-back.
+- **Limit.**  x86's `bus_dmamap_load_raw()` cannot bounce yet; a
+  scatter-gather mapping beyond a small mask fails cleanly.  Planned
+  core change 8 (plan page).
+
+**A trap found here: `PAGE_MASK`.**  Linux's `PAGE_MASK` is
+`~(PAGE_SIZE - 1)`, NetBSD's is `PAGE_SIZE - 1`, and `<linux/mm.h>`
+redefines it the Linux way.  UVM's `round_page()` and `trunc_page()`
+are macros *using* `PAGE_MASK`, so in every file including
+`<linux/mm.h>` they quietly changed meaning: `round_page(12289)` became
+1.  The first coherent allocation was "zeroed" with a one-byte
+`memset`, and the test that checks for zeroed memory caught it.
+`<linux/mm.h>` now defines both macros without `PAGE_MASK`.  The
+general lesson for compat headers: redefining a name the host's own
+macros use changes those macros too.
 
 ## Further reading
 
@@ -283,7 +311,9 @@ Charles D. Cranor, *The Design and Implementation of the UVM Virtual
 Memory System*; Jason R. Thorpe, *A Machine-Independent DMA Framework
 for NetBSD* (`share/doc/papers/bus_dma`);
 `sys/external/bsd/common/include/linux/slab.h`,
-`sys/external/bsd/drm2/linux/linux_sgt.c`,
+`sys/external/bsd/drm2/linux/linux_dma.c`,
+FreeBSD's `sys/compat/linuxkpi/common/include/linux/scatterlist.h` and
+`src/linux_pci.c` (its DMA code),
 `sys/external/bsd/drm2/include/linux/mm_types.h`; for mapping:
 `uvm/uvm_fault.c` (the `pgo_fault` call), `uvm/pmap/pmap_pvt.c`,
 FreeBSD's `sys/compat/linuxkpi/common/src/linux_compat.c` (its

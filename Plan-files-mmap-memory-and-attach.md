@@ -174,7 +174,12 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
 - Architectures without pv tracking (riscv, sparc64, ...): mapping
   device memory fails with a diagnostic until they have it.
 
-### Pages and DMA (M4)
+### Pages and DMA (M4) — steps 1–2 done
+
+Done: shrinkers and `list_lru` on UVM reclaim hooks (step 1, core
+change 2); Linux scatterlists and the DMA API on bus_dma (step 2,
+`linux_dma.c`, tested in the kernel by `t_linux_dma`).  Next, step 3:
+pages and CPU mappings.
 
 - `alloc_pages(gfp, order)` / `__free_pages` on `uvm_pglistalloc`
   (contiguous for order > 0, `GFP_DMA32` → below 4 GiB);
@@ -183,10 +188,13 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
   there is one, else `uvm_km` + `pmap_kenter_pa`; `vmap`/`vunmap`;
   `ioremap_wc/_cache`, `memremap`, `io_mapping_*` on `bus_space` /
   `pmap_kenter_pa` with cache flags.
-- DMA: the Linux `struct device` carries the `bus_dma_tag_t` (from
-  `pci_attach_args`); `dma_map_page/sg`, `dma_alloc_coherent/attrs`
-  on `bus_dmamap_*` / `bus_dmamem_*`, with a table from DMA address to
-  map for unmapping (FreeBSD's approach).  Linux-layout scatterlists.
+- DMA (**done**): the Linux `struct device` carries the device's 32-
+  and 64-bit `bus_dma_tag_t`s (from `pci_attach_args`);
+  `dma_map_page/sg`, `dma_alloc_coherent/attrs` on `bus_dmamap_*` /
+  `bus_dmamem_*`, with a red-black tree from DMA address to map for
+  unmapping (FreeBSD's approach) and an untracked 1:1 fast path on x86;
+  Linux-layout scatterlists ported from LinuxKPI.  See
+  [Memory and DMA](Memory-and-DMA#dma).
 - `list_lru` (plain locked lists), `shrinker` (registered, not yet
   called: UVM has no reclaim hook — pools are bounded by TTM's
   limits), `cc_platform_has` (false).  shmem: `shmem_file_setup`
@@ -246,6 +254,9 @@ shmem; later.
 ## Testing
 
 - M1, M4 (allocation, tables): rump on Linux and NetBSD.
+- M4 DMA: a real kernel (rump has no bus_dma and no physical
+  addresses): the `linux_dma_tester` module, which loads
+  `drmkms_linux`, run by `t_linux_dma` in the dev VM.
 - M2, M3 need a real kernel (rump has no faulting pmap): a test kernel
   module exposing a Linux-file character device with `vm_ops->fault`
   and an ioctl that revokes and moves pages; an ATF test maps it,
@@ -283,6 +294,12 @@ upstream-offerable.
 7. **HDMI/DisplayPort audio**: DRM exposes it as a sub-device for the
    sound subsystem (`platform_device`, ELD); it needs a bridge to
    NetBSD's audio (hdaudio) — compat plus audio-side work.
+8. **Bounce buffers for `bus_dmamap_load_raw` on x86**: x86's raw
+   load returns `EINVAL` ("XXX TBD bounce") when a segment lies beyond
+   the tag's limit, so `dma_map_sg` fails for a device whose DMA mask
+   is below the top of RAM (32-bit-only devices on large machines).
+   Modern GPUs address 40+ bits and do not hit it; implement when one
+   does (or with an IOMMU, item to scope then).
 
 ## Other open questions
 

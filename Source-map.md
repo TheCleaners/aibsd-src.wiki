@@ -134,11 +134,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/include/linux/mm.h`** — `kvmalloc()` is `kmalloc()`.
 - **`drm2/include/linux/mm_types.h`** — `struct page` wraps
   `struct vm_page`.
-- **`drm2/include/linux/scatterlist.h`, `linux_sgt.c`** — NetBSD-shaped
-  sg table (page array + bus_dma map and tag), not Linux's chain.
-- **`drm2/include/linux/dma-mapping.h`** — `dma_map_sg(bus_dma_tag_t,
-  ...)`, `dma_addressing_limited(device_t)`: **5.6-era NetBSD
-  signatures**, to become Linux's (`struct device *`).
+- **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist
+  (chained tables, iterators, building from pages), ported from
+  FreeBSD's LinuxKPI.
+- **`drm2/include/linux/dma-mapping.h`, `drm2/linux/linux_dma.c`** —
+  the DMA API on bus_dma, per Linux `struct device` (`dev->dma_nb`, set
+  up by `linux_pci.c`): masks → tags, single and sg mappings, coherent
+  and write-combining allocations.
 - **`sys/uvm/uvm_extern.h`** — `uao_create()`, `uvm_pglistalloc()`;
   **`share/doc/papers/bus_dma`** — Thorpe's paper.
 

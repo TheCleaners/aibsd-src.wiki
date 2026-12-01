@@ -326,6 +326,21 @@ and the `DEFINE_XARRAY` family.  The pattern of a module taking its own link-set
 and passing them to a common routine is the same as for module
 parameters (`drm_sysctl_init`).
 
+**Link sets in loadable modules.**  Two details made the first
+`modload drmkms_linux` fail with "symbol `__stop_link_set_...` not
+found":
+
+- A module's link-set sections are only merged, and their
+  `__start_`/`__stop_` symbols only defined, if the module is linked
+  with a generated linker script: `MKLDSCRIPT=yes` in its Makefile
+  (as `drmkms`, `amdgpu`, `i915drmkms` already had).
+- `__link_set_decl()` makes a *weak* reference to the set's end, and
+  the kernel's module linker refuses any unresolved symbol, weak or
+  not.  Declared at file scope in a header, every object including it
+  carried that reference, even with no entries.  So the run macros now
+  declare the set inside their own braces: only code that runs a set
+  refers to it.
+
 ### xarray — `<linux/xarray.h>`, `linux_xa.c`
 
 Callers may take `xa_lock()` themselves to make several operations
@@ -572,11 +587,6 @@ attributes of [M0](Plan-files-mmap-memory-and-attach) are the model).
 - **Device nodes for DRM minors**: `drm_sysfs_minor_alloc` must create
   a Linux device per minor (now possible), and the cdevsw glue find
   minors through it.
-- **DMA through the Linux device**: `dma_map_sg()` and friends still
-  take a bus_dma tag or `device_t` (5.6-era signatures) and the
-  scatterlist is NetBSD-shaped; with unedited Linux code they must
-  take `struct device *` (the tag stored in the compat device, as
-  LinuxKPI's `dma_priv`) and use Linux's scatterlist layout.
 - **mmap for Linux files and dma-bufs** (with GEM storage).
 - **GPL-only helpers** to replace with BSD-licensed versions, starting
   with `drm_managed`.
