@@ -37,25 +37,162 @@ maps to `KM_SLEEP`, `GFP_ATOMIC` and `GFP_NOWAIT` to `KM_NOSLEEP`.
 `kvmalloc` is `kmalloc`.  Managed allocations (`devm_kzalloc`) are in
 [devices](Devices-and-drivers#managed-resources).
 
-## Pages and virtual memory objects (stub)
+## Pages and virtual memory objects
 
-- **NetBSD UVM**: physical pages are `struct vm_page`
-  (`uvm_pagealloc`, `uvm_pglistalloc` for constraints such as
-  contiguity or address limits); a **UVM object** (`struct uvm_object`)
-  is a source of pages — anonymous memory comes from `uao_create()`,
-  and is what DRM buffers are made of; `uvm_map()` maps an object into
-  a process; a driver's `mmap` either returns physical addresses per
-  page (`d_mmap`) or hands out a UVM object (`fo_mmap`), whose pager
-  then supplies pages on faults.  Reading: Cranor's UVM thesis.
-- **Linux**: `struct page`, increasingly grouped into **folios**;
-  `alloc_pages()`; shmem files (an anonymous file in tmpfs) back GEM
-  buffers, reached through the file's `address_space`; user mappings
-  of a buffer are found and removed with `unmap_mapping_range()`.
-- **Compat**: `struct page` wraps `struct vm_page` (`<linux/mm_types.h>`);
-  GEM buffers will live in UVM anonymous objects — the folio/shmem API
-  over them is an open problem, and `unmap_mapping_range()` panics
-  until it is solved (silently stale mappings of moved memory would
-  corrupt it).
+**NetBSD: UVM.**  Physical pages are `struct vm_page`
+(`uvm_pagealloc()`; `uvm_pglistalloc()` when there are constraints:
+contiguity, alignment, an address limit such as "below 4 GiB").  A
+**UVM object** (`struct uvm_object`) is a source of pages with a
+**pager** (`struct uvm_pagerops`) that knows how to produce them;
+anonymous memory is `uao_create()`.  `uvm_map()` puts an object into a
+process's address space as a **map entry** (`struct vm_map_entry`:
+start, end, object, offset into the object, protection).  Nothing is
+in the page tables yet: the first access faults, and the fault
+handler asks the object's pager for the page, then enters it into the
+**pmap** (the machine-dependent page tables) with `pmap_enter()`.
+Reading: Cranor's UVM thesis.
+
+**Linux: struct page and folios.**  `alloc_pages(gfp, order)` returns
+2<sup>order</sup> contiguous pages; a **folio** is a group of pages
+handled as one (the page cache and shmem work in folios now).  A
+**shmem file** is an anonymous file in an internal tmpfs; GEM buffers
+of many drivers live in one, reached through the file's
+`address_space` (`file->f_mapping`), the object that also indexes all
+mappings of the file.
+
+## Mapping memory into a process
+
+This is how user space gets at GPU buffers: it `mmap`s the DRM device
+file at a "fake offset" that names the buffer.
+
+**NetBSD.**  A character device can map memory in two ways:
+
+- `d_mmap(dev, off, prot)` returns a physical address cookie for one
+  page at a time; the device pager (`uvm_device.c`) enters it.  Simple,
+  but the driver never hears about faults and cannot take mappings
+  back.
+- A cloned file's `fo_mmap(fp, &off, size, prot, &flags, &advice,
+  &uobj, &maxprot)` hands back a **UVM object**; UVM maps it, and the
+  object's pager handles faults.  A pager may provide **`pgo_fault`**,
+  a "special" fault routine that does the whole job itself instead of
+  returning pages:
+
+  ```c
+  /* called with the map (read), the amap if any and uobj->vmobjlock held */
+  int pgo_fault(struct uvm_faultinfo *ufi, vaddr_t vaddr,
+      struct vm_page **pps, int npages, int centeridx,
+      vm_prot_t access_type, int flags);
+  ```
+
+  It must unlock everything before returning
+  (`uvmfault_unlockall(ufi, amap, uobj)`), call `pmap_update()` after
+  its `pmap_enter()`s, and return 0 (done — the access is retried by
+  the hardware), `ERESTART` (UVM restarts the fault from scratch: use
+  it after dropping the locks to sleep), `ENOMEM` (UVM waits for
+  memory, then restarts) or another error (the process gets a signal).
+  `pmap_enter(pmap, va, pa, prot, flags)` takes cache attributes in
+  `flags` (`PMAP_WRITE_COMBINE`, `PMAP_NOCACHE`) and `PMAP_CANFAIL`.
+  Lifetime: `pgo_reference` when a map entry starts using the object
+  (mmap, fork, entry split), `pgo_detach` when one stops.
+
+NetBSD's 5.6 DRM put a UVM object inside every GEM object and TTM
+buffer and gave them `pgo_fault` routines that `pmap_enter`ed the
+buffer's pages directly into the faulting map
+(`git show trunk:sys/external/bsd/drm2/ttm/ttm_bo_vm.c`).
+
+**Linux.**  `mmap` builds a **VMA** (`struct vm_area_struct`:
+`vm_start`, `vm_end`, `vm_pgoff` — the file offset in pages —,
+`vm_flags`, `vm_page_prot`, `vm_file`, `vm_private_data`, `vm_ops`)
+and calls the file's `f_op->mmap(file, vma)`.  The driver either fills
+the page tables at once (`remap_pfn_range`, `dma_mmap_*`) or installs
+`vm_ops` whose **`fault(vmf)`** handler is called per faulting page
+with a `struct vm_fault` (`vma`, `address`, `pgoff`, `flags`) and
+inserts **page frame numbers** with `vmf_insert_pfn(_prot)()` or
+pages with `vmf_insert_page()`.  It returns `VM_FAULT_NOPAGE` (done),
+`VM_FAULT_SIGBUS`, `VM_FAULT_OOM` or `VM_FAULT_RETRY`.  `vm_ops->open`
+and `close` run for each VMA that comes and goes (fork, split).
+
+The **retry protocol**: a fault runs holding the process's `mmap_lock`
+(for reading).  A handler that must sleep — waiting for a buffer's
+reservation lock or for the GPU to finish moving it — may, if
+`vmf->flags` has `FAULT_FLAG_ALLOW_RETRY`, drop the lock itself with
+`mmap_read_unlock(vmf->vma->vm_mm)`, sleep, and return
+`VM_FAULT_RETRY`; the core then faults again.  TTM does exactly this
+(`ttm_bo_vm_reserve`, `ttm_bo_vm_fault_idle`).  It is the same idea as
+UVM's `ERESTART` after `uvmfault_unlockall`.
+
+**Compat (planned).**  Linux files get an `fo_mmap` that runs
+`f_op->mmap` on a VMA and returns a UVM object whose `pgo_fault`
+calls `vm_ops->fault`; `vmf_insert_pfn_prot` becomes `pmap_enter`;
+`mmap_read_unlock` inside a fault becomes `uvmfault_unlockall`, and
+`VM_FAULT_RETRY` becomes `ERESTART`.  The VMA's addresses are
+relative to the object, so fork, partial unmapping and `mremap` do not
+disturb it.  Details:
+[the plan](Plan-files-mmap-memory-and-attach#vmas-and-faults-m2--linux_mmapc).
+
+## Taking mappings back
+
+A GPU buffer moves: from VRAM to system memory when VRAM fills up,
+back when it is used again, away on reset or unplug.  Every user
+mapping of the old location must go, so that the next access faults
+and finds the new one.
+
+**Linux** keeps, in each `address_space`, a tree of all VMAs mapping
+the file (`i_mmap`).  `unmap_mapping_range(mapping, offset, len,
+even_cows)` walks it and clears the page-table entries of every VMA
+that covers that file range.  DRM calls it through
+`drm_vma_node_unmap()`; TTM, amdgpu and i915 call it directly.
+
+**NetBSD** has no reverse map from an object to the map entries
+using it, but it has one from a *physical page* to every mapping of
+it — the **pv list** that pmaps keep for managed pages:
+
+- `pmap_page_protect(pg, VM_PROT_NONE)` removes every mapping of a
+  `struct vm_page` (RAM).
+- Device memory (a GPU's VRAM aperture) has no `vm_page`; for it,
+  `pmap_pv_track(pa, size)` asks the pmap to keep pv lists for that
+  physical range anyway, and `pmap_pv_protect(pa, VM_PROT_NONE)`
+  removes every mapping of one page in it.  Tracked ranges are a list
+  searched linearly (`uvm/pmap/pmap_pvt.c`), so track a few large
+  ranges (whole BARs), not many pages.  Only some architectures have
+  it (`__HAVE_PMAP_PV_TRACK`: x86, aarch64, arm32, mips, powerpc).
+
+NetBSD's 5.6 DRM patched the drivers to track their apertures and to
+revoke pages themselves.  **FreeBSD's LinuxKPI** sidesteps the
+problem: its `unmap_mapping_range` takes a different argument, and
+FreeBSD's drm-kmod patches the callers.
+
+**Compat (planned)**: every `address_space` records which physical
+page each file page was mapped to when a fault inserted it; Linux's
+`unmap_mapping_range` then revokes those physical pages with the pv
+calls above — no driver patches, and no need to touch other processes'
+maps directly.  Device memory gets tracked from the calls drivers
+already make to reserve it (`arch_io_reserve_memtype_wc`,
+`io_mapping_init_wc`), with the enclosing BAR as a fallback.
+Until then `unmap_mapping_range()` panics: silently stale mappings
+of moved memory would corrupt it.
+
+## Caching attributes
+
+GPU buffers are often mapped **write-combining** (WC: writes are
+buffered and sent in bursts; reads are slow and uncached) or
+**uncached** rather than normally cached (WB).  Mapping the same
+physical page with *different* attributes at two addresses — say WB
+in the kernel's direct map and WC in a process — is undefined
+behaviour on some CPUs (corrupted data or machine checks).  Linux
+therefore changes the attribute of the kernel's own mapping first
+(`set_pages_array_wc()`, `set_memory_wc()`).  NetBSD's x86 pmap can
+set attributes per mapping (`PMAP_WRITE_COMBINE` in `pmap_enter`) but
+not change the direct map per page: an open problem for system pages
+mapped WC ([plan](Plan-files-mmap-memory-and-attach#open-questions-and-risks)).
+
+## Memory pressure
+
+Linux subsystems register **shrinkers** that the memory manager calls
+when memory runs short; TTM's page pools and GEM caches give memory
+back that way.  UVM's page daemon has no such hook (it only drains
+`pool(9)` caches), so for now shrinkers are registered and never
+called.
 
 ## DMA
 
@@ -114,4 +251,9 @@ Memory System*; Jason R. Thorpe, *A Machine-Independent DMA Framework
 for NetBSD* (`share/doc/papers/bus_dma`);
 `sys/external/bsd/common/include/linux/slab.h`,
 `sys/external/bsd/drm2/linux/linux_sgt.c`,
-`sys/external/bsd/drm2/include/linux/mm_types.h`.
+`sys/external/bsd/drm2/include/linux/mm_types.h`; for mapping:
+`uvm/uvm_fault.c` (the `pgo_fault` call), `uvm/pmap/pmap_pvt.c`,
+FreeBSD's `sys/compat/linuxkpi/common/src/linux_compat.c` (its
+device pager) and `linux_page.c`; in Linux 7.3,
+`drivers/gpu/drm/drm_gem.c` (`drm_gem_mmap`) and
+`drivers/gpu/drm/ttm/ttm_bo_vm.c` (MIT/GPL dual).

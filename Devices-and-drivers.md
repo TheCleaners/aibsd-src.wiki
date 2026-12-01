@@ -156,6 +156,19 @@ driver, its `detach` undoes that.  There is no Linux driver core: the
 "binding" is simply that the NetBSD attachment calls the right Linux
 functions.
 
+**Where this is going (planned).**  Today each attachment calls
+`drm_dev_alloc()`, `drm_dev_register()` and friends by hand, repeating
+what the Linux driver's own `probe` does — and missing what 7.3's
+`probe` added since (fbdev through DRM clients, for one).  Since
+Linux init calls now run, a driver's `module_init` calls
+`pci_register_driver()` as in Linux; the compat layer records the
+driver, and generic helpers give each NetBSD attachment its `match`
+(look the device up in the recorded drivers' ID tables), `attach`
+(build the `pci_dev`, then call `probe(pdev, id)` once the root file
+system is mounted, for firmware), `detach` (`remove`) and power
+handlers (`driver.pm`).  An attachment shrinks to a cfattach and a
+few lines.  See [the plan](Plan-files-mmap-memory-and-attach#pci-driver-bridge-m5).
+
 ### Two structures named `struct device`
 
 Both kernels call their device structure `struct device`, and the two

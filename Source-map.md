@@ -150,6 +150,43 @@ marked **(gotcha)** caused a bug or a wasted hour.
   by `drm2netbsd`.  The same `CONFIG_*` set is in
   `sys/modules/drmkms/Makefile.inc` and the probe: keep all three in
   step.
+- **`uvm/uvm_fault.c`, `uvm_fault_internal()`** — if the entry's
+  object has `pgo_fault`, calls it with the maps (read), amap and
+  `uobj->vmobjlock` held; it must unlock all (`uvmfault_unlockall`)
+  and `pmap_update()`; `ERESTART` restarts the fault, `ENOMEM` waits
+  for memory then restarts.
+- **`uvm/pmap/pmap_pvt.c`** — `pmap_pv_track(start, size)` (sleeps:
+  `kmem_zalloc`), `pmap_pv_untrack`, `pmap_pv_tracked(pa)` (linear
+  walk of tracked ranges under pserialize).  Without
+  `__HAVE_PMAP_PV_TRACK`, `pmap_pv_track` panics and `pmap_pv_tracked`
+  returns NULL.  `pmap_pv_protect(pa, prot)` is in `uvm/uvm_pmap.h`.
+- **`uvm/uvm_pdaemon.c`** — the page daemon drains `pool(9)` caches
+  (`uvmpd_pool_drain_thread`) but has no general reclaim callbacks
+  (nothing for Linux shrinkers to hook into).
+- **trunk `drm2/ttm/ttm_bo_vm.c`** (`git show trunk:...`) — the 5.6
+  port's TTM `pgo_fault`: reserve the buffer (dropping all locks and
+  returning `ERESTART` if it must sleep), `pmap_enter` each page,
+  `pmap_update`, unlock.  A worked example of the contract above.
+- **Linux 7.3 `drm_drv.c`, `drm_stub_open()`; `drm_file.c`,
+  `drm_open()` / `drm_open_helper()`** (MIT) — what opening a DRM node
+  needs from the file layer: `iminor(inode)`, `replace_fops`,
+  `f_flags & O_EXCL`, `f_op->fop_flags & FOP_UNSIGNED_OFFSET`,
+  `f_mapping = dev->anon_inode->i_mapping`, `capable()`,
+  `task_tgid(current)`.
+- **Linux 7.3 `drm_gem.c`, `drm_gem_mmap()` / `drm_gem_mmap_obj()`**
+  (MIT) — object lookup by `vm_pgoff`, a reference for the mapping,
+  `funcs->mmap` or `funcs->vm_ops` with `VM_PFNMAP|VM_IO`, WC
+  protection.
+- **Linux 7.3 `ttm/ttm_bo_vm.c`** (GPL-2.0 OR MIT) —
+  `ttm_bo_vm_reserve()` and `ttm_bo_vm_fault_idle()`: the
+  `mmap_read_unlock` + `VM_FAULT_RETRY` protocol;
+  `vmf_insert_pfn_prot()` with up to 16 pages prefaulted.
+- **FreeBSD LinuxKPI `linux_compat.c`** (BSD-2) —
+  `linux_cdev_pager_populate()` (fills `vm_fault`, calls
+  `vm_ops->fault`, retries `NOPAGE`-without-insert with a time bound),
+  per-VMA objects found by handle; **`linux_page.c`** —
+  `lkpi_vmf_insert_pfn_prot_locked()`, and `lkpi_unmap_mapping_range()`
+  whose arguments differ from Linux's (callers are patched).
 - **condvar(9)** — `cv_timedwait(cv, mtx, ticks)` returns `EWOULDBLOCK`
   on timeout (0 ticks = forever); with a one-tick timeout,
   `getticks()` may not have visibly advanced when it returns, so derive
@@ -217,8 +254,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
 
 - **`drm2/linux/linux_module.c`** — init order of the compat
   subsystems; runs the static-initializer set first.
-- **`drm2/drm/drm_module.c`, `drm_init()`** — 5.6-era hand
-  initialization of DRM globals (to become static initializers).
+- **`drm2/drm/drm_module.c`, `drm_init()`** — runs the static
+  initializers and Linux init calls (which include 7.3's
+  `drm_core_init`), then sysctl.  See `<linux/init.h>`.
+- **`sys/modules/drmkms/Makefile`** — kept by hand and drifted from
+  `files.drmkms` (lists files no longer built); compare the two when
+  either changes.
 - **`common/linux/linux_work.c`** — delayed work on callouts; every
   arming goes through `dw_callout_schedule()` (sets `timer.expires`).
 - **`common/linux/linux_rcu.c`** — `synchronize_rcu` via

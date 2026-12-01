@@ -9,6 +9,10 @@ terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 sleeps otherwise; may not be used from hard interrupts.
 [Kernel basics](Kernel-programming-basics#locks).
 
+**address_space** — Linux's per-file object holding its pages (page
+cache) and the tree of all mappings of the file (`i_mmap`);
+`unmap_mapping_range()` works on it.
+
 **attach args** (N) — the structure a bus passes to a child's match
 and attach functions (`struct pci_attach_args`). [PCI](PCI).
 
@@ -100,6 +104,22 @@ may port from.
 **`MKDRM_GPL`** (a) — the planned build switch for GPL-only DRM files
 (default yes).
 
+**pager, pgo_fault** — the part of a UVM object that produces its
+pages on a fault; `pgo_fault` is a pager hook that handles the whole
+fault itself (entering pages into the pmap), used for device and GPU
+memory.  See [Memory and DMA](Memory-and-DMA#mapping-memory-into-a-process).
+
+**pfn** — page frame number: a physical address divided by the page
+size.  Linux fault handlers insert pfns into page tables
+(`vmf_insert_pfn`).
+
+**pmap, pv list, pv tracking** — the pmap is NetBSD's
+machine-dependent page-table layer; for each managed physical page it
+keeps a **pv list** of all virtual mappings, which is how every
+mapping of a page can be removed at once.  **pv tracking**
+(`pmap_pv_track`) extends that to device memory such as a VRAM
+aperture.
+
 **pmf** (N) — NetBSD's power-management framework. [Power](Power-management).
 
 **probe** (a) — the local syntax-check tool ranking DRM sources' first
@@ -125,6 +145,9 @@ used for unit tests, including on Linux hosts.
 **shadowing header** (a) — a NetBSD header that hides an upstream
 header of the same name. [DRM integration](DRM-integration#shadowing-headers).
 
+**shrinker** — a Linux callback the memory manager calls under memory
+pressure to make a subsystem free caches.  UVM has no such hook yet.
+
 **softc** (N) — a driver's per-device state. [Devices](Devices-and-drivers).
 
 **specificdata** (N) — per-LWP or per-process data slots with
@@ -145,3 +168,13 @@ events, and the daemon acting on them. [State and events](Exporting-state-and-ev
 
 **vendor branch** (a) — the git branch holding only imports of
 upstream sources. [DRM integration](DRM-integration).
+
+**write-combining (WC)** — a caching mode where writes are buffered
+and sent in bursts, reads uncached; used for mapping GPU buffers.
+Mixing WC and cached mappings of one page is undefined on some CPUs.
+
+
+**VMA, fault handler** — Linux's `struct vm_area_struct`: one mapped
+range of a process, with the file, offset and `vm_ops`; its
+`vm_ops->fault` is called on access to a page not yet mapped.  The
+UVM counterpart is a map entry and its object's pager.
