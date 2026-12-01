@@ -123,9 +123,14 @@ The disguise has visible seams:
   preemption disabled) gets a shared placeholder task named `?`.
 - Because of NetBSD's exit order (above), close-at-exit code sees
   `PF_EXITING` but not `exit_code == SIGKILL`.
-- Task-state sleeping (`set_current_state`/`schedule`/
-  `wake_up_process`) is not implemented yet, and `kthread_run` still
-  takes NetBSD-specific extra arguments.
+- **Sleeping Linux's way** works: each task has its state
+  (`__state`), a spin lock at `IPL_SCHED` (wakeups come from fence
+  callbacks in interrupt context) and a condvar.  `schedule_timeout()`
+  does not sleep if a wakeup came between `set_current_state()` and the
+  call — that is what makes the pattern free of lost wakeups — and
+  returns 0 when it timed out.  Anyone waking a task from outside must
+  hold a reference to it (`get_task_struct`), as in Linux.
+- `kthread_run` still takes NetBSD-specific extra arguments.
 
 ## Try it
 

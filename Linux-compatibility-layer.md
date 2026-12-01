@@ -469,12 +469,9 @@ that, so, as in FreeBSD's LinuxKPI:
 - **GEM backing storage**: `drm_gem.c` now gets pages through Linux's
   shmem/folio API; the compat layer must provide it on UVM anonymous
   objects.
-- **Task state for sleeping**: `set_current_state`, `schedule()`,
-  `schedule_timeout` and `wake_up_process` on the new `task_struct`.
-  `kthread_run` still takes NetBSD's extra interlock/wait-queue
-  arguments (from the 5.6 GPU scheduler); 7.3 drivers use Linux's
-  signature, so `kthread_stop` must be able to wake a thread sleeping
-  anywhere.
+- **`kthread_run` signature**: still NetBSD's extra interlock/wait-queue
+  arguments (from the 5.6 GPU scheduler); 7.3 drivers use Linux's, and
+  `kthread_stop` should now use `wake_up_process`.
 - **Device nodes for DRM minors**: `drm_sysfs_minor_alloc` must create
   a Linux device per minor (now possible), and the cdevsw glue find
   minors through it.

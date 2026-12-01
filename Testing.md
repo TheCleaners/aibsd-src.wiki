@@ -161,6 +161,13 @@ which made a test fail or hang:
 - **Make sure the threads overlap.**  A writer that finishes in 13 ms
   while readers sleep a 10 ms tick tests little; let writers run until
   every reader has done a minimum number of passes (with a cap).
+- **Run them on both systems.**  The task-sleep test passed 300 runs
+  in rump on Linux while failing a few times in a thousand on NetBSD
+  (different timing, different clock): three bugs — two in the test
+  (publishing a pointer after announcing it; waking a task that had
+  exited, without holding a reference), one in the code (a timed-out
+  one-tick sleep reported time left, because the tick counter had not
+  visibly advanced).
 - **Run them hundreds of times.**  A failure in 1 run of 75 was a real
   use-after-free (in rump itself); one run would have passed.
 - **Fork per test** in host harnesses, and give hanging runs a timeout;

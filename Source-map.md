@@ -145,6 +145,11 @@ marked **(gotcha)** caused a bug or a wasted hour.
 ### Time
 
 - **`sys/kernel.h`** — `getticks()`; compat `jiffies` is `getticks()`.
+- **condvar(9)** — `cv_timedwait(cv, mtx, ticks)` returns `EWOULDBLOCK`
+  on timeout (0 ticks = forever); with a one-tick timeout,
+  `getticks()` may not have visibly advanced when it returns, so derive
+  "timed out" from the return value, not from the tick counter
+  (**gotcha**).  Spin mutexes may be the interlock.
 - **callout(9)** — `callout_stop()` returns true if the callout had
   already fired (it may be running); `callout_halt()` waits for it.
 
