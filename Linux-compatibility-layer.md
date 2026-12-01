@@ -379,9 +379,21 @@ force-includes it.  NetBSD's stays reachable as `file_t`.
   the queue, whose wakeups already `selnotify` it.  Release detaches
   the file from its queues *before* calling the driver's `release`,
   which may free them.
-- Not yet: `mmap` (with GEM storage) and kqueue.  dma-bufs and sync
-  files still use the 5.6 design, where they *are* NetBSD files; they
-  move onto Linux files next.
+- **lseek and kqueue**: the adapter's `fo_seek` calls the Linux
+  `llseek`; kqueue, which Linux lacks, goes through one NetBSD-only
+  `file_operations` member, `netbsd_kqfilter`, which Linux code leaves
+  NULL.
+- **dma-bufs and sync files** are Linux files with their own
+  `file_operations`, recognized by them (`dma_buf_get`,
+  `sync_file_get_fence`).  A dma-buf's references are its file's
+  (`get_dma_buf`/`dma_buf_put`), its own inode carries the size (fstat;
+  `lseek(SEEK_END)` too, which libdrm uses), and the file's release
+  calls the exporter's `release`.  `dma_buf_fd` consumes the caller's
+  reference, as in Linux.  The dma-buf code is a BSD implementation of
+  the 7.3 API (Linux's is GPL): attachments of a Linux device, dynamic
+  importers, pinning, the locked/`_unlocked` pairs, counted `vmap`.
+- Not yet: `mmap` for Linux files and `dma_buf_mmap` (with GEM
+  storage; `-ENODEV` until then).
 
 ### Tasks — `<linux/sched.h>`, `<linux/pid.h>`, `linux_sched.c`
 
@@ -471,9 +483,6 @@ that, so, as in FreeBSD's LinuxKPI:
   scatterlist is NetBSD-shaped; with unedited Linux code they must
   take `struct device *` (the tag stored in the compat device, as
   LinuxKPI's `dma_priv`) and use Linux's scatterlist layout.
-- **dma-bufs and sync files on Linux files**: `dma_buf->file` must be
-  a Linux file (`drm_prime.c`), and `sync_file_create()` must take only
-  the fence; both still use the 5.6 NetBSD-file design.
-- **mmap and kqueue for Linux files** (mmap comes with GEM storage).
+- **mmap for Linux files and dma-bufs** (with GEM storage).
 - **GPL-only helpers** to replace with BSD-licensed versions, starting
   with `drm_managed`.

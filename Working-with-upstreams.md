@@ -29,6 +29,11 @@ in their code.
 
 ## Where
 
+**Security problems** go privately to the security officer
+(security-officer@NetBSD.org), never to the public bug database, and
+are not described in public (commits, this wiki) until NetBSD has
+fixed them or agreed to disclosure.
+
 - NetBSD: `send-pr(1)` or the web form at gnats.netbsd.org (categories
   such as `kern`, `toolchain`).
 - Linux DRM: the freedesktop.org GitLab issue tracker of the relevant
@@ -64,4 +69,5 @@ possible for good; from then on NetBSD's `trunk` is merged into ours.
 | `netbsd-pr-drm2-linux_dma_fence.txt` | NetBSD | `dma_fence_wait_any_timeout` checks past the end of the array; a `KASSERT` tests a bit number as a mask |
 | `netbsd-pr-drm2-dma_fence_array.txt` | NetBSD | fence-array member callback asserts the wrong lock (DIAGNOSTIC panic); racy pending count; truncated context |
 | `netbsd-pr-rumpuser_dl-strtab-overflow.txt` | NetBSD | heap overflow in every `rump_init()` copying symbol names; unneeded `<sys/evcnt.h>` breaks non-NetBSD hosts |
+| `netbsd-pr-drm2-dma_buf-release.txt` | NetBSD | dma-buf exporters' `release` never called: every PRIME export leaks its GEM object |
 | `netbsd-pr-rump-kthread_join-uaf.txt` | NetBSD | rump's `kthread_join()` reads the lwp after `kthread_exit()` freed it; rare hangs |
