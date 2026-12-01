@@ -6,7 +6,8 @@ A GPU driver allocates memory for itself, manages large buffers that
 user space maps and the GPU reads and writes, and tells hardware where
 memory is.  This chapter covers the kernel allocators, pages and
 virtual memory objects, and DMA, on NetBSD, on Linux, and in the
-compat layer.  Parts marked **(stub)** are abridged.
+compat layer.  Page tables, TLBs and memory types have
+[their own chapter](Page-tables-TLBs-and-memory-types).
 
 ## Allocating memory
 
@@ -195,17 +196,9 @@ aiBSD adds **per-page cache modes** (`pmap_cacheattr.c`):
 - Old AMD CPUs (Family 10h, erratum 383) can raise a spurious machine
   check if a TLB briefly holds both the 2 MiB and a 4 KiB translation
   of one address; there the split is done while all CPUs are parked.
-- **A lesson from the tests**: NetBSD reads page tables through a
-  *recursive* mapping (the top-level table maps itself, so
-  `PTE_BASE + pl1_i(va)` is the PTE of `va`).  While a direct-map entry
-  was a 2 MiB page, that recursive address translated to the *first
-  data page* of the region.  After the split, a CPU still caching that
-  translation reads — and writes — the data page instead of the new
-  page table.  So a split must also invalidate the recursive address
-  (FreeBSD does the same), and the code now reaches direct-map PTEs
-  through the direct map of the page table itself, an alias that never
-  changes size.  The bug showed as a rare assertion during a stress
-  loop and would otherwise have corrupted memory silently.
+- How the split, the TLB shootdowns and the cache flush work, and a
+  bug the stress tests found in them, are in
+  [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types#worked-example-per-page-cache-attributes-m0).
 - Only **RAM** is in the direct map: device and firmware memory are
   reached through `bus_space(9)` mappings with the right attributes.
 

@@ -5,6 +5,11 @@
 Terms used in this guide, with where to read more.  (L) marks Linux
 terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 
+**acquire, release** — memory-ordering guarantees: a release store
+makes earlier writes visible before it, an acquire load keeps later
+accesses after it; paired, they publish data between CPUs.  See
+[Kernel basics](Kernel-programming-basics#atomics-and-memory-ordering).
+
 **adaptive mutex** (N) — a mutex(9) that spins while its owner runs and
 sleeps otherwise; may not be used from hard interrupts.
 [Kernel basics](Kernel-programming-basics#locks).
@@ -47,6 +52,10 @@ readers. [Kernel basics](Kernel-programming-basics#reading-without-locks).
 
 **devres, devm_\*** (L) — managed resources, released automatically
 when the driver detaches or the device goes. [Devices](Devices-and-drivers).
+
+**direct map** — the amd64 kernel's mapping of all RAM at
+`PMAP_DIRECT_MAP(pa)`, built from 2 MiB pages; Linux calls it the
+linear mapping.  See [Page tables](Page-tables-TLBs-and-memory-types#the-direct-map).
 
 **`dist/`** (a) — the pristine copy of Linux's DRM sources, never
 edited. [DRM integration](DRM-integration).
@@ -101,6 +110,11 @@ may port from.
 
 **LWP** (N) — a thread (lightweight process). [Threads](Threads-processes-and-tasks).
 
+**memory type (PAT, MTRR)** — how the CPU caches an address: WB, WT,
+WC, UC, UC-.  MTRRs assign types to physical ranges, PAT to individual
+mappings.  Two mappings of one page with different types are
+undefined behaviour.
+
 **`MKDRM_GPL`** (a) — the planned build switch for GPL-only DRM files
 (default yes).
 
@@ -135,12 +149,19 @@ writer-side wait; references held across sleeps; sleepable counts.
 **RCU** (L) — read-copy-update: lock-free readers, writers wait for a
 grace period before freeing. [Kernel basics](Kernel-programming-basics).
 
+**recursive mapping** — an L4 slot pointing to the L4 table itself, so
+that page tables appear as a window of virtual memory (`PTE_BASE`,
+`L2_BASE`); its translations are cached in the TLB like any other.
+
 **reservation object (dma_resv)** (L) — the set of fences attached to a
 buffer, with how each uses it. [Compat layer](Linux-compatibility-layer).
 
 **rump kernel** (N) — NetBSD kernel code running in a user process;
 used for unit tests, including on Linux hosts.
 [Testing](Testing).
+
+**self-snoop** — a CPU feature (`CPUID_SS`): caches stay consistent
+when a page's memory type changes, so no explicit flush is needed.
 
 **shadowing header** (a) — a NetBSD header that hides an upstream
 header of the same name. [DRM integration](DRM-integration#shadowing-headers).
@@ -156,6 +177,10 @@ destructors. [Threads](Threads-processes-and-tasks).
 **spin mutex** (N) — a mutex(9) at a hardware IPL that spins; its
 holder must not sleep. [Kernel basics](Kernel-programming-basics#locks).
 
+**split (demotion)** — replacing a large-page entry by a page table of
+small entries with the same translations, so that one small page can
+be changed.
+
 **static initializer** (a) — the link-set mechanism running the
 init/fini of Linux's `DEFINE_MUTEX` and friends.
 [Compat layer](Linux-compatibility-layer).
@@ -165,6 +190,11 @@ events, and the daemon acting on them. [State and events](Exporting-state-and-ev
 
 **task (task_struct)** (L) — Linux's thread structure.
 [Threads](Threads-processes-and-tasks).
+
+**TLB, shootdown** — the TLB caches address translations, per CPU, not
+coherently with page tables; after a change, a shootdown interrupts
+the other CPUs so they invalidate (`pmap_tlb_shootdown`,
+`pmap_update`).
 
 **vendor branch** (a) — the git branch holding only imports of
 upstream sources. [DRM integration](DRM-integration).

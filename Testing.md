@@ -226,6 +226,15 @@ compat version.
 - **Our own tests**: readers that never slept starved rump's cross-call
   threads; writers that finished before readers started; a check that
   relied on rump counting spin mutexes.  See the pitfalls above.
+- **Task sleeping** (`set_current_state`/`schedule_timeout`): passed 300
+  runs in rump on Linux, failed a few times in a thousand on NetBSD —
+  a one-tick timeout reported time left, a test published a pointer
+  after announcing it, and woke a task that had exited.
+- **Per-page cache attributes**: a 300-round kernel stress loop hit a
+  stale TLB translation of the recursive page-table mapping after a
+  direct-map split — page-table writes would have gone to a data page.
+  See the case study in
+  [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types#case-study-the-stale-recursive-translation).
 
 ## Running the system tests
 

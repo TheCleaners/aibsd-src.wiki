@@ -12,6 +12,7 @@
 - [Devices and drivers](Devices-and-drivers)
 - [PCI](PCI)
 - [Memory and DMA](Memory-and-DMA)
+- [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
 - [Firmware](Firmware)
 - [State and events](Exporting-state-and-events)
 - [Power management](Power-management)
