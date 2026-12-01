@@ -263,8 +263,10 @@ upstream-offerable.
 
 1. **Cache aliasing** (x86): **done — M0** (per-page cache attributes,
    RAM-only direct map).
-2. **Memory reclaim for Linux shrinkers**: UVM's page daemon only
-   drains `pool(9)` caches.  Without a hook, TTM page pools and GEM
+2. **Memory reclaim for Linux shrinkers** — **done**: UVM reclaim
+   hooks run by the page daemon (`uvm/uvm_reclaim.c`), shrinkers and
+   `list_lru` on them, tested under real pressure (`t_reclaim`).
+   Was: UVM's page daemon only drains `pool(9)` caches.  Without a hook, TTM page pools and GEM
    caches never give memory back under pressure.  Add a reclaim-hook
    interface to UVM's page daemon; `register_shrinker` uses it.
 3. **userptr** (`mmu_interval_notifier`, `pin_user_pages`): used by

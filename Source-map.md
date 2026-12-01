@@ -186,9 +186,17 @@ marked **(gotcha)** caused a bug or a wasted hour.
   walk of tracked ranges under pserialize).  Without
   `__HAVE_PMAP_PV_TRACK`, `pmap_pv_track` panics and `pmap_pv_tracked`
   returns NULL.  `pmap_pv_protect(pa, prot)` is in `uvm/uvm_pmap.h`.
-- **`uvm/uvm_pdaemon.c`** — the page daemon drains `pool(9)` caches
-  (`uvmpd_pool_drain_thread`) but has no general reclaim callbacks
-  (nothing for Linux shrinkers to hook into).
+- **`uvm/uvm_pdaemon.c`** — the page daemon wakes its pool drain thread
+  (`uvmpd_pool_drain_thread`) when it needs free memory; that thread
+  drains the buffer cache, then runs the reclaim hooks
+  (`uvm_reclaim_run`, aiBSD), then one `pool(9)` cache.
+  `uvm_kick_pdaemon()` (`uvm/uvm.h`) wakes the page daemon if free
+  memory is low.
+- **`uvm/uvm_reclaim.c`** (aiBSD) — reclaim hooks; see Memory and DMA.
+- **`uvm_pagealloc(..., UVM_PGA_USERESERVE)`** — ordinary allocations
+  stop at the kernel's reserve, which can lie above the page daemon's
+  minimum (`uvmexp.freemin`); a test that must push free memory below
+  it has to use the reserve.
 - **trunk `drm2/ttm/ttm_bo_vm.c`** (`git show trunk:...`) — the 5.6
   port's TTM `pgo_fault`: reserve the buffer (dropping all locks and
   returning `ERESTART` if it must sleep), `pmap_enter` each page,

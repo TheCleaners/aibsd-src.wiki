@@ -212,9 +212,20 @@ it they use cached memory that the GPU snoops, Linux's own fallback.  On ARM, DR
 
 Linux subsystems register **shrinkers** that the memory manager calls
 when memory runs short; TTM's page pools and GEM caches give memory
-back that way.  UVM's page daemon has no such hook (it only drains
-`pool(9)` caches), so for now shrinkers are registered and never
-called.
+back that way.  UVM's page daemon only drained the buffer cache and
+`pool(9)` caches, so aiBSD added **reclaim hooks** to UVM
+(`uvm/uvm_reclaim.h`): a subsystem registers a count ("pages I could
+free") and a reclaim callback ("free up to n"); when the page daemon
+needs memory, its pool-drain thread asks each hook for a share of the
+deficit in proportion to its count.  Hooks may sleep but must not wait
+for memory; removing one waits for running hooks.
+
+The compat layer maps each Linux shrinker onto a hook (`count_objects`
+→ count, `scan_objects` in batches → reclaim; `linux_shrinker.c`), with
+`list_lru` — the LRU lists shrinkers walk — implemented as one list per
+lru.  `t_reclaim` checks the whole path in a real kernel: a test module
+hoards memory until the page daemon runs, and passes when the page
+daemon called its hook and free memory recovered.
 
 ## DMA
 
