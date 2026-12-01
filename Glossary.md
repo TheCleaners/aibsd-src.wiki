@@ -169,12 +169,11 @@ events, and the daemon acting on them. [State and events](Exporting-state-and-ev
 **vendor branch** (a) — the git branch holding only imports of
 upstream sources. [DRM integration](DRM-integration).
 
-**write-combining (WC)** — a caching mode where writes are buffered
-and sent in bursts, reads uncached; used for mapping GPU buffers.
-Mixing WC and cached mappings of one page is undefined on some CPUs.
-
-
 **VMA, fault handler** — Linux's `struct vm_area_struct`: one mapped
 range of a process, with the file, offset and `vm_ops`; its
 `vm_ops->fault` is called on access to a page not yet mapped.  The
 UVM counterpart is a map entry and its object's pager.
+
+**write-combining (WC)** — a caching mode where writes are buffered
+and sent in bursts, reads uncached; used for mapping GPU buffers.
+Mixing WC and cached mappings of one page is undefined on some CPUs.
