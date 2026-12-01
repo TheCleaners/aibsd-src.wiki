@@ -302,6 +302,23 @@ which NetBSD glue calls when it detaches the driver (for PCI,
 `linux_pci_dev_destroy()` does it), standing in for the driver core's
 unbind.
 
+### Platform devices: a bus for sub-devices
+
+Some devices are not found on a self-describing bus but *created* by
+another driver, for a third driver to bind: a GPU driver registers an
+HDMI audio codec device for the sound driver, and amdgpu registers its
+audio coprocessor and camera image processor on APUs.  Linux calls
+these **platform devices** (the same bus carries devices described by
+ACPI or a device tree).  The compat layer has that bus
+(`linux_platform.c`): `platform_device_register_data()` creates a
+device with a copy of its platform data, `platform_driver_register()`
+a driver, and the two are matched by the driver's `id_table` or its
+name, whichever registers first; a match calls the driver's `probe`,
+and unregistering either side calls `remove`.  No NetBSD-side driver
+binds these devices yet (connecting HDMI audio to NetBSD's audio is
+planned), but they exist and are torn down correctly when the GPU
+driver detaches.
+
 ### Where the disguise is not finished
 
 - The 5.6 per-driver attachments (still passing the NetBSD `device_t`

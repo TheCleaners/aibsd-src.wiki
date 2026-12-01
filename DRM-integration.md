@@ -308,6 +308,10 @@ interfaces as of 2025.
 - `drm_cdevsw.c`: a cdevsw opening `/dev/dri` nodes as Linux
   character device `DRM_MAJOR`; 7.3's `drm_stub_open`/`drm_open` run
   unchanged.  `drm_gem_vm.c` removed.  Done (M1).
+- The DRM core (`dist/drm/*.c`, 78 files) compiles against the
+  compat layer, checked file by file with the kernel's flags.  Linking
+  it into the `drmkms` module, attaching a driver (amdgpu first) and
+  the console bridge come next.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 
