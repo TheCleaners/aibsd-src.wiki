@@ -21,6 +21,7 @@
 
 **V — DRM**
 - [DRM integration](DRM-integration)
+  - [Plan: files, mmap, memory, attach](Plan-files-mmap-memory-and-attach)
 
 **VI — Testing**
 - [Testing](Testing)
