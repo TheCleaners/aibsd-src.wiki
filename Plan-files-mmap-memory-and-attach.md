@@ -193,7 +193,15 @@ the accel major; regenerating `sys/modules/drmkms/Makefile` (M7).
   fails cleanly at first (TTM swap-out then fails, which it handles);
   shmem on UVM anonymous objects comes with i915 / shmem drivers.
 
-### PCI driver bridge (M5)
+### PCI driver bridge (M5) — done
+
+Done as designed: `pci_driver`, registry and Linux-style id matching
+and PM ordering in `linux_pci_driver.c` (tested in rump), the autoconf
+side in `linux_pci.c` (`struct linux_pci_softc`,
+`linux_pci_driver_match/attach/detach`).  `pci/drm_pci.c` and
+`drm_pci_busid.c` removed.  Per-driver cfattach conversion happens with
+each driver port (amdgpu first); real attach is tested then.
+
 
 - `pci_register_driver` records the driver (from its `module_init`).
 - Generic helpers for a NetBSD attachment: match walks the recorded

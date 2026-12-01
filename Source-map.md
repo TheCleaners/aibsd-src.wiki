@@ -226,6 +226,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `selremove_knote` insert/remove on that list.
 - **`etc/MAKEDEV.tmpl`, `drm*`** — `dri/cardN` minor N,
   `dri/renderD(N+128)` minor N+128: 7.3's minor indices.
+- **`sys/sys/pmf.h`, `pmf_device_register1(dev, suspend, resume,
+  shutdown)`** — the shutdown hook too; the PCI bridge registers all
+  three.
+- **Test setup and static initializers** — `misc_static` ends with
+  `LINUX_STATIC_FINI_RUN()`; a later test in the same process must run
+  `LINUX_STATIC_INIT_RUN()` again (idempotent) if it uses `DEFINE_*`
+  objects.
 - **condvar(9)** — `cv_timedwait(cv, mtx, ticks)` returns `EWOULDBLOCK`
   on timeout (0 ticks = forever); with a one-tick timeout,
   `getticks()` may not have visibly advanced when it returns, so derive

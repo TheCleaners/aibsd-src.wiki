@@ -156,18 +156,38 @@ driver, its `detach` undoes that.  There is no Linux driver core: the
 "binding" is simply that the NetBSD attachment calls the right Linux
 functions.
 
-**Where this is going (planned).**  Today each attachment calls
-`drm_dev_alloc()`, `drm_dev_register()` and friends by hand, repeating
-what the Linux driver's own `probe` does — and missing what 7.3's
-`probe` added since (fbdev through DRM clients, for one).  Since
-Linux init calls now run, a driver's `module_init` calls
-`pci_register_driver()` as in Linux; the compat layer records the
-driver, and generic helpers give each NetBSD attachment its `match`
-(look the device up in the recorded drivers' ID tables), `attach`
-(build the `pci_dev`, then call `probe(pdev, id)` once the root file
-system is mounted, for firmware), `detach` (`remove`) and power
-handlers (`driver.pm`).  An attachment shrinks to a cfattach and a
-few lines.  See [the plan](Plan-files-mmap-memory-and-attach#pci-driver-bridge-m5).
+**The PCI driver bridge.**  A Linux driver's `module_init` calls
+`pci_register_driver()` as in Linux, and the compat layer records the
+driver (`linux_pci_driver.c`).  A NetBSD attachment for it is a thin
+cfattach on generic glue (`linux_pci.c`):
+
+```c
+static int
+amdgpu_match(device_t parent, cfdata_t cf, void *aux)
+{
+	if (drm_guarantee_initialized() != 0)	/* built-in kernels */
+		return 0;
+	return linux_pci_driver_match("amdgpu", aux) ? 7 : 0;
+}
+
+static void
+amdgpu_attach(device_t parent, device_t self, void *aux)
+{
+	linux_pci_driver_attach(self, "amdgpu", aux);
+}
+
+CFATTACH_DECL_NEW(amdgpu, sizeof(struct linux_pci_softc),
+    amdgpu_match, amdgpu_attach, linux_pci_driver_detach, NULL);
+```
+
+Matching follows Linux's rules (`PCI_ANY_ID` wildcards, class under a
+mask — amdgpu matches its newest chips by class); attach builds the
+Linux `pci_dev` and runs the driver's own `probe(pdev, id)` once the
+root file system is mounted, for firmware; detach runs `remove`; pmf's
+suspend and resume run the driver's `dev_pm_ops` in Linux's order
+(prepare, suspend, suspend_late, suspend_noirq, and back), shutdown its
+`shutdown`.  The 5.6 attachments, which called `drm_dev_alloc()` and
+friends by hand, are converted as each driver is ported.
 
 ### Two structures named `struct device`
 
@@ -220,10 +240,9 @@ unbind.
 
 ### Where the disguise is not finished
 
-- The drivers' NetBSD glue still passes the NetBSD `device_t` where
-  Linux code expects its device (`drm_dev_alloc(driver, self)` in the
-  attachments); in the glue rewrite this becomes the PCI device's
-  Linux `struct device`.
+- The 5.6 per-driver attachments (still passing the NetBSD `device_t`
+  to `drm_dev_alloc`) are replaced by the bridge as each driver is
+  ported; with the bridge, probe passes `&pdev->dev` itself.
 - DRM's per-minor devices (`drm_sysfs_minor_alloc`) are not created
   yet; the character-device glue finds minors its own way.
 - There is no driver core, so `probe` deferral (`-EPROBE_DEFER`) and
