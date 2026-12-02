@@ -39,7 +39,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Stand-in | Now | Full capability |
 |---|---|---|
 | **gate** Firmware framebuffer handoff (`<linux/aperture.h>`) | nothing is removed; the console may keep writing into memory amdgpu reuses | the console bridge (plan M6): detach or quiesce genfb and the early console when a GPU driver takes over |
-| Console and fbdev emulation (M6) | `register_framebuffer` fails; DRM runs without fbdev | fbdev emulation becomes a wsdisplay console |
+| Console and fbdev emulation (M6) | `register_framebuffer` fails; DRM runs without fbdev, so a DRM driver's display has no text console (bochs shows only what user space draws) | fbdev emulation becomes a wsdisplay console |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
 | sysfs | attributes and ksets accepted, not shown | the useful ones (power profiles, clocks, RAS counters) through sysctl or a device interface |
@@ -79,7 +79,7 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
 
 ## Drivers
 
-amdgpu first; then i915 (needs `i915_mm.c` handled and shmem GEM),
+bochs (QEMU's display) works; amdgpu first among GPUs; then i915 (needs `i915_mm.c` handled and shmem GEM),
 radeon, nouveau, vmwgfx; Rust drivers (nova) if a GPU generation would
 otherwise go unsupported.
 

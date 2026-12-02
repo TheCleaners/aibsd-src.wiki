@@ -384,6 +384,18 @@ prints 64-bit values with `%llu` and a cast.
   attached to a GPU: that needs real hardware (or passthrough) and,
   first, the firmware-framebuffer handoff (see the
   [Backlog](Backlog)).  The console bridge comes next.
+- bochs (`bochsdrm`, Linux's `drm/tiny/bochs.c`, GPL-only): QEMU's
+  standard VGA and `bochs-display`.  It attaches, detaches and
+  reattaches, and user space modesets through it: dumb buffers created,
+  mapped with `mmap`, added as framebuffers and shown with `SETCRTC`.
+  Its memory comes from the shmem GEM helpers
+  (`drm_gem_shmem_helper.c`), in `drmkms`.  It is the test driver for
+  the paths every driver shares (attach, minors, mode objects, GEM,
+  mmap, modesetting) without a GPU.  In a test VM, give QEMU the device
+  with `-device bochs-display` (libvirt accepts its `bochs` model only
+  as the primary display) and keep genfb off it
+  (`userconf=disable genfb*` in `boot.cfg`) until the console bridge
+  hands over.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 
