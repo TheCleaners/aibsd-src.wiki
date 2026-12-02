@@ -76,6 +76,8 @@ possible for good; from then on NetBSD's `trunk` is merged into ours.
 | `netbsd-pr-uao_dropswap_range.txt` | NetBSD | `uao_dropswap_range` leaves freed swap slots in the array of small anonymous objects (not reachable from tmpfs or memfd) |
 | `netbsd-pr-uvm_obj_wirepages-dropswap.txt` | NetBSD | `uvm_obj_wirepages` frees the swap slots of the wrong pages (data loss) |
 | `netbsd-pr-virtio-queue-enable-zero.txt` | NetBSD | virtio_pci writes 0 to `queue_enable` when freeing a queue, which virtio 1.0 forbids |
+| `netbsd-pr-tests-net-httpd-reverse-dns.txt` | NetBSD | the network tests' httpd does reverse DNS; on machines with name servers the fetch times out (`mtudisc6_basic`, `ipforwarding_fastforward_v6`) |
+| `netbsd-pr-librumpclient-longjmp-stale-respwait.txt` | NetBSD | a signal handler that longjmps out of a rumphijack'd syscall leaves a stale wait record; the next syscall crashes |
 | `linux-drm-drm_memcpy_from_wc-tail.txt` | Linux DRM | `memcpy_fallback()` (drm_cache) copies a full bounce buffer for the tail |
 
 ## Changing the NetBSD core
