@@ -203,21 +203,59 @@ each driver port (amdgpu first); real attach is tested then.
   `pci/drm_pci.c` (upstream has its own), `drm_pci_busid.c` (rewrite
   on `pdev`), hand-written `drm_dev_alloc`/`register` go.
 
-### Console and fbdev (M6)
+### Console and fbdev (M6) — done
 
-Phase A done: `<linux/fb.h>` has the fbdev structures and helpers DRM's
-fbdev emulation uses (`drm_fb_helper.c` compiles); `register_framebuffer`
-fails with `-ENODEV` until the console bridge below exists — DRM runs
-without fbdev emulation until then.  7.3 dropped the kgdb hooks
-`drmfb.c` used to show the console in ddb; consider `drm_panic`.
+`register_framebuffer` attaches a `drmfb` (a genfb on the fbdev
+emulation's shadow buffer) under the DRM driver's device; damage reaches
+the scanout through genfb's damage hook.  A GPU driver takes the console
+over from the firmware framebuffer, at boot and when loaded later, and
+gives it back if its probe fails.  See [DRM integration](DRM-integration).
 
+### Console and display roadmap
 
-- `fb_info` with the fields MIT code uses (`drm_fb_helper.c`,
-  `drm_fbdev_ttm.c`); `register_framebuffer` attaches a generic
-  wsdisplay/genfb child from it (replaces `drmfb.c`, `drmfb_pci.c`,
-  per-driver `*fb.c`); `fb_set_suspend`.
-- `drm_gem_framebuffer_helper.c`: upstream is GPL — build it under
-  `MKDRM_GPL`, keep the BSD replacement (updated to 7.3) otherwise.
+The principle: Linux drivers underneath, NetBSD's own interfaces on
+top.  Everything users and administrators touch goes through wscons and
+the usual NetBSD tools; Linux-style settings are the advanced option.
+
+**Console modes**, one setting (a module property, e.g. `boot.cfg`
+`load=drmkms console=...`):
+
+| Mode | Console | Follows output changes |
+|---|---|---|
+| no DRM | genfb on the firmware framebuffer | no |
+| DRM, fbdev emulation (default) | DRM's fbdev client through `drmfb` | no: fixed at the first mode, as on Linux |
+| DRM, console client | a NetBSD DRM client owning its buffer | yes |
+| DRM, no console | console on serial or another display | -- |
+
+**Pieces**, in order:
+
+1. **One resolution setting.**  The console takes the mode chosen with
+   efiboot's `gop` command, as genfb does; a `video=` setting
+   (`fb_get_options`/`video_get_options`, fed from a module property)
+   covers several outputs.
+2. **The console client.**  A DRM client (`drm/drm_client.c` API, as
+   Linux's `drm/clients/drm_log.c`) owning its framebuffer, setting the
+   mode and flushing damage (`drm_client_framebuffer_flush`).  It
+   leaves the display alone while a DRM master (X, a compositor) owns
+   it.  Linux's fbdev layer leaves the console path.
+3. **Resizing in place.**  `genfb_retarget` (a new framebuffer for a
+   genfb) and `vcons_resize` (every screen re-initialized, as loading a
+   font already does), with the terminals' window size updated and
+   `SIGWINCH` sent; a switch (e.g. `hw.drm2.console_follow_hotplug`,
+   off by default) lets the console client follow output changes.
+4. **Hotplug events.**  Output changes reach user space through drvctl
+   device events, handled by `devpubd` hooks -- what a compositor or an
+   administrator's script listens to.
+5. **Modes through wscons.**  Mode get/set through wscons, implemented
+   by the console client with DRM's modes and `videomode(9)`, so
+   `wsconsctl` sets the resolution whatever is underneath.
+6. **Screens and graphics sessions.**  DRM master handover tied to
+   wscons screen switches: several graphical sessions on different
+   `ttyE` screens.
+7. **The rest of the display through NetBSD interfaces:** brightness
+   as wsdisplay parameters, GPU sensors in envsys, genfb's splash
+   screen, and a panic-time drawing path (Linux's `drm_panic`) behind
+   genfb's polling hooks for ddb.
 
 ### Cleanup (M7)
 

@@ -44,6 +44,9 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Console framebuffer mapping (drmfb) | X's `wsfb` driver cannot map the console framebuffer (`mmap` refused) | map the fbdev shadow with deferred-I/O damage tracking; X normally uses DRM itself (modesetting) |
 | virtio: shared memory regions | no host-visible memory for virtio-gpu (blob resources mapped from the host); NetBSD's virtio_pci does not map shared-memory capabilities | parse and map them in virtio_pci; `virtio_get_shm_region` |
 | virtio: dma-buf sharing between virtio devices | buffers are not shared by UUID with other virtio devices (e.g. a virtio video decoder) | an importer on the Linux virtio bridge |
+| Console follows output changes | the DRM console keeps the size of its first mode (as Linux's fbcon); a resized VM window or a new monitor mode does not change it | the console client and in-place resize ([roadmap](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)) |
+| Output changes not announced to user space | Linux sends a uevent on hotplug; nothing here tells a compositor the output changed | drvctl device events and `devpubd` hooks |
+| No console mode setting | the console takes the connector's preferred mode; `fb_get_options` returns nothing | efiboot's `gop` choice, then `video=` from a module property |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
