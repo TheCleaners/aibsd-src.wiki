@@ -230,6 +230,14 @@ Linux's own Kbuild makefile:
 - If `drm/<name>.c` exists, it is a NetBSD replacement and is listed
   instead of `dist/drm/<name>.c` — automatically, not by hand-editing
   the list.
+- If `drm/<name>_nogpl.c` exists for a GPL-only `dist/drm/<name>.c`, it
+  is a **GPL-free fallback** (possibly partial): the default build takes
+  Linux's file (`drmkms & !drm_no_gpl`), a GPL-free build the fallback
+  (`drmkms & drm_no_gpl`; the `.else` of `srcs.mk`'s `MKDRM_GPL`
+  block).  It needs its own name because a module finds sources by
+  basename along `.PATH`, where `drm/` comes first.  Example:
+  `drm_writeback_nogpl.c`, upstream NetBSD's stub, which fails every
+  writeback connector.
 - Objects NetBSD does not build are listed commented out, with the
   reason recorded in the script: `drm_ioc32.c` (NetBSD uses
   `compat_netbsd32`), `drm_trace_points.c` (Linux tracepoints),
@@ -456,6 +464,22 @@ prints 64-bit values with `%llu` and a cast.
   Tested by `tests/dev/drm/t_vgem`.  Porting it found a compat bug
   that panicked at close: `idr_for_each` handed callbacks the NULL
   entries Linux's walk skips.
+- vkms (Linux's `drm/vkms`, GPL only): a display with no hardware —
+  CRTCs driven by an hrtimer, planes composed in software, a writeback
+  connector that captures the output.  Module `vkms` or
+  `pseudo-device vkms`; options `hw.drm2.vkms.*`.  `vkms_configfs.c`
+  is replaced (no configfs: only the default device).  Tested by
+  `tests/dev/drm/t_vkms`, whose writeback case checks the composed
+  frame pixel for pixel.
+- **Driver parameters.**  Each Linux `module_param` records its module
+  (`KBUILD_MODNAME`); drmkms's appear directly under `hw.drm2` (by the C
+  variable's name, as upstream NetBSD had them), a driver's under
+  `hw.drm2.<module>` by Linux's parameter name (`amdgpu.dc` is
+  `hw.drm2.amdgpu.dc`).  A driver module registers its own and sets them
+  from its module properties before its init runs (`load=vkms
+  enable_overlay` in `boot.cfg`); built in, drmkms registers them all
+  under the same names.  `DRM_SYSCTL_DEF` anchors the link sets so a
+  module without parameters still has them.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 

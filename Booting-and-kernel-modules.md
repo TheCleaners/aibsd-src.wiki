@@ -115,6 +115,13 @@ module properties at init (`drm_sysctl_apply()`), so any DRM parameter
 is also a `boot.cfg` setting; NetBSD-side names come first (`console=`
 maps to DRM's `active`).
 
+Driver modules have parameters of their own (amdgpu has about a
+hundred).  Each parameter records its module, and a driver's appear
+under `hw.drm2.<module>` by Linux's name (`hw.drm2.amdgpu.dc`); the
+driver module registers them and applies its properties before its
+init runs, so `load=amdgpu dc=1` works like `amdgpu.dc=1` on Linux's
+command line.
+
 A sysctl write normally just stores the value, and Linux code reads
 the variable when it next looks.  Where that is too late (`video=`,
 read when connectors are set up), writable nodes have a handler that

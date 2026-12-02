@@ -129,7 +129,12 @@ Not everything can run in a rump kernel: a DRM driver needs the real
 kernel's file, mmap and module machinery.  `tests/dev/drm/t_vgem`
 tests a DRM device from user space on the running kernel (vgem, which
 needs no hardware): buffer mapping and export, implicit fences seen
-through `poll(2)`, PRIME sharing with another DRM device.  Such tests
+through `poll(2)`, PRIME sharing with another DRM device.
+`tests/dev/drm/t_vkms` does the same for a display (vkms): a mode set
+and vblanks at the refresh rate, page-flip events, and an atomic
+commit through the writeback connector whose captured frame must equal
+the scanned-out one pixel for pixel — an end-to-end check of mode
+setting, composition and fences with no GPU.  Such tests
 skip when the device is absent (no module loaded), so they cost
 nothing in CI images without modules.  They build against the DRM uapi
 headers in `dist/include/uapi` (with `-D__user=` and two stand-in
