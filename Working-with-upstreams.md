@@ -79,6 +79,21 @@ possible for good; from then on NetBSD's `trunk` is merged into ours.
 | `netbsd-pr-tests-net-httpd-reverse-dns.txt` | NetBSD | the network tests' httpd does reverse DNS; on machines with name servers the fetch times out (`mtudisc6_basic`, `ipforwarding_fastforward_v6`) |
 | `netbsd-pr-librumpclient-longjmp-stale-respwait.txt` | NetBSD | a signal handler that longjmps out of a rumphijack'd syscall leaves a stale wait record; the next syscall crashes |
 | `linux-drm-drm_memcpy_from_wc-tail.txt` | Linux DRM | `memcpy_fallback()` (drm_cache) copies a full bounce buffer for the tail |
+| `linux-drm-ast-dp-relicense.txt` | Linux DRM | request (as a patch for acks) to dual-license ast's two GPL-only DisplayPort files `GPL-2.0 OR MIT`, like the rest of ast |
+
+### Relicensing requests
+
+A GPL-only file in an otherwise permissive driver blocks a GPL-free
+build.  Asking costs little: the change is one SPDX line per file, sent
+as a patch on which every copyright holder of non-trivial changes
+replies with Acked-by (find them with `git log` on the file; tree-wide
+mechanical changes are usually not counted).  Point out history that
+helps: code ported from permissively licensed sources, or a GPL tag
+added only by the 2017 SPDX cleanup to a file that had no notice.  Have
+a fallback ready (a clean-room replacement from a permissive source, or
+a stub) in case anyone declines.  Linux's rules for tool-assisted
+contributions apply (`Documentation/process/coding-assistants.rst`): no
+Signed-off-by from the tool, and say what the tool did.
 
 ## Changing the NetBSD core
 
