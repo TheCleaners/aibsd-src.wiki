@@ -81,6 +81,7 @@ possible for good; from then on NetBSD's `trunk` is merged into ours.
 | `linux-drm-drm_memcpy_from_wc-tail.txt` | Linux DRM | `memcpy_fallback()` (drm_cache) copies a full bounce buffer for the tail |
 | `netbsd-pr-drm2-pci_iomap-bars.txt` | NetBSD | `pci_iounmap` unmaps the whole BAR (i915 maps 2 MiB of 16) and teardown unmaps it again; the upper half of a 64-bit BAR is probed as a BAR |
 | `netbsd-pr-drm2-idr-null-entries.txt` | NetBSD | `idr_for_each`/`idr_get_next` do not skip NULL entries as Linux does (latent upstream; panicked vgem) |
+| `netbsd-pr-libm-acos-near-one.txt` | NetBSD | x87 `acos` (i386/amd64) loses up to ~2^18 ulp near 1: `1 - x*x` cancels; `(1 - x)(1 + x)` fixes it (as glibc did in 2012) |
 | `linux-drm-ast-dp-relicense.txt` | Linux DRM | request (as a patch for acks) to dual-license ast's two GPL-only DisplayPort files `GPL-2.0 OR MIT`, like the rest of ast |
 
 ### Relicensing requests
