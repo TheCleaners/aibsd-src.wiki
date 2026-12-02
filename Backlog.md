@@ -44,7 +44,6 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Console framebuffer mapping (drmfb) | X's `wsfb` driver cannot map the console framebuffer (`mmap` refused) | map the fbdev shadow with deferred-I/O damage tracking; X normally uses DRM itself (modesetting) |
 | virtio: shared memory regions | no host-visible memory for virtio-gpu (blob resources mapped from the host); NetBSD's virtio_pci does not map shared-memory capabilities | parse and map them in virtio_pci; `virtio_get_shm_region` |
 | virtio: dma-buf sharing between virtio devices | buffers are not shared by UUID with other virtio devices (e.g. a virtio video decoder) | an importer on the Linux virtio bridge |
-| virtio-gpu taking the console at boot | loaded at boot, the driver cannot win virtio-vga's PCI function from genfb (virtio(4) matches lower); taking over after boot works | let virtio(4) win a display function whose GPU driver is loaded, or hand over at mountroot |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
@@ -65,7 +64,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | No peer-to-peer DMA, no device-memory pages (HMM) | GPUs share memory through RAM; no shared virtual memory for compute |
 | No VRAM cgroups (dmem) | no per-group VRAM limits |
 | Xen dom0 not detected | GPU passthrough paths for dom0 are not taken |
-| A failed module load leaves an extra reference on its dependency | the dependency cannot be unloaded until reboot (to investigate) |
+| Modules pulled in as dependencies stay loaded after the module needing them fails or unloads: the DRM modules decline automatic unload (`MODULE_CMD_AUTOUNLOAD` answers `EBUSY` or "not audited") | they hold their own dependencies' references until unloaded by hand (`modunload`); nothing leaks |
 | Threads made with Linux's `kthread_run` are woken by `kthread_stop` only from `schedule_timeout`; one blocked in `wait_event` notices on its next wakeup or timeout | stopping such a thread can take as long as its poll interval |
 | Statically defined rate limits (`DEFINE_RATELIMIT_STATE`) get the default 5 second interval: their interval is written with `HZ`, not a constant here | a static limit with another interval behaves as if it were 5 seconds |
 | `__MUTEX_INITIALIZER` cannot initialize a NetBSD mutex; each such mutex needs `mutex_init` from glue (amdgpu's `mgpu_info.mutex` has it) | a new static mutex inside a structure must be added to its driver's glue |
@@ -120,7 +119,7 @@ Ways forward for CTF, in order:
 
 ## Testing
 
-- 32-bit processes: a `compat_ioctl` test with an i386 binary.
+- 32-bit processes: an ATF test running i386 DRM programs (checked by hand: query, dumb buffers, mmap, modeset through `drm_compat_ioctl` work); needs a DRM device in the test VM.
 - The full `/usr/tests` run in the test VM with the DRM kernel.
 - Real hardware, AMD and Intel, once amdgpu attaches (after the gates
   above).

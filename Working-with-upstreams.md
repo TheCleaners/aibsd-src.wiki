@@ -71,6 +71,12 @@ possible for good; from then on NetBSD's `trunk` is merged into ours.
 | `netbsd-pr-rumpuser_dl-strtab-overflow.txt` | NetBSD | heap overflow in every `rump_init()` copying symbol names; unneeded `<sys/evcnt.h>` breaks non-NetBSD hosts |
 | `netbsd-pr-drm2-dma_buf-release.txt` | NetBSD | dma-buf exporters' `release` never called: every PRIME export leaks its GEM object |
 | `netbsd-pr-rump-kthread_join-uaf.txt` | NetBSD | rump's `kthread_join()` reads the lwp after `kthread_exit()` freed it; rare hangs |
+| `netbsd-security-drm2-sync_file_get_fence.txt` | NetBSD (security officer) | `sync_file_get_fence()` took any descriptor's data as a sync file; fixed upstream (PR kern/61098) |
+| `netbsd-pr-drm2-kfifo-ratelimit.txt` | NetBSD | compat `kfifo_in` cannot fill an empty FIFO; `ratelimit_state_init` divides by zero below one second (latent) |
+| `netbsd-pr-uao_dropswap_range.txt` | NetBSD | `uao_dropswap_range` leaves freed swap slots in the array of small anonymous objects (not reachable from tmpfs or memfd) |
+| `netbsd-pr-uvm_obj_wirepages-dropswap.txt` | NetBSD | `uvm_obj_wirepages` frees the swap slots of the wrong pages (data loss) |
+| `netbsd-pr-virtio-queue-enable-zero.txt` | NetBSD | virtio_pci writes 0 to `queue_enable` when freeing a queue, which virtio 1.0 forbids |
+| `linux-drm-drm_memcpy_from_wc-tail.txt` | Linux DRM | `memcpy_fallback()` (drm_cache) copies a full bounce buffer for the tail |
 
 ## Changing the NetBSD core
 
