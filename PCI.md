@@ -246,12 +246,24 @@ Its life:
    NetBSD one), as the Linux PCI core would have.
 2. Linux code then uses the usual API on it: config access maps to
    `pci_conf_read/write`; `pci_resource_*` reads `pd_resources`;
-   `pci_iomap()` maps a **memory** BAR with
-   `bus_space_map(BUS_SPACE_MAP_LINEAR | flags)` and returns
-   `bus_space_vaddr()` (I/O-port BARs are not mapped); drvdata lives
+   `pci_iomap()`/`pci_iomap_range()` map a **memory** BAR with
+   `bus_space_map(BUS_SPACE_MAP_LINEAR | flags)` and return
+   `bus_space_vaddr()`; drvdata lives
    in the Linux device, so `pci_get_drvdata(pdev)` and
    `dev_get_drvdata(&pdev->dev)` agree; `to_pci_dev()` is
    `container_of`; `dev_is_pci()` checks the device's bus type.
+   **I/O-port BARs.**  On x86, port space is reached only with
+   `in`/`out` instructions, so there is no address to hand back.
+   Linux's answer (`lib/iomap.c`) is a cookie: a small number no
+   kernel address can be, which `ioread8()`/`iowrite8()` and friends
+   recognize and turn into port accesses; anything else they treat as
+   memory.  aiBSD does the same: an I/O BAR is mapped with
+   `bus_space_map()` on the I/O tag, recorded in a slot, and returned
+   as `LINUX_PIO_BASE + slot * LINUX_PIO_SPAN` (below 1 MiB);
+   `linux_pio_read`/`_write` turn the cookie back into a tag, handle
+   and offset.  Every mapping is kept on the device (`pd_iomaps`), so
+   `pci_iounmap()` and teardown unmap exactly what was mapped.
+   `pcim_iomap_region()` is the managed variant (unmapped at detach).
 3. The detach routine calls `linux_pci_dev_destroy(pdev)`: managed
    resources are released (newest first) and the Linux device
    unregistered, then mappings undone.

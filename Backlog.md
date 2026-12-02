@@ -88,7 +88,9 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
 
 ## Drivers
 
-bochs (QEMU's display) works; amdgpu first among GPUs; then i915 (needs `i915_mm.c` handled and shmem GEM),
+bochs (QEMU's display) works; ast (ASPEED server displays) builds and
+loads but is untested on hardware, and needs BSD replacements for its
+two GPL DisplayPort files to build without `MKDRM_GPL`; amdgpu first among GPUs; then i915 (needs `i915_mm.c` handled and shmem GEM),
 radeon, nouveau, vmwgfx; Rust drivers (nova) if a GPU generation would
 otherwise go unsupported.
 

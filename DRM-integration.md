@@ -444,6 +444,12 @@ prints 64-bit values with `%llu` and a cast.
   now) or from genfb on the virtio-vga function, console included.
   User space modesets through it and the kernel console runs on it.
   3D (virgl, venus) needs a GL-capable virtio-gpu on the host and Mesa.
+- ASPEED (`astdrm`, Linux's `drm/ast`): the display of server
+  boards' management controllers, attached like bochsdrm.  Builds as a
+  module and into a kernel, loads and unloads; untested on hardware
+  (QEMU has no ASPEED device).  Its DisplayPort files (`ast_dp.c`,
+  `ast_dp501.c`) are GPL only.  Porting it added I/O-port BARs to the
+  compat layer's `pci_iomap` ([PCI](PCI)).
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 
