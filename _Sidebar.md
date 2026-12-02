@@ -8,6 +8,7 @@
 
 **III — The kernel**
 - [Kernel basics](Kernel-programming-basics)
+- [Booting and kernel modules](Booting-and-kernel-modules)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
 - [Devices and drivers](Devices-and-drivers)
 - [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)
@@ -17,6 +18,7 @@
 - [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
 - [Firmware](Firmware)
 - [State and events](Exporting-state-and-events)
+- [The console](Console-and-display)
 - [Power management](Power-management)
 
 **IV — Linux compat layer**

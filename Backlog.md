@@ -45,7 +45,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | virtio: shared memory regions | no host-visible memory for virtio-gpu (blob resources mapped from the host); NetBSD's virtio_pci does not map shared-memory capabilities | parse and map them in virtio_pci; `virtio_get_shm_region` |
 | virtio: dma-buf sharing between virtio devices | buffers are not shared by UUID with other virtio devices (e.g. a virtio video decoder) | an importer on the Linux virtio bridge |
 | VM window size to the guest | the console can follow output changes (`hw.drm2.console_follow`), but a SPICE viewer sends its window size only to the guest agent (spice-vdagent, over a named virtio-serial port), so a resized window never reaches virtio-gpu | named ports in viocon(4) (`VIRTIO_CONSOLE_F_MULTIPORT`; it drives one port now), the `com.redhat.spice.0` channel, and a small agent announcing `VD_AGENT_CAP_MONITORS_CONFIG` |
-| Output changes not announced to user space | Linux sends a uevent on hotplug; nothing here tells a compositor the output changed | drvctl device events and `devpubd` hooks |
+| libudev for compositors | DRM output changes reach drvctl as `device-change` events (`HOTPLUG=1`, ...), but libudev-bsd (pkgsrc) passes on only attach and detach | map `device-change` to udev `change` with the keys as properties (offer upstream) |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
@@ -125,6 +125,15 @@ Ways forward for CTF, in order:
 - The full `/usr/tests` run in the test VM with the DRM kernel.
 - Real hardware, AMD and Intel, once amdgpu attaches (after the gates
   above).
+
+- **Kernels with DRM built in** are not built by CI; module builds hide
+  problems only a compile directory shows (include order, flags per
+  attribute).  GENERIC itself doesn't build on this branch until its
+  old DRM drivers (`i915drmkms`, `radeon`, `nouveau`) are ported to
+  7.3 or dropped from it; AIBSD_NODRM is GENERIC without them.
+- **Leak checks** for driver load/unload cycles: pool counters
+  (`vmstat -m`) are too noisy with per-CPU caches; a kernel with
+  allocation tracking would give a definite answer.
 
 ## Beyond DRM
 

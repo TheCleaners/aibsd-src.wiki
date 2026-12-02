@@ -223,27 +223,30 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
 | Mode | Console | Follows output changes |
 |---|---|---|
 | no DRM | genfb on the firmware framebuffer | no |
-| DRM, fbdev emulation (default) | DRM's fbdev client through `drmfb` | no: fixed at the first mode, as on Linux |
-| DRM, console client | a NetBSD DRM client owning its buffer | yes |
+| DRM, fbdev emulation (default, `console=fbdev`) | DRM's fbdev client through `drmfb` | no: fixed at the first mode, as on Linux |
+| DRM, console client (`console=wscons`) | a NetBSD DRM client owning its buffer | with `hw.drm2.console_follow`; `hw.drm2.video` at any time |
 | DRM, no console | console on serial or another display | -- |
 
-**Pieces**, in order:
+**Pieces**, in order (1-4 done in M9; how they work:
+[The console](Console-and-display),
+[Booting and kernel modules](Booting-and-kernel-modules#settings-for-modules-properties),
+[events](Exporting-state-and-events)):
 
-1. **One resolution setting.**  The console takes the mode chosen with
+1. **One resolution setting.** (done)  The console takes the mode chosen with
    efiboot's `gop` command, as genfb does; a `video=` setting
    (`fb_get_options`/`video_get_options`, fed from a module property)
    covers several outputs.
-2. **The console client.**  A DRM client (`drm/drm_client.c` API, as
+2. **The console client.** (done)  A DRM client (`drm/drm_client.c` API, as
    Linux's `drm/clients/drm_log.c`) owning its framebuffer, setting the
    mode and flushing damage (`drm_client_framebuffer_flush`).  It
    leaves the display alone while a DRM master (X, a compositor) owns
    it.  Linux's fbdev layer leaves the console path.
-3. **Resizing in place.**  `genfb_retarget` (a new framebuffer for a
+3. **Resizing in place.** (done)  `genfb_retarget` (a new framebuffer for a
    genfb) and `vcons_resize` (every screen re-initialized, as loading a
    font already does), with the terminals' window size updated and
-   `SIGWINCH` sent; a switch (e.g. `hw.drm2.console_follow_hotplug`,
-   off by default) lets the console client follow output changes.
-4. **Hotplug events.**  Output changes reach user space through drvctl
+   `SIGWINCH` sent; a switch (`hw.drm2.console_follow`, off by
+   default) lets the console client follow output changes.
+4. **Hotplug events.** (done; libudev-bsd's side is open)  Output changes reach user space through drvctl
    device events, handled by `devpubd` hooks -- what a compositor or an
    administrator's script listens to.
 5. **Modes through wscons.**  Mode get/set through wscons, implemented
@@ -264,6 +267,20 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    with the rows x columns they give in the current mode, previews them
    live and writes the configuration; and font choice by target size
    that survives mode changes.
+
+### After M9: candidates (not decided)
+
+- **Small driver ports first**, to shake out the compat layer and glue
+  while cheap: `vgem` (GEM, dma-buf, fences; no hardware), `vkms`
+  (vblank, page flips, writeback; no hardware), `qxl` (TTM in QEMU),
+  `cirrus-qemu`; then build-only ports (`vboxvideo`, `ast`,
+  `mgag200`, `udl`, `gud`); then `vmwgfx`, `radeon`, Intel.  `vgem`
+  and `vkms` also give CI a GPU-less display test bed.
+- **A perf-class profiler**: one front end over tprof (PMC sampling),
+  DTrace and lockstat, writing formats existing viewers read; kernel
+  work for call chains in tprof samples, per-thread counting, and
+  Linux `TRACE_EVENT`s as DTrace SDT probes (the compat layer makes
+  them empty functions today; about 250 in DRM).
 
 ### Cleanup (M7)
 

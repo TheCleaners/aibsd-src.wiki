@@ -87,8 +87,38 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `config_detach_enter/exit()`, `config_interrupts()`,
   `config_mountroot()`, `config_pending_incr/decr()`;
   `devmon_report_device()` on attach/detach.
-- **`kern/kern_drvctl.c`, `devmon_insert()`** — queues the event for
-  `drvctl(4)` readers (devpubd(8)).
+- **`kern/kern_drvctl.c`, `devmon_insert()`** — queues the event on
+  every listener's queue (`struct drvctl_listener`, one per open, in
+  the file's `f_data`; aiBSD) for `drvctl(4)` readers (devpubd(8)).
+- **`kern/subr_autoconf.c`, `devmon_report_change()`** (aiBSD) —
+  `device-change` with the caller's keys; may sleep.
+- **`sbin/devpubd`** — `devpubd-run-hooks` runs hooks for attach,
+  detach and change; `devpubd_setenv()` exports `DEVPUBD_<key>`.
+
+### Booting and modules
+
+- **`arch/i386/stand/lib/exec.c`** — `module_add()`, `module_path()`
+  (cuts at the first blank), `module_args()`, `BI_MODULE_PROPS`
+  records (aiBSD); `exec_multiboot{1,2}.c` skip them.
+- **`arch/x86/x86/x86_machdep.c`, `module_init_md()`** — primes boot
+  modules; properties go to `module_prime_prop()`.
+- **`kern/kern_module.c`** — `module_prime()` (`kobj_load_mem`, onto
+  `module_bootlist`), `module_prime_prop()`/`module_bootprops_take()`,
+  `module_do_load()`, `module_init_class()`.
+- **`kern/init_main.c`, `configure()`** — `module_init_class(
+  MODULE_CLASS_DRIVER)` before `cpu_configure()` (verified on x86: a
+  built-in driver's `MODULE_CMD_INIT` runs before PCI matching).
+
+### Console
+
+- **`dev/wscons/wsdisplay.c`** — `wsdisplay_resize()` (tty `TS_BUSY`,
+  `wsdisplay_cn_held` + `wsdisplay_cn_inflight`),
+  `wsdisplay_screen_resized()` (`ttysig(tp, TTYSIG_PG1, SIGWINCH)`).
+- **`dev/wscons/wsdisplay_vcons.c`** — `vcons_resize()`,
+  `vcons_set_ops()`.
+- **`dev/wsfb/genfb.c`** — `genfb_retarget()`; geometry from
+  properties `width`, `height`, `depth`, `linebytes`, `address`;
+  `enable_shadowfb`.
 - **`kern/subr_device.c`, `device_properties()`**.
 
 ### PCI and firmware

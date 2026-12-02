@@ -1,0 +1,138 @@
+# Booting and kernel modules
+
+How code gets into a running NetBSD kernel: linked in, handed over by
+the boot loader, or loaded later; when each runs; and how settings
+reach it.  The x86 boot path serves as the example; other ports differ
+in the loader, not in the kernel's half.
+
+## The problem
+
+A kernel needs some drivers before it can read a disk: the disk
+controller, the file system, sometimes a console.  Those can be linked
+in (a monolithic kernel), but a general kernel can't link in every
+driver for every machine, and modules loaded from disk can't help
+before the disk is there.  NetBSD has three answers, and a module can
+take any of them:
+
+| Source (`modsrc_t`) | How it got there | When it initializes |
+|---|---|---|
+| `MODULE_SOURCE_KERNEL` | linked into the kernel; its `modinfo_t` sits in the `modules` link set | at boot, by class (below) |
+| `MODULE_SOURCE_BOOT` | the boot loader read the file into memory next to the kernel | at boot, like a built-in one |
+| `MODULE_SOURCE_FILESYS` | `modload(8)` or autoload, from `/stand/$ARCH/$VERSION/modules` | when loaded |
+
+The same source file usually serves the first and third: `_MODULE` is
+defined only when it is built as a loadable module (`sys/modules/*`),
+so `#ifdef _MODULE` marks what only a loaded module does.
+
+## From the boot loader to the kernel
+
+1. **The loader** (`sys/arch/i386/stand`: `efiboot`, `biosboot`) reads
+   `/boot.cfg`: menu entries, `load=` lines, `consdev`, `default`.
+   Each `load=` names a module; `exec.c` finds the file, reads it into
+   memory and records it.
+2. **Bootinfo.**  Before jumping to the kernel, the loader builds a
+   list of tagged records the kernel parses at startup
+   (`sys/arch/x86/include/bootinfo.h`).  Modules travel in one
+   `btinfo_modulelist` with a `struct bi_modulelist_entry` each: `path`
+   (80 bytes), `type` (`BI_MODULE_ELF`, `_IMAGE`, `_RND`, `_FS`), `len`
+   and the physical `base`.
+3. **Priming.**  Early in the kernel, `module_init_md()`
+   (`sys/arch/x86/x86/x86_machdep.c`) walks the list and calls
+   `module_prime(name, base, size)` (`kern_module.c`) for each ELF
+   module: the image becomes a kernel object (`kobj_load_mem`) queued
+   on `module_bootlist` as `MODULE_SOURCE_BOOT`; it is affixed
+   (relocated against the kernel) and initialized later.
+4. **Initialization by class.**  `main()` (`kern/init_main.c`)
+   initializes built-in and primed modules in stages, by `modclass_t`:
+   `module_init_class(MODULE_CLASS_SECMODEL)` early, `_BUFQ` before
+   autoconfiguration, then in `configure()`
+   `module_init_class(MODULE_CLASS_DRIVER)` **before**
+   `cpu_configure()` starts matching devices, and
+   `module_init_class(MODULE_CLASS_ANY)` after.  A module's required
+   modules (the third argument of `MODULE()`) initialize first.
+
+Why the order matters: a driver module whose `MODULE_CMD_INIT` must
+prepare something before devices are matched (register a hook, keep
+another driver off a device) gets the chance on x86, built in or
+boot-loaded.  Some ports start autoconfiguration earlier, which is why
+DRM's drivers also call `drm_guarantee_initialized()` from their match
+functions.
+
+## Built in vs loaded: what `#ifdef _MODULE` hides
+
+A loadable driver module must register its autoconf tables itself
+(`config_init_component()` with the `cfdriver`/`cfattach`/`cfdata`
+from its own `ioconf.c`); built in, `config(1)` compiled them into the
+kernel's tables.  So the `MODULE_CMD_INIT` case typically has an
+`#ifdef _MODULE` block, and **anything else placed in that block
+silently doesn't run in a built-in kernel**.  Example: virtiogpu keeps
+genfb off virtio-vga's PCI function (`linux_virtio_evict`); done only
+under `_MODULE`, a kernel with virtiogpu built in let genfb take the
+function at boot, and virtio(4), hence virtiogpu, never attached.  The
+fix does the exclusion in both cases.
+
+## Settings for modules: properties
+
+`MODULE_CMD_INIT` receives a proplib dictionary (`void *arg`), or
+`NULL`:
+
+- `modload -s key=value` / `-b key=true` / `-i key=42` builds it
+  (`modload(8)`).
+- From the boot loader (aiBSD): `load=drmkms console=wscons
+  video=1280x800` in `boot.cfg`, or the same at the boot prompt.
+  - The loader keeps the words after the module name and emits one
+    `BI_MODULE_PROPS` record (type `0x05`) per word right after the
+    module's own record; `path` carries `key=value` (at most 79
+    characters).  Adding a record type keeps `bi_modulelist_entry`'s
+    layout, so older kernels skip the records.
+  - `module_init_md()` hands each to `module_prime_prop()`, which
+    attaches it to the module primed just before: `key` alone becomes
+    boolean true, `key=value` a string.  They wait in a dictionary
+    keyed by module name.
+  - When a boot module initializes without other properties,
+    `module_do_load()` passes them to `MODULE_CMD_INIT`, the same
+    dictionary `modload -s` would give.  `boot -v` logs each:
+    `module drmkms: boot property video=1280x800`.
+  - An older loader opens the file by the path up to the first blank,
+    so the module still loads and the properties are ignored.
+    Multiboot (Xen) passes the whole `load=` line as the module's
+    command line, so the multiboot code skips the property records.
+
+What a module does with them is its own business; DRM maps them onto
+its Linux module parameters (next section).
+
+## Linux module parameters
+
+Linux code declares tunables with `module_param(name, type, perm)` and
+reads them as plain variables; on Linux they appear under
+`/sys/module/<module>/parameters/`.  In the compat layer
+(`drm2/include/linux/moduleparam.h`) each declaration adds an entry to
+the `linux_module_param_info` link set, and `drm_sysctl.c` turns the
+set into sysctl nodes under `hw.drm2`: writable if the permission has
+the owner-write bit.  `module_param_string()` is a real string buffer
+(`MTYPE_string` with a size).  drmkms sets the parameters from its
+module properties at init (`drm_sysctl_apply()`), so any DRM parameter
+is also a `boot.cfg` setting; NetBSD-side names come first (`console=`
+maps to DRM's `active`).
+
+A sysctl write normally just stores the value, and Linux code reads
+the variable when it next looks.  Where that is too late (`video=`,
+read when connectors are set up), writable nodes have a handler that
+reports the write to drmkms (`drm_sysctl_changed()`), which acts on it.
+
+## Try it
+
+- `modstat` lists modules with their source (`builtin`, `boot`,
+  `filesys`) and references.
+- `boot -v` from the boot prompt, then `dmesg | grep 'boot property'`.
+- `modload -s key=value <module>`; `sysctl hw.drm2`.
+
+## Source pointers
+
+`sys/arch/i386/stand/lib/exec.c` (`module_add`, `module_path`,
+`module_args`, property records), `sys/arch/x86/include/bootinfo.h`,
+`sys/arch/x86/x86/x86_machdep.c` (`module_init_md`),
+`sys/kern/kern_module.c` (`module_prime`, `module_prime_prop`,
+`module_do_load`, `module_init_class`), `sys/kern/init_main.c`
+(`configure`), `drm2/drm/drm_sysctl.c`, `drm2/drm/drm_module.c`;
+`boot.cfg(5)`, `boot(8)`, `modload(8)`, `module(9)`.

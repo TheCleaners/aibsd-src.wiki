@@ -21,6 +21,8 @@ and partly written up; **[todo]** = not yet learned.
   [Devices and drivers](Devices-and-drivers), [PCI](PCI),
   [Virtual memory](Virtual-memory), [Memory and DMA](Memory-and-DMA), [Firmware](Firmware),
   [Exporting state and events](Exporting-state-and-events),
+  [Booting and kernel modules](Booting-and-kernel-modules),
+  [The console](Console-and-display),
   [Power management](Power-management)
 - [Building](Building), [Testing](Testing),
   [The Linux compatibility layer](Linux-compatibility-layer),
@@ -141,6 +143,16 @@ pointers, to be written out.
 19. **[Power management](Power-management)** [written; Linux side abridged]
     - `pmf(9)` vs `dev_pm_ops` and runtime PM
     - Reading: Kunz, *Writing Drivers for NetBSD*
+
+Also in Part III (unnumbered so the numbering below stays stable):
+
+- **[Booting and kernel modules](Booting-and-kernel-modules)** [written]
+  - boot loader to kernel (bootinfo, priming), module sources and
+    classes, init order around autoconf, `_MODULE` pitfalls, module
+    properties from `boot.cfg`, Linux module parameters as sysctl
+- **[The console: wscons, vcons, genfb and DRM](Console-and-display)** [written]
+  - the layers, tty window size and `SIGWINCH`, resizing in place,
+    drmfb and the DRM console client
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 

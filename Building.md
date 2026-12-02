@@ -113,6 +113,26 @@ In `files.*`:
 nouveau/amdgpu/radeon files; aiBSD instead generates wrapper files
 outside `dist/` (see [DRM integration](DRM-integration)).
 
+**How flags reach a file.**  The kernel Makefile gives each file the
+`CPPFLAGS.<attr>`, `COPTS.<attr>` and `CWARNFLAGS.<attr>` of every
+attribute in its `file` line's condition (config writes `OPT.<file>`,
+`Makefile.kern.inc` expands it), plus per-file `CPPFLAGS.<file>`.
+Flags meant for many attributes belong in a variable of their own
+(DRM's `DRMKMS_CPPFLAGS`, `DRMKMS_COPTS`) that each attribute adds;
+copying another attribute's whole `CPPFLAGS.<attr>` also copies its
+`-D`s (two `KBUILD_MODNAME_ID`s is an error).
+
+**Include order in a kernel build.**  The compile directory comes
+first (`-I.`): generated headers (`opt_*.h`, `ioconf.h`) and links
+config makes, `machine`, `x86`, and on kernels that can run under Xen
+`xen` -> `arch/xen/include`.  Per-attribute `-I` paths come after all
+of these, so a third-party header named like one of them loses: DRM's
+`<xen/xen.h>` found NetBSD's, which is why DRM files force-include
+Linux's.  Module builds have no such links, so a clash can stay
+hidden until someone builds the code into a kernel; build a kernel
+with the drivers configured in now and then (an `include` of the usual
+config plus the driver lines).
+
 Loadable modules are built separately under `sys/modules`, each with
 its own Makefile listing `SRCS`; keep it in step with the `files.*`
 list.  `-V MKKMOD=no` skips modules entirely — useful while some

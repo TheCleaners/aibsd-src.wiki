@@ -22,11 +22,28 @@ usually live under `hw.<device>`.
 also readable from user space through drvctl(8).
 
 **Events: drvctl(4) and devpubd(8).**  Autoconf reports every attach
-and detach (`devmon_report_device()` in `subr_autoconf.c`), queued by
-`devmon_insert()` in `kern_drvctl.c` for readers of `/dev/drvctl`.
+and detach (`devmon_report_device()` in `subr_autoconf.c`); a driver
+reports other changes of a device with `devmon_report_change(dev,
+props)` (aiBSD), event `device-change` with keys of its own saying what
+changed.  `devmon_insert()` in `kern_drvctl.c` queues each event, a
+proplib dictionary with `event`, `device`, `parent` and maybe
+`location`, for readers of `/dev/drvctl` (`DRVGETEVENT`).
 devpubd(8) reads them and runs the hook scripts in
-`/libexec/devpubd-hooks` — NetBSD's counterpart of udev, used to make
-device nodes and permissions or start services.
+`/libexec/devpubd-hooks` with the event and device name as arguments
+(for `device-change`, the event's upper-case string keys also as
+`DEVPUBD_<key>` environment variables) — NetBSD's counterpart of udev,
+used to make device nodes and permissions or start services.
+
+*Several listeners.*  Upstream keeps one queue and a read takes the
+event for everyone, so two listeners (devpubd and, say, a compositor
+through libudev) would each see only part of the events.  aiBSD gives
+each open of `/dev/drvctl` its own queue (`struct drvctl_listener`,
+the open file's `f_data`): `devmon_insert()` puts a reference to the
+same dictionary on every queue, and the dictionaries are not changed
+once queued, so sharing them is safe.  A queue holds 64 events and
+drops the oldest; a listener receives events from the time it opened.
+Every open counts, including short ones like `drvctl -l`; their queues
+go away on close.
 
 **Sensors and switches: sysmon.**  Environmental sensors
 (`sysmon_envsys`, read with envstat(8)), power buttons, lid switches,
@@ -58,11 +75,24 @@ compositors listen for to reconfigure displays.
   attributes, groups and links succeeds and does nothing, so drivers'
   sysfs code compiles and runs harmlessly.  `sysfs_emit()` works, into
   page-aligned show buffers only, as on Linux.
-- **uevents go nowhere**: `kobject_uevent*()` return success.  DRM's
-  hotplug notifications (`drm_sysfs_hotplug_event()` and friends, BSD
-  replacements in `drm/drm_sysfs.c`) do nothing yet.  The NetBSD route
-  would be a drvctl event for the card, which compositors on NetBSD
-  would need to learn to listen for.  (open)
+- **uevents in general go nowhere**: `kobject_uevent*()` return
+  success.
+- **DRM's output-change uevents become drvctl events.**  Linux sends a
+  change uevent on the card with `HOTPLUG=1` (plus `CONNECTOR=<id>`,
+  and `PROPERTY=<id>` for a property change) or `LEASE=1`; compositors
+  watch for exactly these keys through libudev.  aiBSD's
+  `drm/drm_sysfs.c` (`drm_sysfs_hotplug_event()` and friends) sends
+  them as `device-change` on the DRM driver's device, with the same
+  keys and string values and `DEVNAME=dri/card<n>` naming the node:
+
+  ```
+  device-change bochsdrm0 HOTPLUG=1 CONNECTOR=39 DEVNAME=dri/card1
+  ```
+
+  For compositors to see them, a libudev for NetBSD (libudev-bsd in
+  pkgsrc reads drvctl) must map `device-change` to udev's `change`
+  action and pass the keys through as properties; it knows only attach
+  and detach so far.
 - **Module parameters** appear as sysctl nodes under `hw.drm2`
   (`drm_sysctl.c`), created from each module's parameter link set.
 - What Linux exposes in sysfs that users need (power profiles,
@@ -72,6 +102,9 @@ compositors listen for to reconfigure displays.
 
 - `sysctl hw.drm2`; `drvctl -l`; run `devpubd -f` and plug in a USB
   device to watch events; `envstat` for sensors.
+- A hook that logs display changes: an executable
+  `/libexec/devpubd-hooks/50-display` with
+  `[ "$1" = device-change ] && [ -n "$DEVPUBD_HOTPLUG" ] && logger "display change on $2 ($DEVPUBD_DEVNAME)"`.
 
 ## Further reading
 
