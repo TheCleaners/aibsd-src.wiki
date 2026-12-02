@@ -480,6 +480,16 @@ force-includes it.  NetBSD's stays reachable as `file_t`.
   Commands without a payload (`IOC_VOID`) get the user's argument,
   which `sys_ioctl` stores in the buffer.  (After FreeBSD's LinuxKPI,
   which uses a fake address range instead.)
+- **Command numbers.**  `_IOW` and friends encode direction and size
+  differently on Linux and NetBSD, so a uapi header compiled here gives
+  NetBSD numbers to the kernel and to programs alike, and they agree.
+  The size field matters more than the number: NetBSD copies that many
+  bytes in from the argument.  Linux has commands that pass a pointer
+  as the argument itself but are numbered as if they wrote one
+  (`DMA_BUF_SET_NAME`, `_IOW(..., const char *)`); here the kernel
+  would copy in the string's first eight bytes in place of its
+  address.  Such commands are defined with `_IO` (no payload) in our
+  headers, so the address reaches the driver unchanged.
 - **poll**: a file's `poll` method calls `poll_wait()` for each wait
   queue that can make it ready; that attaches the file's `selinfo` to
   the queue, whose wakeups already `selnotify` it.  Release detaches
@@ -497,9 +507,29 @@ force-includes it.  NetBSD's stays reachable as `file_t`.
   calls the exporter's `release`.  `dma_buf_fd` consumes the caller's
   reference, as in Linux.  The dma-buf code is a BSD implementation of
   the 7.3 API (Linux's is GPL): attachments of a Linux device, dynamic
-  importers, pinning, the locked/`_unlocked` pairs, counted `vmap`.
-- Not yet: `mmap` for Linux files and `dma_buf_mmap` (with GEM
-  storage; `-ENODEV` until then).
+  importers, pinning, the locked/`_unlocked` pairs, counted `vmap`,
+  `mmap` of the descriptor through the exporter.
+- **Their ioctls** are what explicit-synchronization user space
+  (Vulkan, compositors) uses to meet implicitly synchronized buffers:
+  - on a dma-buf, `DMA_BUF_IOCTL_SYNC` brackets CPU access to a
+    mapping; starting it waits for the buffer's implicit fences (a
+    writer's for reading, all for writing), as Linux documents for
+    `dma_buf_begin_cpu_access`, then the exporter makes the memory
+    coherent;
+  - `DMA_BUF_IOCTL_EXPORT_SYNC_FILE` snapshots the fences a reader or
+    writer would wait for into a sync file (one fence, an array if
+    several, the signalled stub if none); `IMPORT_SYNC_FILE` adds a
+    sync file's fences to the buffer as a writer's or a reader's;
+  - on a sync file, `SYNC_IOC_MERGE` makes one for two files' fences,
+    `SYNC_IOC_FILE_INFO` describes it (name, status, each fence's
+    driver, timeline and signal time), `SYNC_IOC_SET_DEADLINE` passes
+    a deadline hint to the fence's driver.
+
+  The structures and numbers are in `drm2/include/uapi/linux/`
+  (`dma-buf.h`, `sync_file.h`), our own definitions of the Linux ABI
+  (Linux's uapi headers are GPL with the syscall note).  User space
+  needs no copy installed: Mesa carries its own copies of the Linux
+  headers, and they produce the same numbers when compiled here.
 
 ### Tasks — `<linux/sched.h>`, `<linux/pid.h>`, `linux_sched.c`
 

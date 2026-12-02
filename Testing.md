@@ -129,7 +129,9 @@ Not everything can run in a rump kernel: a DRM driver needs the real
 kernel's file, mmap and module machinery.  `tests/dev/drm/t_vgem`
 tests a DRM device from user space on the running kernel (vgem, which
 needs no hardware): buffer mapping and export, implicit fences seen
-through `poll(2)`, PRIME sharing with another DRM device.
+through `poll(2)`, PRIME sharing with another DRM device, and the
+dma-buf and sync file ioctls (CPU-access brackets that wait for a
+fence, fences exported to and imported from sync files, merging).
 `tests/dev/drm/t_vkms` does the same for a display (vkms): a mode set
 and vblanks at the refresh rate, page-flip events, and an atomic
 commit through the writeback connector whose captured frame must equal

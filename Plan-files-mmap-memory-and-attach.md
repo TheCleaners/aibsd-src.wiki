@@ -275,7 +275,11 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
   (vblank, page flips, writeback; no hardware), `qxl` (TTM in QEMU),
   `cirrus-qemu`; then build-only ports (`vboxvideo`, `ast`,
   `mgag200`, `udl`, `gud`); then `vmwgfx`, `radeon`, Intel.  `vgem`
-  and `vkms` also give CI a GPU-less display test bed.
+  and `vkms` also give CI a GPU-less display test bed.  (`vgem`,
+  `vkms` and `ast` are done.)
+- **3D in a VM** (virgl through virtio-gpu, Mesa from the xsrc fork),
+  then amdgpu on real hardware.  The dma-buf and sync file ioctls,
+  which Mesa's Vulkan window-system code needs, are done.
 - **A perf-class profiler**: one front end over tprof (PMC sampling),
   DTrace and lockstat, writing formats existing viewers read; kernel
   work for call chains in tprof samples, per-thread counting, and
