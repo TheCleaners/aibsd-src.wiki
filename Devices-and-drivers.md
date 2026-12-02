@@ -319,6 +319,27 @@ binds these devices yet (connecting HDMI audio to NetBSD's audio is
 planned), but they exist and are torn down correctly when the GPU
 driver detaches.
 
+### Faux devices: a device with no hardware
+
+Since Linux 6.14, a driver that only needs *some* device to hang
+things on (vgem, vkms) creates a **faux device**
+(`faux_device_create`): a device on a bus of its own whose one driver
+always matches, with optional `probe` and `remove` callbacks.  The
+compat layer (`linux_faux.c`) registers a Linux device and runs the
+callbacks.  Two points carry over from Linux's semantics:
+
+- **Unbinding releases managed resources.**  vgem allocates its DRM
+  device with `devm_drm_dev_alloc` on the faux device, and the DRM
+  device holds a reference to its parent: if managed resources were
+  released only when the last reference goes, neither would ever go.
+  `faux_device_destroy` releases them first, as unbinding does on
+  Linux.
+- **DMA.**  On Linux a faux device maps directly (bus address =
+  physical address); drivers set a mask with
+  `dma_coerce_mask_and_coherent` and import other devices' buffers.
+  Here it gets the platform's system-memory DMA tag; NetBSD has no
+  machine-independent one yet ([core change 10](Backlog)).
+
 ### Where the disguise is not finished
 
 - The 5.6 per-driver attachments (still passing the NetBSD `device_t`

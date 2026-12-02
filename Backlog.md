@@ -36,6 +36,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 7 | HDMI/DisplayPort audio bridge to hdaudio | no audio over HDMI/DP |
 | 8 | DMA bounce buffers on x86 | devices with DMA masks below the top of RAM fail to map |
 | 9 | Resizable BAR (BAR and bridge-window reassignment) | the GPU keeps the BAR size the firmware set (256 MiB unless resizable BAR is on in the firmware) |
+| 10 | A machine-independent DMA tag for system memory | devices with no bus (Linux's faux devices: vgem, vkms) get a per-architecture tag picked in `linux_faux.c` (x86 PCI tags, arm's generic tag); other ports cannot DMA from them |
 
 ## Bridges to NetBSD subsystems
 
@@ -45,6 +46,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | virtio: shared memory regions | no host-visible memory for virtio-gpu (blob resources mapped from the host); NetBSD's virtio_pci does not map shared-memory capabilities | parse and map them in virtio_pci; `virtio_get_shm_region` |
 | virtio: dma-buf sharing between virtio devices | buffers are not shared by UUID with other virtio devices (e.g. a virtio video decoder) | an importer on the Linux virtio bridge |
 | VM window size to the guest | the console can follow output changes (`hw.drm2.console_follow`), but a SPICE viewer sends its window size only to the guest agent (spice-vdagent, over a named virtio-serial port), so a resized window never reaches virtio-gpu | named ports in viocon(4) (`VIRTIO_CONSOLE_F_MULTIPORT`; it drives one port now), the `com.redhat.spice.0` channel, and a small agent announcing `VD_AGENT_CAP_MONITORS_CONFIG` |
+| dma-buf ioctls | `DMA_BUF_IOCTL_SYNC` (CPU access brackets) and `DMA_BUF_IOCTL_EXPORT_SYNC_FILE`/`IMPORT_SYNC_FILE` are missing: the dma-buf file has poll, kqueue and mmap but no ioctl | add them on the dma-buf file; Mesa needs the sync-file pair for Vulkan window-system integration (before the 3D work) |
 | libudev for compositors | DRM output changes reach drvctl as `device-change` events (`HOTPLUG=1`, ...), but libudev-bsd (pkgsrc) passes on only attach and detach | map `device-change` to udev `change` with the keys as properties (offer upstream) |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |

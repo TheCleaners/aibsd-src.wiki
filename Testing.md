@@ -123,6 +123,18 @@ so give every image variant the same file list and vary only the
 contents; and after a reinstall the DHCP server keeps the old lease
 too — take the newest one for the VM's MAC address.
 
+### Device tests
+
+Not everything can run in a rump kernel: a DRM driver needs the real
+kernel's file, mmap and module machinery.  `tests/dev/drm/t_vgem`
+tests a DRM device from user space on the running kernel (vgem, which
+needs no hardware): buffer mapping and export, implicit fences seen
+through `poll(2)`, PRIME sharing with another DRM device.  Such tests
+skip when the device is absent (no module loaded), so they cost
+nothing in CI images without modules.  They build against the DRM uapi
+headers in `dist/include/uapi` (with `-D__user=` and two stand-in
+Linux headers in `tests/dev/drm/uapi`), not libdrm.
+
 ## Rump pitfalls
 
 Things that are true of a rump kernel and not of the real one; each

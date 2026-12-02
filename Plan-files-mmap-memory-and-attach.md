@@ -363,6 +363,13 @@ upstream-offerable.
    must be moved into the window to be reached).  Needs BAR and
    bridge-window reassignment in `dev/pci`; scope when the attach
    path runs on real hardware.
+10. **A machine-independent DMA tag for system memory.**  Linux gives a
+   device with no bus (a faux device) direct mapping: bus address =
+   physical address.  NetBSD has no MI way to ask for "system memory,
+   no IOMMU": each port has its own tag (x86's `pci_bus_dma_tag`,
+   arm's `arm_generic_dma_tag`), and `linux_faux.c` picks one with
+   `#ifdef`s.  An MI `bus_dma` call with an MD hook would serve this,
+   bounce buffers, and IOMMU-backed tags later.
 
 ## Other open questions
 

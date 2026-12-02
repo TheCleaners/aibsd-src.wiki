@@ -450,6 +450,12 @@ prints 64-bit values with `%llu` and a cast.
   (QEMU has no ASPEED device).  Its DisplayPort files (`ast_dp.c`,
   `ast_dp501.c`) are GPL only.  Porting it added I/O-port BARs to the
   compat layer's `pci_iomap` ([PCI](PCI)).
+- vgem (Linux's `drm/vgem`, MIT): a DRM device with no hardware, for
+  buffer sharing and fences from user space; module `vgem` or
+  `pseudo-device vgem`.  On a faux device ([devices](Devices-and-drivers#faux-devices-a-device-with-no-hardware)).
+  Tested by `tests/dev/drm/t_vgem`.  Porting it found a compat bug
+  that panicked at close: `idr_for_each` handed callbacks the NULL
+  entries Linux's walk skips.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 
