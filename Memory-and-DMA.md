@@ -510,6 +510,22 @@ offset, length and DMA address) describe discontiguous buffers.
   scatter-gather mapping beyond a small mask fails cleanly.  Planned
   core change 8 (plan page).
 
+- **Contiguous buffers for display controllers.**  Display engines on
+  ARM boards often have no IOMMU, so a scan-out buffer must be one
+  physically contiguous range.  DRM's DMA GEM helper
+  (`drm_gem_dma_helper.c`, Linux's `drm_dma_helper.ko`) makes each
+  buffer object one `dma_alloc_wc()` allocation and needs two more
+  calls from the DMA API: `dma_get_sgtable()` (the allocation as a
+  scatter list, to export it as a dma-buf: one entry, since it is one
+  segment) and `dma_mmap_wc()` (map it into a process).  The compat
+  layer finds the allocation by its DMA address in the same red-black
+  tree the coherent allocator records it in, and maps it with
+  `remap_pfn_range`, write-combining for `_wc`: the same cache mode
+  as the kernel's mapping, so no alias with a different mode exists.
+  The physical address comes from the bus_dma segment, not from the
+  DMA address: they differ on machines whose devices see memory at an
+  offset.
+
 **Pitfall: `PAGE_MASK` means opposite things.**  Linux's is
 `~(PAGE_SIZE - 1)` (the page-number bits), NetBSD's is
 `PAGE_SIZE - 1` (the offset bits), and `<linux/mm.h>` defines Linux's.

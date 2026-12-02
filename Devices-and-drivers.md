@@ -340,6 +340,35 @@ callbacks.  Two points carry over from Linux's semantics:
   Here it gets the platform's system-memory DMA tag; NetBSD has no
   machine-independent one yet ([core change 10](Backlog)).
 
+### A Linux device for a NetBSD device
+
+The other direction happens too: a driver written for NetBSD, attached
+by autoconf with a `device_t` and a softc, that hands objects to Linux
+code which wants a Linux `struct device`.  NetBSD's own ARM display
+drivers are the case.  Since Linux 6.x, DRM counts references to
+bridges and panels and makes them only with `devm_drm_bridge_alloc`
+and `devm_drm_panel_alloc`: the last reference is a managed resource
+of a Linux device, dropped when that device's resources are released.
+A DRM device needs a parent Linux device as well, and DRM's DMA
+helpers allocate through that parent's DMA settings.
+
+`linux_device_bsddev_create(self, dmat)` makes a Linux device that
+stands for `self`: named after it, `bsddev` pointing at it (so
+`dev_err` prints as the NetBSD driver), with a devres list, and, if a
+bus_dma tag is given, the DMA API on that tag.  The NetBSD driver keeps
+it in its softc; `linux_device_bsddev_destroy` at detach releases its
+managed resources (dropping the bridge or panel) and the device.
+`<drm/drm_bsddev.h>` wraps the common uses:
+`drm_bridge_alloc_bsddev` and `drm_panel_alloc_bsddev` create the
+device on first use and allocate through DRM's own functions, so the
+reference counting is Linux's, unchanged.
+
+One consequence to know when reading such a driver: the DRM device's
+`dev` is now that Linux device, not the NetBSD one, so the old idiom
+`device_private(ddev->dev)` to find the softc no longer works.  The
+drivers keep the softc in `ddev->dev_private` (or reach it through
+`container_of`) instead.
+
 ### Where the disguise is not finished
 
 - The 5.6 per-driver attachments (still passing the NetBSD `device_t`

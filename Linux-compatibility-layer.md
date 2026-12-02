@@ -237,6 +237,13 @@ code may take directly), a condvar and a generation counter.
   `selnotify` on every wake-up — after dropping the queue lock, since
   kqueue filters may take other locks.  This replaces NetBSD's old
   patches calling `selnotify` from upstream code.
+- **Entries**: Linux's `wait_queue_entry_t` on the queue's list
+  (`__add_wait_queue`, `add_wait_queue`, `init_waitqueue_func_entry`).
+  A wake-up calls every entry's function with `wq->lock` held, before
+  waking the sleepers; a function may remove its own entry.  Drivers
+  act at wake-up time this way: radeon signals its fences from such a
+  callback (the fence's lock *is* the queue lock).  Sleepers in
+  `wait_event*` do not use entries.
 
 Still to do: Linux's lower-level task-state API (`set_current_state`,
 `schedule_timeout`, `wake_up_process`, `prepare_to_wait`), used by i915
@@ -360,6 +367,20 @@ also exactly the meaning of Linux's `__xa_store`/`__xa_erase`/
 `__xa_alloc` (for callers holding the lock).  Under a held spin lock,
 allocations must not sleep.  Storage is still an `rb_tree(3)`, not a
 radix tree.
+
+### Maple trees — `<linux/maple_tree.h>`, `linux_maple_tree.c`
+
+Linux's maple tree is a B-tree of ranges, RCU-safe, used for VMAs and
+by some drivers.  The compat version covers what drivers use (nouveau's
+VM regions): a map from disjoint `[index, last]` ranges to entries on
+an `rb_tree(3)` ordered by start, with Linux's cursor (`MA_STATE`)
+semantics.  `mas_walk` returns the entry holding `index` and its range,
+or NULL and the range of the *gap* there (callers test the gap's end);
+`mas_store_gfp` overwrites, trimming or splitting what it overlaps
+(allocating its two possible new nodes before changing anything);
+`mas_for_each` iterates and tolerates erasing the current entry.  As
+in Linux the caller serializes, with its own lock under
+`MT_FLAGS_LOCK_EXTERN`; there is no RCU reading.
 
 ### Fences — `<linux/dma-fence.h>`, `linux_dma_fence.c`
 
@@ -575,6 +596,19 @@ that, so, as in FreeBSD's LinuxKPI:
   finished one on NetBSD, so it answers -1 ("may be running") for any
   timer that had fired; callers loop on `hrtimer_active`.
 
+- **Workqueues**: every queue runs its work in one thread, in order,
+  which honours any `max_active` (`WQ_MAX_ACTIVE` included); names are
+  printf-formatted as in Linux.  `disable_work[_sync]`/`enable_work`
+  (Linux 6.10) keep a disable count on the item: `queue_work` refuses a
+  disabled item and returns false.
+- **`io_mapping`** is Linux's API (address-only `io_mapping_unmap`,
+  `io_mapping_create_wc`) over `ioremap_wc`, one mapping per call; the
+  "atomic" variants are the same, callers here being in thread context.
+- **Flexible arrays**: `struct_group[_tagged]`, `TRAILING_OVERLAP`,
+  `DEFINE_FLEX`/`DEFINE_RAW_FLEX` (on-stack objects sized by
+  `struct_size_t`, an integer constant expression for constant counts),
+  and Linux's `__struct_size(p)`/`__member_size(p)` (the compiler's
+  dynamic object size).
 - **`kthread_worker`**: a thread running queued items one at a time,
   in order — implemented as an ordered Linux workqueue.
   `sched_set_fifo` is a no-op for now (vblank work may see more

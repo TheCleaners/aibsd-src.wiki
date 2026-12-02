@@ -83,6 +83,21 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
 - **amdkfd**, the ROCm compute interface (`CONFIG_HSA_AMD`).
 - **GCN 1.0/1.1 in amdgpu** (`CONFIG_DRM_AMDGPU_SI`, `_CIK`; radeon
   drives them meanwhile), **ACP** audio, **ISP** camera.
+- **AGP** (`CONFIG_AGP`): radeon and nouveau run AGP cards as PCI
+  cards.  Full capability: Linux's AGP backend interface
+  (`agp_backend_acquire`, `agp_allocate_memory`, ...) on `agp(4)`, and
+  TTM's `ttm_agp_backend.c`.
+- **nouveau**: SVM (`CONFIG_DRM_NOUVEAU_SVM`, needs HMM and core change
+  3); the NV04-era CH7006/SIL164 TV and TMDS encoders (separate Linux
+  modules; there is also no i2c driver binding, below); Tegra's
+  integrated GPUs (`CONFIG_NOUVEAU_PLATFORM_DRIVER`, FDT).  Their
+  IOMMU and clock calls (`iommu_map`, `clk_set_rate`,
+  `tegra_dev_iommu_get_stream_id`) fail cleanly or are unreachable
+  until an IOMMU API (roadmap K2) and FDT attachment exist.
+- **i2c driver binding**: `i2c_new_client_device` makes clients but
+  nothing binds Linux i2c drivers to them, and `request_module` finds no
+  Linux module aliases; drivers take their "no driver" paths (nouveau:
+  no external thermal sensor, no TV encoder).
 - **GPL-free builds** (`MKDRM_GPL=no`) need BSD replacements for the
   GPL-only sources (`drm2netbsd -l`, and for amdgpu `amdgpu_vkms.c` and
   `dmub_abm_cacp.c`, which has no licence statement and is treated as
@@ -92,9 +107,33 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
 
 bochs (QEMU's display) works; ast (ASPEED server displays) builds and
 loads but is untested on hardware, and needs BSD replacements for its
-two GPL DisplayPort files to build without `MKDRM_GPL`; amdgpu first among GPUs; then i915 (needs `i915_mm.c` handled and shmem GEM),
-radeon, nouveau, vmwgfx; Rust drivers (nova) if a GPU generation would
-otherwise go unsupported.
+two GPL DisplayPort files to build without `MKDRM_GPL`.  amdgpu,
+radeon and nouveau build, load and unload; none has attached to a GPU
+yet (real hardware or passthrough).  i915 is not yet ported to 7.3
+(its display code moved to `display/`; it also needs `i915_mm.c`
+handled and shmem GEM): Intel machines keep the firmware framebuffer.
+Then vmwgfx; Rust drivers (nova) if a GPU generation would otherwise go
+unsupported.
+
+NetBSD's own ARM display drivers (Rockchip, Allwinner, TI, Tegra, and
+the HDMI/DP bridges and panels they use) are on 7.3's API and
+build-tested only: QEMU emulates none of these display blocks.  They
+need testers with boards.  Known gaps there:
+
+- **No reserved memory for scan-out buffers.**  These controllers have
+  no IOMMU, so each buffer must be one physically contiguous range (a
+  4K XRGB buffer is about 32 MiB).  NetBSD's old drivers reserved a pool
+  at attach (Allwinner's carved from the firmware framebuffer); DRM's
+  DMA GEM helper allocates from general memory when a buffer is made.
+  The console's buffer is made at boot and should succeed; a buffer
+  made later (a compositor, a mode change) can fail once memory is
+  fragmented: `DRM_IOCTL_MODE_CREATE_DUMB` or GEM allocation returns
+  `ENOMEM` although free memory is plentiful.  Way forward: a
+  contiguous reservation at boot that `dma_alloc_*` draws from, as
+  Linux's CMA does (`cma=` / the device tree's `linux,cma` node), in
+  NetBSD's bus_dma or UVM, not per driver.
+- **TI LCDC**: no vblank interrupt, so page flips complete immediately
+  (no tearing protection).
 
 ## Build tooling
 

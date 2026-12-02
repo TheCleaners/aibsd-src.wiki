@@ -149,6 +149,30 @@ module does not compile.
   so rewriting one in place while it runs (a long build-and-test script,
   say) makes it continue at a shifted offset.  Write a new file and
   rename it over the old one.
+- **A kernel and a module see different headers.**  Kernel builds
+  define `_KERNEL_OPT` and see the configuration's `opt_*.h` and
+  `<device>.h` files and its options (`COMPAT_43`, `MODULAR`, ...); a
+  module sees none of them.  Code that tests them compiles one way into
+  a kernel and another way into a module.  Two cases met in DRM: a
+  compat header defined `CONFIG_ACPI` when the kernel had `acpica`
+  (from `acpica.h`), so DRM built into a kernel had ACPI code, and
+  different structures, that the same DRM built as a module lacked;
+  and in kernels with `COMPAT_43` or `MODULAR`, `<sys/ioctl.h>` brings
+  in `<sys/ioctl_compat.h>`, whose 4.3BSD terminal flags (`RAW`,
+  `CBREAK`, ...) are macros that broke Linux code using those words as
+  enum members (nouveau's `RAW`).  Modules compiled; the kernel did
+  not.  Build each driver both ways before believing it compiles.
+- **Stale objects after a header change.**  A module directory built
+  with plain `nbmake` (not `dependall`) has no dependency information,
+  so changing a header rebuilds nothing.  After changing compat
+  headers, `cleandir` then `dependall`.
+- **`ctfmerge` crashed on very large kernels.**  Its pass counters
+  (`int`) overflowed once a kernel carried enough type data (a GENERIC
+  with amdgpu, radeon and nouveau built in), giving a segmentation
+  fault at link time.  They are 64-bit now.  When debugging a crash in
+  a threaded host tool, note that `ulimit -s unlimited` *shrinks*
+  glibc's thread stacks to 2 MiB: an unlimited stack limit makes
+  glibc fall back to its default for new threads.
 - **Waiting for a process by name.**  `pgrep -f 'pattern'` also matches
   the shell running the wait loop, whose command line contains the
   pattern; wait on a process ID instead.
