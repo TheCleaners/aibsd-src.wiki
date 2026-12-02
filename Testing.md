@@ -134,9 +134,20 @@ through `poll(2)`, PRIME sharing with another DRM device.
 and vblanks at the refresh rate, page-flip events, and an atomic
 commit through the writeback connector whose captured frame must equal
 the scanned-out one pixel for pixel — an end-to-end check of mode
-setting, composition and fences with no GPU.  Such tests
-skip when the device is absent (no module loaded), so they cost
-nothing in CI images without modules.  They build against the DRM uapi
+setting, composition and fences with no GPU.
+
+Such tests skip when the device is absent (no module loaded), so a
+machine without it doesn't report a failure.  A skip is silent,
+though: on a test image meant to have the device, a broken driver
+would look like a missing one.  So a test image that builds the
+devices in (`pseudo-device vgem`, `pseudo-device vkms`: the CI image
+has no modules) sets the ATF configuration variable
+`drm_devices_required`, and the tests then fail instead of skipping:
+
+    kyua -v test_suites.NetBSD.drm_devices_required=yes test
+    atf-run -v drm_devices_required=yes
+
+The tests build against the DRM uapi
 headers in `dist/include/uapi` (with `-D__user=` and two stand-in
 Linux headers in `tests/dev/drm/uapi`), not libdrm.
 
