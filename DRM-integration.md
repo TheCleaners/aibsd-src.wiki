@@ -383,7 +383,7 @@ prints 64-bit values with `%llu` and a cast.
   loads, runs amdgpu's `module_init` and unloads.  It has not yet
   attached to a GPU: that needs real hardware (or passthrough) and,
   first, the firmware-framebuffer handoff (see the
-  [Backlog](Backlog)).  The console bridge comes next.
+  [Backlog](Backlog)).
 - bochs (`bochsdrm`, Linux's `drm/tiny/bochs.c`, GPL-only): QEMU's
   standard VGA and `bochs-display`.  It attaches, detaches and
   reattaches, and user space modesets through it: dumb buffers created,
@@ -391,11 +391,22 @@ prints 64-bit values with `%llu` and a cast.
   Its memory comes from the shmem GEM helpers
   (`drm_gem_shmem_helper.c`), in `drmkms`.  It is the test driver for
   the paths every driver shares (attach, minors, mode objects, GEM,
-  mmap, modesetting) without a GPU.  In a test VM, give QEMU the device
-  with `-device bochs-display` (libvirt accepts its `bochs` model only
-  as the primary display) and keep genfb off it
-  (`userconf=disable genfb*` in `boot.cfg`) until the console bridge
-  hands over.
+  mmap, modesetting, the console) without a GPU.  In a test VM,
+  libvirt's `bochs` video model as the primary display puts the
+  firmware console on it, which exercises the takeover; QEMU's
+  `-device bochs-display` adds a second, non-console head.
+- Console (M6): `register_framebuffer` attaches a `drmfb`, a genfb on
+  the fbdev emulation's shadow framebuffer, under the driver's device;
+  what the console draws reaches the display through genfb's damage
+  hook and `drm_fb_helper_damage_area`.  A GPU driver takes the
+  console over from the firmware framebuffer as on Linux: loaded after
+  boot, its module glue detaches genfb from the functions it drives
+  first; attached at boot, its probe stops the early console
+  (`aperture_remove_conflicting_pci_devices`).  Its drmfb becomes the
+  console.  If the probe then fails, genfb is attached again and gets
+  the console back.  Core changes for this: vcons and genfb detach,
+  a console wsdisplay that can be released, x86 giving the console's
+  properties to whatever attaches to the console's PCI function.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 

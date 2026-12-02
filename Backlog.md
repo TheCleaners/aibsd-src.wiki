@@ -16,8 +16,11 @@ Conventions in the code:
   (some date from NetBSD's 5.6 port).
 - Policy for the NetBSD core: where its gaps would cripple features
   users notice, change the core ([Plan](Plan-files-mmap-memory-and-attach#core-changes-planned)).
-- Before amdgpu attaches to real hardware, the items marked **gate**
-  must be settled.
+- Before amdgpu attaches to real hardware, have a way in other than
+  the screen (SSH, a serial console, or a second GPU for the
+  console): when a GPU driver takes the console over and then fails,
+  genfb gets the console back only if the firmware's framebuffer
+  survived the attempt.
 
 ## NetBSD core changes
 
@@ -38,8 +41,9 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 
 | Stand-in | Now | Full capability |
 |---|---|---|
-| **gate** Firmware framebuffer handoff (`<linux/aperture.h>`) | nothing is removed; the console may keep writing into memory amdgpu reuses | the console bridge (plan M6): detach or quiesce genfb and the early console when a GPU driver takes over |
-| Console and fbdev emulation (M6) | `register_framebuffer` fails; DRM runs without fbdev, so a DRM driver's display has no text console (bochs shows only what user space draws) | fbdev emulation becomes a wsdisplay console |
+| Console framebuffer mapping (drmfb) | X's `wsfb` driver cannot map the console framebuffer (`mmap` refused) | map the fbdev shadow with deferred-I/O damage tracking; X normally uses DRM itself (modesetting) |
+| Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
+| Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
 | sysfs | attributes and ksets accepted, not shown | the useful ones (power profiles, clocks, RAS counters) through sysctl or a device interface |
