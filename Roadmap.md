@@ -1,0 +1,161 @@
+# Roadmap
+
+**Draft for review.**  The plan of record for aiBSD as a whole: what
+to build, in what order, and why that order.  Per-area plans (such as
+[Plan: files, mmap, memory, attach](Plan-files-mmap-memory-and-attach))
+sit under it and detail one milestone each.
+
+## Targets
+
+First a **desktop workstation**: a current AMD GPU through amdgpu, a
+Wayland compositor, current CPUs at full speed and power efficiency,
+USB4 and Thunderbolt docks.  Then a **developer platform**: LLVM and GCC
+at full strength, debuggers, sanitizers, profilers.  Servers, VM hosts
+and laptops are not first priorities, though much of the work serves
+them too.
+
+## Principles
+
+- **Imports stay pristine; the build glue is generated.**  Every large
+  upstream (Linux DRM, GCC, LLVM, Mesa) is imported unchanged, and the
+  BSD make glue is generated from the upstream's own build system
+  (Kbuild lists, GCC's configure, CMake, meson).  Updating becomes
+  re-import plus re-generate, not hand-editing thousands of lines.
+- **Full strength by default, lighter by selection.**  Components are
+  built with their useful features on.  Smaller systems come from
+  additive presets or from choosing components; the build adds whatever
+  a chosen component depends on.  Components are coarse-grained.
+- **Fix the core, don't work around it.**  Where an import exposes a
+  gap in NetBSD's kernel or libraries, the gap is fixed there, with
+  tests.  Stubs are temporary steps only.
+- **Linux underneath, NetBSD on top.**  Ported Linux code serves
+  NetBSD interfaces: wscons, drvctl and devpubd, envsys, kqueue.
+- **Measured, not assumed.**  Upstream test suites (libc++, GCC,
+  compiler-rt, lld, Mesa) run against NetBSD in a VM; libm accuracy is
+  checked against MPFR.  Failures are classified as NetBSD gap, upstream
+  bug, or environment.
+- **Borrow with provenance.**  Missing library code comes from FreeBSD
+  first, LLVM libc (correctly rounded C23 math), or musl, under their
+  licences, with tests.  NetBSD bugs found on the way are reported
+  upstream.
+
+## Where things stand
+
+From a source survey and test runs on NetBSD-current (amd64), late 2026.
+
+| Area | State |
+|---|---|
+| GNU toolchain | GCC 14.4 (16.x current), binutils 2.46, gdb 17.1: maintained, partly mechanized (`mknative-gcc`) |
+| LLVM | a 2021 snapshot (13), hand-maintained glue; compiler-rt from 2016/2019; no lld, lldb, libunwind, libc++abi, clang tools |
+| Userland imports | current (OpenSSL 3, OpenSSH 10, SQLite, xz, zstd, libarchive, unbound, ACPICA) |
+| libc | no futex use, so no robust or process-shared mutexes, and libc++'s `atomic::wait` loses wakeups; missing POSIX 2024 clock waits, C23 headers and functions, `uselocale`, several common Linux names |
+| libm | mostly under 1 ulp, several 1–3 ulp; x87 `acos` loses up to 2^18 ulp near 1 (reported) |
+| Locale data | old; differs from what current software expects |
+| Kernel: CPU | AVX-512, SMAP, x2APIC, microcode; not AMX, CET, PKU, LA57, hybrid cores |
+| Kernel: power | legacy ACPI P-states only; no Intel HWP or AMD CPPC control, no s0ix |
+| Kernel: scheduling | 4BSD/M2; knows SMT and packages, not core complexes or hybrid cores |
+| Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
+| Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6, old ZFS port |
+| DRM | Linux 7.3: virtio-gpu, bochs, ast, vgem, vkms ported; amdgpu builds; dma-buf and sync files complete; console client; virgl kernel path verified |
+| Mesa | 21.3.7 (2022), hand-maintained glue, no Vulkan |
+| Desktop services | no D-Bus, seat manager or session tracking; device events exist (drvctl, devpubd) |
+
+## Dependencies
+
+The order follows from a few hard dependencies:
+
+- Mesa's **LLVM drivers** (radeonsi, RADV, llvmpipe) need a current
+  LLVM; its **virtio drivers** (virgl for GL, venus for Vulkan) need no
+  LLVM.  So Mesa starts on virtio-gpu, in a VM, while LLVM is updated.
+- A current **LLVM's runtimes** need the **libc** gaps closed: the futex
+  foundation, clock-selectable waits, C23 additions.
+- **Wayland** needs **evdev** in the kernel (for libinput), a **seat
+  manager**, **D-Bus**, and udev-style **device events** in user space.
+- **USB4 and Thunderbolt** need an **IOMMU** for DMA isolation; so does
+  safe GPU passthrough.
+- **amdgpu on real hardware** needs a remote console (SSH or serial)
+  first, and benefits from Resizable BAR and modern CPU power control.
+- **Developer tools**: lldb needs the kernel's debugging interfaces
+  (ptrace, core files) in good order; AutoFDO and BOLT need the
+  profiler; HWASan and memory tagging need kernel support.
+
+## Phases
+
+Each phase lists milestones that can proceed in parallel.  A milestone
+gets its own plan page when it starts.
+
+### Phase 0 — Foundations
+
+- **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
+  is the model) with a component model — components, dependencies,
+  presets — used by every large import.
+- **F2 Test machinery**: upstream test suites against the VM (libc++
+  done, then GCC's, compiler-rt's, lld's), the libm probe, CI images
+  built per preset (with modules), and a known-failures list per suite.
+- **C1 Futex foundation**: libc wrappers for the kernel's existing
+  `__futex` and robust-list calls; on them, robust and process-shared
+  mutexes in libpthread, and `pthread_cond_clockwait` and the other
+  clock-selectable waits.
+- **C2 Library additions**: C23 (`<stdbit.h>`, `<stdckdint.h>`,
+  `strfrom*`, `free_sized`, missing libm functions), POSIX 2024
+  (`posix_getdents`, `sig2str`, `secure_getenv`, `uselocale`,
+  `getlocalename_l`), common Linux names as thin wrappers (`getauxval`,
+  `explicit_bzero`, `close_range`, `gettid`, `sched_getcpu`,
+  `copy_file_range`, `malloc_usable_size`); `_POSIX_VERSION` brought up
+  to date.  The `acos` fix.
+
+### Phase 1 — Toolchain and graphics in parallel
+
+- **T1 LLVM 23**: generated glue; clang, lld, LLVM binutils,
+  compiler-rt (one builtins library for both compilers), libunwind,
+  libc++ on libc++abi with a futex wait backend (offered upstream).
+  Base builds with either compiler.
+- **G1 Mesa 26, virtio first**: generated glue (from meson); GL via
+  virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
+  3D in the VM.
+- **K1 CPU power and performance**: AMD CPPC and Intel HWP frequency
+  control with a governor; scheduler awareness of core complexes and
+  hybrid cores.
+- **K3 evdev**, after FreeBSD's.
+
+### Phase 2 — The desktop
+
+- **G2 Mesa's LLVM drivers** (radeonsi, RADV, llvmpipe), on T1.
+- **G3 amdgpu on real hardware**: remote console first; PCIe Resizable
+  BAR and error reporting (**K4**) alongside.
+- **D1 Desktop services**: D-Bus, a seat manager, session tracking,
+  udev-style events over devpubd (libudev-bsd's device-change).
+- **D2 Wayland**: libinput on evdev, a compositor (sway or labwc), the
+  wscons console handing over cleanly.
+
+### Phase 3 — Developer platform and buses
+
+- **T2 GCC 16** with the wider component set (libatomic, libgccjit,
+  OpenMP offload).
+- **T3 Developer tools**: lldb (with the kernel debugging work it
+  needs), clangd and clang-tidy, current sanitizers.
+- **T4 Profiling**: a perf-class profiler over tprof, DTrace and
+  lockstat; then PGO, AutoFDO and BOLT.
+- **K2 IOMMU** (Intel VT-d, AMD-Vi), integrated with bus_dma and a
+  machine-independent DMA tag.
+- **K5 USB4, Thunderbolt, Type-C (UCSI)**, on K2.
+
+### Phase 4 — Depth
+
+- **T5 Hardening**: CFI, SafeStack, Scudo and GWP-ASan, libc++
+  hardening; CET shadow stacks, PKU, HWASan and memory tagging with
+  their kernel support.
+- **C3 Correctly rounded libm** (LLVM libc / CORE-MATH), measured
+  against the current one.
+- **C4 Locale data** from current CLDR.
+- **K6 User superpages**, **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
+  **K8 AMX state**, OpenZFS.
+
+## Open questions
+
+- Which seat manager and session tracker (seatd and a logind-like
+  service, or something NetBSD-native).
+- Whether D-Bus and the Wayland stack live in base or in pkgsrc, and
+  likewise for Flang, MLIR and GCC's other front ends.
+- How far to follow upstream LLVM and GCC: each stable series (23.x,
+  16.x), or each release as it lands.
