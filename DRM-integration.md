@@ -407,6 +407,16 @@ prints 64-bit values with `%llu` and a cast.
   the console back.  Core changes for this: vcons and genfb detach,
   a console wsdisplay that can be released, x86 giving the console's
   properties to whatever attaches to the console's PCI function.
+- virtio-gpu (`virtiogpu`, Linux's `drm/virtio`, 2D): attached under
+  virtio(4) through the compat layer's virtio bridge
+  (`linux_virtio.c`, `linux_virtio_netbsd.c`).  Linux's virtqueue calls
+  become virtio(4) slots with DMA maps loaded from the scatterlists'
+  physical segments; the device's parent is its PCI function as a Linux
+  `pci_dev`, so DRM and the console bridge see a PCI GPU.  Loading the
+  module takes the device over from NetBSD's `viogpu` (which can detach
+  now) or from genfb on the virtio-vga function, console included.
+  User space modesets through it and the kernel console runs on it.
+  3D (virgl, venus) needs a GL-capable virtio-gpu on the host and Mesa.
 - The rest: see
   [Plan: files, mmap, memory and attach](Plan-files-mmap-memory-and-attach).
 

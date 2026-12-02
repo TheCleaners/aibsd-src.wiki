@@ -42,6 +42,9 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Stand-in | Now | Full capability |
 |---|---|---|
 | Console framebuffer mapping (drmfb) | X's `wsfb` driver cannot map the console framebuffer (`mmap` refused) | map the fbdev shadow with deferred-I/O damage tracking; X normally uses DRM itself (modesetting) |
+| virtio: shared memory regions | no host-visible memory for virtio-gpu (blob resources mapped from the host); NetBSD's virtio_pci does not map shared-memory capabilities | parse and map them in virtio_pci; `virtio_get_shm_region` |
+| virtio: dma-buf sharing between virtio devices | buffers are not shared by UUID with other virtio devices (e.g. a virtio video decoder) | an importer on the Linux virtio bridge |
+| virtio-gpu taking the console at boot | loaded at boot, the driver cannot win virtio-vga's PCI function from genfb (virtio(4) matches lower); taking over after boot works | let virtio(4) win a display function whose GPU driver is loaded, or hand over at mountroot |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
@@ -54,6 +57,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 
 | Gap | Effect |
 |---|---|
+| kmalloc memory above a page is not physically contiguous (kmem) | a driver describing such a buffer with one scatterlist entry (`sg_init_one`) misdescribes it to a device; vmalloc memory is walked page by page and is fine |
 | MSI-X table not restored after a device reset | MSI is preferred, so only drivers needing more than 32 vectors are affected; a warning says so |
 | No PCIe error reporting (AER) | drivers' error handlers are never called |
 | Root port lookup sees only the bridge directly above | a GPU behind a PCIe switch finds no root port (link-speed decisions) |
