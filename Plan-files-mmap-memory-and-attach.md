@@ -256,6 +256,14 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    as wsdisplay parameters, GPU sensors in envsys, genfb's splash
    screen, and a panic-time drawing path (Linux's `drm_panic`) behind
    genfb's polling hooks for ddb.
+8. **Console configuration, as Debian's console-setup does it.**
+   `wscons.conf` stays the one source of truth.  Added: a boot-time
+   font choice (`boot.cfg`, used from the first message, as the mode
+   is); short `rc.conf` knobs for the common case (one font for all
+   screens); an interactive helper (or `sysinst` menu) that lists fonts
+   with the rows x columns they give in the current mode, previews them
+   live and writes the configuration; and font choice by target size
+   that survives mode changes.
 
 ### Cleanup (M7)
 
