@@ -407,6 +407,33 @@ prints 64-bit values with `%llu` and a cast.
   the console back.  Core changes for this: vcons and genfb detach,
   a console wsdisplay that can be released, x86 giving the console's
   properties to whatever attaches to the console's PCI function.
+- Console client (M9, `console=wscons`): in place of fbdev emulation,
+  a DRM client of our own (`drm/drm_console.c`) keeps a dumb buffer on
+  the outputs and attaches the same `drmfb` to it.  It fills DRM's
+  "log" client slot, so `drm_client_setup` picks it with no change to
+  `dist/`.  DRM calls its hotplug function at registration and on
+  every output change; each call probes, sizes the buffer for the
+  largest mode and the console for the smallest, and commits.
+  - Mode: `video=` for the connector, else the firmware console's mode
+    (efiboot's `gop`, from the `width`/`height` properties the
+    aperture handover keeps with `is_console`) if the connector offers
+    it, else the preferred mode.  The client gets the firmware mode
+    picked by writing it into the connector's `cmdline_mode`, the
+    field DRM fills from `video=`.
+  - Resize in place: a new size means a new buffer; `drmfb_retarget`
+    → `genfb_retarget` → `wsdisplay_resize` holds tty and console
+    output, `vcons_resize` re-lays out every screen, and each terminal
+    gets its new winsize and SIGWINCH, as `TIOCSWINSZ` would give.
+    On output changes this happens only with `hw.drm2.console_follow`;
+    otherwise the console keeps its first size, as Linux's fbcon does.
+  - At run time: `sysctl -w hw.drm2.video=1280x800` re-reads every
+    connector's option and lays the console out again.  Writable
+    `hw.drm2.*` parameters have a sysctl handler that reports writes
+    to drmkms (`drm_sysctl_changed`).  An empty value goes back to the
+    firmware mode.
+  - Settings at boot: `load=drmkms console=wscons video=...` in
+    `boot.cfg`.  The boot loader passes the words after the module
+    name as module properties; drmkms sets parameters from them.
 - virtio-gpu (`virtiogpu`, Linux's `drm/virtio`, 2D): attached under
   virtio(4) through the compat layer's virtio bridge
   (`linux_virtio.c`, `linux_virtio_netbsd.c`).  Linux's virtqueue calls
