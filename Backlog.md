@@ -135,6 +135,28 @@ need testers with boards.  Known gaps there:
 - **TI LCDC**: no vblank interrupt, so page flips complete immediately
   (no tearing protection).
 
+## Firmware
+
+The `gpufw` set is NetBSD's old import: 423 NVIDIA files, none for
+Ampere or later and no GSP images, and its amdgpu and radeon files are
+of the same age.  Current GPUs need current firmware: nouveau runs
+GA10x and newer only through NVIDIA's GSP firmware
+(`nvidia/<chip>/gsp/gsp-570.144.bin` and its booter/bootloader images,
+tens of MiB per chip family); amdgpu needs per-generation files that
+postdate the set.  For testing, files are copied from a Linux
+`linux-firmware` tree into `/libdata/firmware/<driver>/` by hand
+(nouveau's live under `nouveau/nvidia/...`).  Ways forward, not
+exclusive:
+
+- refresh `gpufw` from upstream `linux-firmware` with a script that
+  keeps it current (licences included: NVIDIA's and AMD's permit
+  redistribution), perhaps split per vendor so a system installs only
+  what it needs;
+- a fetch utility that downloads matching files from `linux-firmware`
+  on demand (by PCI ID or by the driver's missing-firmware messages);
+- the installer installing the firmware for the GPUs it finds, from the
+  set or by fetching.
+
 ## Build tooling
 
 | Problem | Effect | Way forward |
