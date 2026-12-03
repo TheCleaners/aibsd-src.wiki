@@ -162,6 +162,19 @@ module does not compile.
   `CBREAK`, ...) are macros that broke Linux code using those words as
   enum members (nouveau's `RAW`).  Modules compiled; the kernel did
   not.  Build each driver both ways before believing it compiles.
+- **A kernel and a module are compiled with different flags.**  The
+  kernel's flags come from `sys/conf/Makefile.kern.inc`, a module's
+  from `share/mk/bsd.kmodule.mk`, and the two lists drift apart.  The
+  one that mattered: the kernel is built with
+  `-fno-delete-null-pointer-checks`, and modules were not.  Without it,
+  passing a pointer to a function whose argument is declared non-null
+  (`memcpy(dst, p, 0)`) lets the compiler conclude `p != NULL` and
+  delete later NULL tests on `p`, including one inside an inlined
+  `kfree(p)`.  Linux builds with the flag and its code relies on it, so
+  nouveau built as a module crashed where the same nouveau built into
+  a kernel worked.  `bsd.kmodule.mk` now passes it too.  Changing a
+  flag does not make objects out of date: after such a change,
+  `cleandir` every module.
 - **Stale objects after a header change.**  A module directory built
   with plain `nbmake` (not `dependall`) has no dependency information,
   so changing a header rebuilds nothing.  After changing compat

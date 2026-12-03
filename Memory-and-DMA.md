@@ -533,7 +533,12 @@ UVM's `round_page()` and `trunc_page()` are macros written with
 `PAGE_MASK`, so after the redefinition they would compute nonsense
 (`round_page(12289)` gives 1); `<linux/mm.h>` therefore redefines them
 without it.  The general rule for compat headers: redefining a name
-also changes every host macro that uses it.
+also changes every host macro that uses it.  It also changes NetBSD code that
+gains an include: a compat source written with NetBSD's `PAGE_MASK`
+silently flips meaning when a new `#include` brings in `<linux/mm.h>`
+(`sysfs_emit()`'s alignment test once rejected every buffer that way).
+Compat sources therefore spell out `PAGE_SIZE - 1` (or Linux's
+`offset_in_page()`) instead of using `PAGE_MASK`.
 
 ## Further reading
 

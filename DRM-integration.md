@@ -392,6 +392,25 @@ compiler's `__INT64_TYPE__` (`sys/common_int_types.h`), and
 ABI is unchanged.  NetBSD's `PRIu64` still says `"lu"`, so our own code
 prints 64-bit values with `%llu` and a cast.
 
+**Compiler semantics.**  Linux is also built with flags that change
+what C *means*, not only what it warns about, and its code depends on
+them: `-fno-strict-aliasing`, `-fwrapv`-like overflow
+(`-fno-strict-overflow`; DRM sources get `-fwrapv`), and
+`-fno-delete-null-pointer-checks` (see
+[Building pitfalls](Building#pitfalls): NetBSD modules lacked the
+last one).
+
+**Undefined, but harmless in Linux.**  Some Linux primitives are
+documented as undefined for an input that Linux code nonetheless
+passes, because on Linux's machines the result is merely unspecified
+and then discarded.  `__ffs(0)` is the example: nouveau loops with
+`i = __ffs64(mask), mask && ...`, computing `__ffs64(0)` on the last
+pass and never using it (x86 `tzcnt` gives 64).  A compat version
+that asserts on the undefined input panics on correct Linux code, and
+`dist/` cannot be patched around it, so the compat layer gives such
+inputs a harmless result instead (here the bit width, as `tzcnt`
+does).  Assert only where Linux itself traps.
+
 ## Glue status (7.3)
 
 - `drm_module.c`: runs static initializers and init calls, then
