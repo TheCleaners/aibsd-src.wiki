@@ -37,6 +37,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 8 | DMA bounce buffers on x86 | devices with DMA masks below the top of RAM fail to map |
 | 9 | Resizable BAR (BAR and bridge-window reassignment) | the GPU keeps the BAR size the firmware set (256 MiB unless resizable BAR is on in the firmware) |
 | 10 | A machine-independent DMA tag for system memory | devices with no bus (Linux's faux devices: vgem, vkms) get a per-architecture tag picked in `linux_faux.c` (x86 PCI tags, arm's generic tag); other ports cannot DMA from them |
+| 11 | Persistent panic log (Linux's pstore) | a panic that resets the machine leaves nothing behind unless a dump device works or the message buffer survives the reset (it does not on every board); APEI ERST is parsed but unused, there is no EFI-variable store, and ipmi(4) logs no panic event to the BMC |
 
 ## Bridges to NetBSD subsystems
 
