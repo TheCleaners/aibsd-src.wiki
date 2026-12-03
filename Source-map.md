@@ -226,6 +226,19 @@ See [CTF](CTF-type-data-for-DTrace).
   `fbt_getargdesc()`, `fbt_type_name()`; per-version decoding in
   `fbt_get_ctt_info/size/index()` and `fbt_ctf_word()` (2- or 4-byte
   IDs, read at their width).
+- **`external/cddl/osnet/dist/lib/libdtrace/common/dt_open.c`,
+  `dtrace_open()`** — on NetBSD loads `dtrace`, `dtrace_sdt`,
+  `dtrace_fbt`, `dtrace_syscall` with `modctl`; any error but `EEXIST`
+  fails the open as "DTrace device not available" (**gotcha**: all four
+  are required).
+- **`.../libdtrace/common/dt_module.c`, `dt_module_update()`** — CTF
+  for `netbsd` from `/dev/ksyms`, for other modules from the `.kmod`
+  under `/stand/<machine>/<osrelease>/modules/`, not from the kernel.
+- **`.../libdtrace/common/dt_lex.l`** — `id_or_type()` looks one
+  character ahead and `unput()`s it; flex's `input()` returns 0 at end
+  of input, so the `unput` wrapper skips 0 and `EOF`.
+- **`kern/kern_module.c`, `module_fetch_info()`** — a loaded module's
+  `modinfo_t` through the pointer in its `link_set_modules` section.
 
 ### Time
 
@@ -402,6 +415,9 @@ See [CTF](CTF-type-data-for-DTrace).
   for host and target), `README.aibsd`.  The merge hook is in
   `dist/lib/libctf/common/ctf_merge.c`, `ctf_merge_merge()`
   (`CTFMERGE_ILLUMOS` selects illumos's merge).
+  `ctf_elfwrite.c` removes and appends sections and renumbers symbols'
+  `st_shndx`; it writes a new section's header before `gelf_getsym()`
+  (elftoolchain checks the data type against `sh_type`).
 - **`external/bsd/libbpf/`** — libbpf's BTF code only (BSD-2-Clause
   side of its dual licence), for `btf__dedup()`; `compat/` replaces
   the GPL UAPI headers and stubs the kernel interface.

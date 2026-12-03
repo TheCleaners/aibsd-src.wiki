@@ -56,9 +56,62 @@ From a source survey and test runs on NetBSD-current (amd64), late 2026.
 | Kernel: scheduling | 4BSD/M2; knows SMT and packages, not core complexes or hybrid cores |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
 | Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6, old ZFS port |
+| Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
+| Disk encryption | cgd; no LUKS format, no VAES |
+| Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no RDMA |
 | DRM | Linux 7.3: virtio-gpu, bochs, ast, vgem, vkms ported; amdgpu builds; dma-buf and sync files complete; console client; virgl kernel path verified |
 | Mesa | 21.3.7 (2022), hand-maintained glue, no Vulkan |
 | Desktop services | no D-Bus, seat manager or session tracking; device events exist (drvctl, devpubd) |
+
+## Storage and networking gaps
+
+What NetBSD has and lacks in the areas a workstation or server with
+fast storage and networking relies on, and the starting points for each.
+
+**Direct I/O.**  `O_DIRECT` bypasses the page cache through
+`genfs_directio()` (`sys/miscfs/genfs/genfs_io.c`), which the file
+systems built on genfs use: FFS, LFS, chfs, NFS and puffs.  ext2fs
+does not, so `O_DIRECT` there is ordinary buffered I/O.  Direct I/O
+also falls back to buffered I/O, without telling the caller, while the
+file is memory-mapped (`VV_MAPPED`): stabilizing the block map would
+need the vnode's getpages lock, which cannot be held while wiring the
+user's buffer pages.  A program that relies on `O_DIRECT` for its own caching or
+for crash consistency gets neither on those paths.
+
+**No DAX, no persistent memory.**  There is no driver for
+byte-addressable persistent memory and no file-system mode that maps
+storage pages straight into a process (Linux's DAX).
+
+**No multipath.**  A device reachable over several paths appears once
+per path, and nothing combines them: there is no device-mapper
+multipath target, no SCSI ALUA (asymmetric access states), and no NVMe
+ANA (asymmetric namespace access).  nvme(4) declares the namespace's
+multipath capability field (`nmic` in `nvmereg.h`) but does not use
+it.  There is no NVMe over Fabrics (TCP or RDMA) initiator either.
+
+**Disk encryption.**  cgd(4) is the counterpart of Linux's dm-crypt:
+a block device encrypting another.  It does not read or write the LUKS
+on-disk format, and NetBSD's dm(4) has no `crypt` target, so disks
+encrypted under Linux cannot be opened.  cgd calls the kernel's AES
+code (`aes_*`) directly, while hardware engines such as qat(4) are
+reached only through opencrypto(9), so cgd cannot use them; and the AES
+code has no VAES (vector AES on AVX-512 or AVX2) implementation, the
+fastest path on current x86 CPUs.
+
+**Network drivers and offloads.**  There is no driver for Broadcom's
+NetXtreme-C/E family (bnxt), common in servers and on 25–200 Gb/s
+adapters.  OpenBSD's bnxt(4) is the port candidate (a plain driver, as
+NetBSD's are); FreeBSD's is built on its iflib framework and is the
+reference for the RDMA side.  The IP stack has no large receive
+offload or generic receive offload (LRO/GRO), so every received
+segment goes up the stack on its own, which limits single-flow receive
+rates at high link speeds.
+
+**No RDMA.**  NetBSD has no RDMA or verbs stack: no kernel verbs
+interface, no `rdma_cm`, no user-space verbs library, and so no
+InfiniBand, RoCE or iWARP, and none of what runs on them (NVMe-oF over
+RDMA, NFS over RDMA, MPI over verbs).  It is wanted; it is large, and
+it needs a driver with RDMA hardware support (bnxt, mlx5) to be useful.
 
 ## Dependencies
 

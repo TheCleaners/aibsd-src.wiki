@@ -69,7 +69,8 @@ them and linked relatively.
    - `-V` overrides (`MKKMOD=no`, `KERNEL_SETS`, `KERN_SET`, ...)
    - [CTF: type data for DTrace](CTF-type-data-for-DTrace) [written]:
      `ctfconvert`/`ctfmerge` from illumos, the BTF-based merge, strict
-     and lenient conversion, how the kernel and fbt read CTF
+     and lenient conversion, how the kernel, fbt and libdtrace read CTF;
+     section renumbering when rewriting ELF files
 5. **Kernel configuration** [notes]
    - Config files, `include`/`no`, `options`, attachments
    - `config(8)`/`nbconfig`: `files.*`, `define`, `file`, `makeoptions`,

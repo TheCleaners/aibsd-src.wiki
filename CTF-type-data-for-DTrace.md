@@ -237,6 +237,10 @@ does and why:
   explicit offset (`d_off`), and the section's size must be the
   compressed size written.  Relocatable objects (modules) are laid out
   by libelf.
+- **Symbol renumbering**: when the writer removes sections (the old
+  `.SUNW_ctf`, the DWARF), it moves every symbol of a later section to
+  that section's new index, and a symbol it cannot read is an error
+  ([below](#rewriting-an-elf-file-section-indices-are-positional)).
 - **Memory**: the empty containers illumos's pairwise merge merges into
   are made only when that merge runs.  Each maps the output file's
   symbol and string tables; one per input object costs gigabytes of
@@ -248,6 +252,43 @@ does and why:
 - **zlib** is linked rather than loaded with `dlopen()`, and the
   library's Solaris `#pragma init` is a constructor (GCC and Clang
   ignore `#pragma init`).
+
+## Rewriting an ELF file: section indices are positional
+
+A symbol names its section by number (`st_shndx`), and so does every
+section header that refers to another (`sh_link`, `sh_info` of a
+relocation section).  In a relocatable object (`.o`, `.kmod`) these
+numbers are positions in the section header table.  A tool that adds
+or removes sections must therefore renumber every symbol and every link
+past the change; one that only appends at the end changes nothing.
+
+`ctfmerge` on a kernel module is such a tool.  `ld -r` combines the
+objects' `.SUNW_ctf` sections into one in the middle of the `.kmod`;
+`ctfmerge` removes it and appends the merged container (and, without
+`-g`, removes the DWARF sections), so every section after it moves down
+and its symbols' `st_shndx` must follow.  A stale index leaves the
+file's structure intact (tools read it without complaint) and changes
+its meaning: a relocation against the symbol resolves into whatever
+section now has that number.  The module loader finds a module's
+`modinfo_t` through a pointer in the `link_set_modules` section,
+filled in by such a relocation, so a module with stale indices reads
+garbage as its name and does not load (`Module name ... longer than
+32`, `EINVAL` from `modload`), and every module requiring it fails with
+it.
+
+**elftoolchain checks section types.**  elftoolchain's `gelf_getsym()`
+checks the `Elf_Data`'s type against the section header's `sh_type`.
+Reading symbols from a newly created symbol-table section before its
+header is written (still `SHT_NULL`) fails on every call.  Write the
+header (`gelf_update_shdr()`) before reading or writing the section's
+data through `gelf_*`, and treat a failed read as an error: ignored,
+it turns into silently unrenumbered symbols.
+
+**The check.**  No defined symbol of a relocatable object can live in a
+relocation, symbol-table or string-table section (`SHT_REL`,
+`SHT_RELA`, `SHT_SYMTAB`, `SHT_STRTAB`).  Walking the symbol table of
+every built `.kmod` and failing on such a symbol catches stale indices
+in any tool that rewrites objects, without loading a module.
 
 ## Formats and their limits
 
@@ -354,6 +395,53 @@ version 2's layouts finds an invalid kind in the first type record, and
 then no probe has argument types: the kernel accepting a version
 (`mod_ctf_get()`) and fbt decoding it are separate checks.
 
+## DTrace in user space: what loads and where types come from
+
+**Loading.**  DTrace is a set of kernel modules: `solaris` (the
+Solaris kernel API), `dtrace` (the framework, on `solaris`),
+`dtrace_fbt` (on `dtrace` and `zlib`, which inflates CTF),
+`dtrace_sdt`, `dtrace_syscall`, and `dtrace_profile` (on `dtrace` and
+`cyclic`, which is on `solaris`); each declares its dependencies in
+`MODULE()`, so loading one loads what it needs.  On NetBSD,
+`dtrace_open()` in `libdtrace` (`dt_open.c`) loads a fixed list itself
+with `modctl(MODCTL_LOAD)`: `dtrace`, `dtrace_sdt`, `dtrace_fbt` and
+`dtrace_syscall`.  Any failure other than `EEXIST` (already loaded or
+built in) fails the open, so all four are required, `dtrace_syscall`
+included.  The error then reads "DTrace device not available"
+(`EDT_NOENT`), even when `/dev/dtrace/dtrace` exists: the device node
+is not what is missing.
+
+**Types for D programs.**  `libdtrace` reads CTF itself, with the
+osnet `libctf`, from files (`dt_module_update()` in `dt_module.c`):
+for the kernel (module `netbsd`) from `/dev/ksyms`, which exports the
+kernel's `.SUNW_ctf`; for any other module from
+`/stand/<machine>/<osrelease>/modules/<name>/<name>.kmod`, the path
+built from `hw.machine` and `kern.osrelease`.  The file is assumed to
+be the module that is loaded.  A module loaded from another path, or a
+module tree that does not match the running kernel, gives D no types
+for that module: a type scoped to it (`` solaris`int ``) fails with
+"Module is no longer loaded".  fbt does not have this problem: it gets
+the loaded module's CTF from the kernel (`mod_ctf_get()`).
+
+**Type names from fbt are compiled as D.**  fbt hands `libdtrace`
+each argument's type as a C type name (`struct vnode *`, `vaddr_t`),
+and `libdtrace` compiles that string with `dtrace_type_strcompile()`,
+through the D lexer (`dt_lex.l`, flex).  To tell a type name from an
+identifier, `id_or_type()` reads one character past the name and puts
+it back with `unput()`.  flex's `input()` returns 0 at the end of the
+input, not `EOF`, so the `unput()` wrapper skips both: a pushed-back
+NUL would become a token, and a string that ends in a bare typedef
+name (`vaddr_t`, `size_t`) would be a syntax error, while `vaddr_t *`
+or the same name inside a D program, where more text follows, parses.
+The symptom of such a lexer is typedef'd arguments shown as
+"(unknown)" in `dtrace -lv` and "failed to resolve translated type"
+for their `args[n]`.
+
+So two readers decode the same containers: fbt in the kernel, for
+probe argument types (`dtrace -lv`, the types of `args[]`), and
+`libdtrace` in user space, for everything a D program names.  A type
+can resolve in one and not the other.
+
 ## Reading DWARF: rules worth knowing
 
 **The current compilation unit.**  Two libraries implement the
@@ -395,6 +483,9 @@ CTF: the version changes the encoding, not the types.
   section, and no `.debug_*` sections unless it ran with `-g`.
 - `CTFMERGE_ILLUMOS=1 ctfmerge ...` merges with illumos's merge, to
   compare.
+- `dtrace -lv -n 'fbt::sys_read:entry'` shows the argument types fbt
+  decoded; `dtrace -n 'fbt::sys_read:entry { print(*args[1]); }'`
+  prints the system call's argument structure, unions included.
 
 ## Source pointers
 
@@ -411,6 +502,8 @@ CTF: the version changes the encoding, not the types.
 `share/mk/bsd.kmodule.mk`, `share/mk/bsd.prog.mk`,
 `sys/conf/Makefile.kern.inc`,
 `sys/kern/kern_ctf.c`, `sys/kern/kern_ksyms.c`,
+`external/cddl/osnet/dist/lib/libdtrace/common/` (`dt_open.c`,
+`dt_module.c`),
 `external/cddl/osnet/dev/fbt/fbt.c`,
 `external/cddl/osnet/lib/libctf` (`libdtrace`'s reader);
 `ctf(5)`, `ctfconvert(1)`, `ctfmerge(1)`, `ctfdump(1)`.

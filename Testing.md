@@ -149,6 +149,15 @@ has no modules) sets the ATF configuration variable
     kyua -v test_suites.NetBSD.drm_devices_required=yes test
     atf-run -v drm_devices_required=yes
 
+The same reasoning covers modules.  An image built with `MKKMOD=no`
+and its drivers compiled in never loads a module, so nothing that
+breaks module files or the loader (a tool that rewrites `.kmod`s, the
+module build's flags, `modinfo` and dependencies) can fail its tests.
+Two checks close that gap: a build-time check over every `.kmod`
+that no defined symbol lives in a relocation, symbol-table or
+string-table section, and a test on an image with modules that loads a
+few real ones (the DTrace set, a GPU driver) and checks they work.
+
 The tests build against the DRM uapi
 headers in `dist/include/uapi` (with `-D__user=` and two stand-in
 Linux headers in `tests/dev/drm/uapi`), not libdrm.

@@ -24,6 +24,15 @@ The same source file usually serves the first and third: `_MODULE` is
 defined only when it is built as a loadable module (`sys/modules/*`),
 so `#ifdef _MODULE` marks what only a loaded module does.
 
+A module file names itself through the same link set: its
+`link_set_modules` section holds one pointer to its `modinfo_t`
+(name, class, required modules), which `module_fetch_info()` reads
+after `kobj` has loaded and relocated the file.  That pointer is filled
+in by a relocation, so a module whose symbols name the wrong sections
+(a tool rewrote the file without renumbering them; see
+[CTF](CTF-type-data-for-DTrace#rewriting-an-elf-file-section-indices-are-positional))
+yields a garbage `modinfo_t` and is refused.
+
 ## From the boot loader to the kernel
 
 1. **The loader** (`sys/arch/i386/stand`: `efiboot`, `biosboot`) reads

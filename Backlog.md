@@ -166,15 +166,15 @@ The CTF tools are illumos's, with a BTF-based merge
 | Stand-in | Now | Full capability |
 |---|---|---|
 | `libdtrace` on osnet's `libctf` | `libdtrace` links `external/cddl/osnet/lib/libctf`, built from osnet's pristine `dist/`; the tools' `libctf` (`external/cddl/illumos-ctf/lib/libctf`) is private | one `libctf`: link `libdtrace` with illumos's library (checking the API `libdtrace` uses), make it public, and stop building osnet's |
+| `libdtrace` reads module CTF from files | D programs get a module's types from `/stand/<machine>/<osrelease>/modules/<name>/<name>.kmod`, assumed to be the loaded module; a module loaded from elsewhere, or a mismatched module tree, has no types for D ([CTF](CTF-type-data-for-DTrace#dtrace-in-user-space-what-loads-and-where-types-come-from)) | get the loaded module's CTF from the kernel, as fbt does through `mod_ctf_get()` (an ioctl or sysctl exporting it, or per-module sections in `/dev/ksyms`) |
 | Kernel CTF label | the containers are labelled from the environment variable `VERSION` (`-L VERSION`); a standalone kernel build may not set it, leaving the kernel's container without a label | check, and set a label in `Makefile.kern.inc` if it is missing |
 
 ## Testing
 
-- **fbt argument types on a running kernel**: fbt's CTF version 3
-  decoder is checked on the host against a GENERIC kernel's CTF (every
-  function's argument and return types match `libctf`'s); still to
-  check in a booted system: `dtrace -lv -n 'fbt:::entry'` shows typed
-  arguments and `args[]` is usable, for the kernel and for a module.
+- **Loading real modules in the test VM**: the CI image is built
+  with `MKKMOD=no`, so no test loads a module; a test on an image with
+  modules that loads the DTrace set and a GPU driver and checks they
+  work ([Testing](Testing#device-tests)).
 - 32-bit processes: an ATF test running i386 DRM programs (checked by hand: query, dumb buffers, mmap, modeset through `drm_compat_ioctl` work); needs a DRM device in the test VM.
 - The full `/usr/tests` run in the test VM with the DRM kernel.
 - Real hardware, AMD and Intel, once amdgpu attaches (after the gates
