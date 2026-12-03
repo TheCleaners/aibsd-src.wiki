@@ -445,8 +445,15 @@ does).  Assert only where Linux itself traps.
   `<driver>_netbsd.c` attaching the Linux PCI driver, `drmfb` as the
   console.  NetBSD's old 5.6-era glue for both (per-driver framebuffer
   devices, the PCI attachments, a NetBSD `nouveau_vga.c`) is gone.
-  Both compile, link, load and unload as modules; neither has attached
-  to a GPU yet (none in the test VM).
+  Both compile, link, load and unload as modules.  nouveau runs on an
+  Ampere GPU (GA104) passed through to the test VM: GSP firmware
+  (570.144) boots, VBIOS and VRAM are found, connectors and EDID are
+  read over DisplayPort, every mode the monitor offers sets, page
+  flips complete at the refresh rate with their events, and `drmfb`
+  is the console at 3840x2160.  It must be loaded by the boot loader:
+  the card's UEFI option ROM leaves a GOP framebuffer that `genfb`
+  claims during autoconfiguration otherwise.  Not yet tried: detach,
+  acceleration (needs Mesa).  radeon has not attached to a GPU yet.
   Not built: AGP (above), nouveau's SVM (needs HMM), its NV04-era
   TV/TMDS encoder modules, Tegra's integrated GPUs.
 - NetBSD's own ARM display drivers (Rockchip VOP, Allwinner display
