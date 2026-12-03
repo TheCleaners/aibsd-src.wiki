@@ -110,6 +110,11 @@ gets its own plan page when it starts.
   compiler-rt (one builtins library for both compilers), libunwind,
   libc++ on libc++abi with a futex wait backend (offered upstream).
   Base builds with either compiler.
+- **T2 GCC 16**, as first-class as LLVM and alongside it: import
+  mechanized like the others, with the wider component set (libatomic,
+  libgccjit, OpenMP offload).  GCC 15 made C23 the default and GCC 16
+  C++20, so the work starts on GCC 14 with `-std=gnu23` builds of base
+  that find and fix the code C23 breaks; the fixes go upstream.
 - **G1 Mesa 26, virtio first**: generated glue (from meson); GL via
   virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
   3D in the VM.
@@ -130,8 +135,6 @@ gets its own plan page when it starts.
 
 ### Phase 3 — Developer platform and buses
 
-- **T2 GCC 16** with the wider component set (libatomic, libgccjit,
-  OpenMP offload).
 - **T3 Developer tools**: lldb (with the kernel debugging work it
   needs), clangd and clang-tidy, current sanitizers.
 - **T4 Profiling**: a perf-class profiler over tprof, DTrace and
