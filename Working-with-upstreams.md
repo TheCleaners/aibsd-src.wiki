@@ -98,6 +98,27 @@ a stub) in case anyone declines.  Linux's rules for tool-assisted
 contributions apply (`Documentation/process/coding-assistants.rst`): no
 Signed-off-by from the tool, and say what the tool did.
 
+## Local changes to imported code
+
+Imported code (`dist/` directories) is kept pristine where possible.
+Where it must change, the change is made in place and written as the
+code it would be upstream, so NetBSD or the original project could take
+it unchanged:
+
+- **No labels.**  Comments say what the code does and why, never who
+  changed it: no `aiBSD:` tags (NetBSD does not label its own code
+  "NetBSD:").  Copyright lines naming the aiBSD contributors are
+  attribution and stay.
+- **No aiBSD macro.**  Nothing defines `__aiBSD__`; a local change is
+  unconditional, not hidden behind an `#ifdef`.
+- **One commit per change**, its message saying what and why.
+
+Which changes are local is recorded outside the code:
+`git log -- <dir>/dist` lists them, and the import's `README.aibsd`
+names the import's version and summarizes what differs and why.  To
+see the whole difference, diff `dist/` against the imported commit the
+README names.
+
 ## Changing the NetBSD core
 
 aiBSD changes NetBSD's core when a gap would cripple what users get

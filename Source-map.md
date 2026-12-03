@@ -396,7 +396,7 @@ See [CTF](CTF-type-data-for-DTrace).
   (merge per program).  `bsd.own.mk` sets `CTFCONVERT`/`CTFMERGE` only
   if `MKCTF` and the tool exists.
 - **`external/cddl/illumos-ctf/`** — illumos's CTF library and tools:
-  `dist/` pristine plus `aiBSD:`-marked local commits, `aibsd/`
+  `dist/` pristine plus local commits (`git log -- dist`), `aibsd/`
   (`ctf_btfmerge.c`, `ctfmerge.1`), `aibsd/compat/` (Solaris names;
   `illumos_compat.h` forced first), `Makefile.ctf` (one source list
   for host and target), `README.aibsd`.  The merge hook is in

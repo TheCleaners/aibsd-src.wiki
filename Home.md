@@ -244,6 +244,9 @@ Also in Part III (unnumbered so the numbering below stays stable):
     - Drafts are kept outside the tree
 33. **Tracking upstream NetBSD** [notes]
     - `trunk` mirrors NetBSD; sync, review rewritten areas, merge
+    - [Local changes to imported code](Working-with-upstreams#local-changes-to-imported-code):
+      written as upstream code, no labels; found with `git log -- dist`
+      and `README.aibsd`
 
 ## Tutorials
 

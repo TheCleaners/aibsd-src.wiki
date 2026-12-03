@@ -59,8 +59,9 @@ They come from illumos's rewrite of the Solaris CTF tools, imported in
   (`common/ctf`), the tools' library (`lib/libctf/common`: DWARF
   conversion, merge, ELF writing), its work queues (`lib/mergeq`), the
   commands (`cmd/ctf*`), `<sys/ctf.h>`, manual pages and tests.  Local
-  changes are made in place, each as its own commit and each marked
-  `aiBSD:` in a comment; they are unconditional (no aiBSD macro exists).
+  changes are made in place, each as its own commit, and read as
+  ordinary code; `git log -- dist` and `README.aibsd` say which they
+  are ([Local changes to imported code](Working-with-upstreams#local-changes-to-imported-code)).
 - `aibsd/` — aiBSD's own code (BSD-2-Clause): the BTF-based merge
   (`ctf_btfmerge.c`, [below](#the-merge)) and `ctfmerge(1)`, which
   illumos has no page for.
@@ -217,7 +218,8 @@ units, where the inputs are small.
 ## Local changes to illumos's code
 
 Each is a separate commit on top of the import (`git log --
-external/cddl/illumos-ctf/dist`) and marked `aiBSD:` in the code:
+external/cddl/illumos-ctf/dist`); the code's comments say what each
+does and why:
 
 - **Version 3** throughout the library: read both versions, build and
   write version 3 ([Formats](#formats-and-their-limits)); a merge's
