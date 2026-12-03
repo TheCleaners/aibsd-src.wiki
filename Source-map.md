@@ -204,6 +204,29 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`sys/uvm/uvm_extern.h`** — `uao_create()`, `uvm_pglistalloc()`;
   **`share/doc/papers/bus_dma`** — Thorpe's paper.
 
+### CTF and DTrace's type data
+
+See [CTF](CTF-type-data-for-DTrace).
+
+- **`lib/libsa/loadfile_elf32.c`** — the boot loader keeps the
+  kernel's `.SUNW_ctf` with the symbol table it loads.
+- **`kern/kern_ksyms.c`, `ksyms_addsyms_elf()`/`addsymtab()`** — finds
+  `.SUNW_ctf` in that image (`sd_ctfstart`, `sd_ctfsize`); sorts the
+  symbols and, with `KDTRACE_HOOKS`, records `sd_nmap[original index]
+  = sorted index + 1` (0 = dropped).  CTF's object and function
+  sections follow the *original* order (**gotcha**).  `/dev/ksyms`
+  exports the section.
+- **`kern/kern_ctf.c`, `mod_ctf_get()`** — a module's (or `netbsd`'s)
+  symbols, `nmap` and CTF; checks magic, accepts versions 2 and 3,
+  inflates a compressed container (header uncompressed); cached as
+  specificdata under `fbt_module_key`.
+- **`external/cddl/osnet/dev/fbt/fbt.c`** — `fbt_ctfoff_init()`
+  (symbol index → CTF entry offset, through `nmap`),
+  `fbt_typoff_init()` (type ID → offset, two passes),
+  `fbt_getargdesc()`, `fbt_type_name()`; per-version decoding in
+  `fbt_get_ctt_info/size/index()` and `fbt_ctf_word()` (2- or 4-byte
+  IDs, read at their width).
+
 ### Time
 
 - **`sys/kernel.h`** — `getticks()`; compat `jiffies` is `getticks()`.
@@ -365,6 +388,28 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `IMGFILE_EXTRA` copies files but cannot create directories; the work
   directory is reused between builds (stale files break the spec);
   `rc.conf.emuimage` enables dhcpcd and sshd.
+- **CTF flags** — `share/mk/sys.mk` (`CTFFLAGS`, `CTFMFLAGS`,
+  `CTFCONVERT_RUN`: compile to `x.o.o`, convert to `x.o`);
+  `share/mk/bsd.kmodule.mk` (strict: `-i` without `-m`; merge over
+  `${OBJS}`); `sys/conf/Makefile.kern.inc` (`COMPILE_CTFCONVERT` in
+  place, `SYSTEM_CTFMERGE`; `DEBUG="-g"` drops `-m`); `bsd.prog.mk`
+  (merge per program).  `bsd.own.mk` sets `CTFCONVERT`/`CTFMERGE` only
+  if `MKCTF` and the tool exists.
+- **`external/cddl/illumos-ctf/`** — illumos's CTF library and tools:
+  `dist/` pristine plus `aiBSD:`-marked local commits, `aibsd/`
+  (`ctf_btfmerge.c`, `ctfmerge.1`), `aibsd/compat/` (Solaris names;
+  `illumos_compat.h` forced first), `Makefile.ctf` (one source list
+  for host and target), `README.aibsd`.  The merge hook is in
+  `dist/lib/libctf/common/ctf_merge.c`, `ctf_merge_merge()`
+  (`CTFMERGE_ILLUMOS` selects illumos's merge).
+- **`external/bsd/libbpf/`** — libbpf's BTF code only (BSD-2-Clause
+  side of its dual licence), for `btf__dedup()`; `compat/` replaces
+  the GPL UAPI headers and stubs the kernel interface.
+- **`tools/libctf`, `tools/ctfconvert`, `tools/ctfmerge`,
+  `tools/ctfdump`, `tools/Makefile.ctftools`** — host builds of the
+  same sources, linked with the host elftoolchain `libdwarf`/`libelf`.
+- **`external/cddl/osnet/lib/libctf`** — the older `libctf`, still
+  `libdtrace`'s ([Backlog](Backlog#build-tooling)).
 
 ## DRM compat layer (`sys/external/bsd/{common,drm2}`)
 

@@ -111,7 +111,8 @@ two GPL DisplayPort files to build without `MKDRM_GPL`.  amdgpu,
 radeon and nouveau build, load and unload; none has attached to a GPU
 yet (real hardware or passthrough).  i915 is not yet ported to 7.3
 (its display code moved to `display/`; it also needs `i915_mm.c`
-handled and shmem GEM): Intel machines keep the firmware framebuffer.
+handled and shmem GEM), and its old `i915drmkms` module does not build:
+Intel machines keep the firmware framebuffer.
 Then vmwgfx; Rust drivers (nova) if a GPU generation would otherwise go
 unsupported.
 
@@ -159,33 +160,22 @@ exclusive:
 
 ## Build tooling
 
-| Problem | Effect | Way forward |
+The CTF tools are illumos's, with a BTF-based merge
+([CTF](CTF-type-data-for-DTrace)).
+
+| Stand-in | Now | Full capability |
 |---|---|---|
-| `ctfmerge` is too slow for the amdgpu module: its crash (an `int` overflow in its pass counters) is fixed, but merging amdgpu's ~900 objects ran for over 80 minutes without finishing | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data (its functions can still be probed) | replace `ctfconvert`/`ctfmerge` with illumos's rewrite ([CTF](CTF-type-data-for-DTrace)), which writes version 2 only: add version 3 to it (per-version operations, as FreeBSD's `libctf`), keep `libdtrace`'s `ctf_type_lookup`; on 198 amdgpu objects its merge takes 6.5 s against 158 s, with 10% fewer types and the same functions and data objects; then turn CTF back on for amdgpu.  Both CTF mergers leave structs duplicated (in 198 amdgpu objects, `dc_stream_state` 86 times; 7155 structs where BTF keeps 3387): libbpf's BTF deduplication (dual-licensed, BSD-2-Clause usable), run by pahole, merges them and does all of amdgpu in 1.5 s; use its algorithm for the merge step (prototype: illumos's per-object CTF translated to BTF and deduplicated by libbpf, all of amdgpu in 1.8 s on one thread, 5017 structs; still to write: BTF back to CTF version 3) |
-| `ctfmerge` parallelizes poorly: ~2.6 cores on average; the final pairwise reduction is nearly serial | slow CTF merges for large modules and kernels | the same refresh; FreeBSD's pending fix for a FIFO race in this code (PR 290958) does not apply to the crash above |
-
-Ways forward for CTF, in order:
-
-1. **illumos's merger.**  illumos replaced this code with a merger on
-   its libctf (`ctf_merge.c`, Joyent 2020, CDDL like the current code),
-   which runs the pairwise merges on several threads.  It still reduces
-   pairwise -- the last levels run on one or two threads -- and its
-   scaling to inputs of amdgpu's size is unmeasured.
-2. **A BTF-style deduplication.**  Linux has no such problem because it
-   does not use CTF: kernel and module type data is BTF, deduplicated by
-   libbpf's `btf__dedup`, which hashes types by shape, handles cycles
-   with a canonical-type map and makes one pass over a whole module.
-   libbpf is licensed LGPL-2.1 or BSD-2-Clause, so the algorithm can be
-   adapted under BSD-2 to write CTF.
-3. Not suitable as the only path: GCC can emit CTF itself (`-gctf`,
-   deduplicated by GNU ld), but in GNU's CTF format, not the one
-   NetBSD's DTrace reads; Clang emits no CTF at all (BTF only for the
-   BPF target; a `-gbtf` for other ELF targets was proposed in March
-   2026).  NetBSD builds with GCC or Clang, so the fix belongs in the
-   post-processing tools (`ctfconvert`, `ctfmerge`).
+| `libdtrace` on osnet's `libctf` | `libdtrace` links `external/cddl/osnet/lib/libctf`, built from osnet's pristine `dist/`; the tools' `libctf` (`external/cddl/illumos-ctf/lib/libctf`) is private | one `libctf`: link `libdtrace` with illumos's library (checking the API `libdtrace` uses), make it public, and stop building osnet's |
+| amdgpu built without CTF | `sys/modules/amdgpu/Makefile` sets `MKCTF=no`, from when the merge could not finish on its ~900 objects; its comment still gives that reason | the BTF merge handles the module in seconds: remove `MKCTF=no` so DTrace gets amdgpu's types |
+| Kernel CTF label | the containers are labelled from the environment variable `VERSION` (`-L VERSION`); a standalone kernel build may not set it, leaving the kernel's container without a label | check, and set a label in `Makefile.kern.inc` if it is missing |
 
 ## Testing
 
+- **fbt argument types on a running kernel**: fbt's CTF version 3
+  decoder is checked on the host against a GENERIC kernel's CTF (every
+  function's argument and return types match `libctf`'s); still to
+  check in a booted system: `dtrace -lv -n 'fbt:::entry'` shows typed
+  arguments and `args[]` is usable, for the kernel and for a module.
 - 32-bit processes: an ATF test running i386 DRM programs (checked by hand: query, dumb buffers, mmap, modeset through `drm_compat_ioctl` work); needs a DRM device in the test VM.
 - The full `/usr/tests` run in the test VM with the DRM kernel.
 - Real hardware, AMD and Intel, once amdgpu attaches (after the gates

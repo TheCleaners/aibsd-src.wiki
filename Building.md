@@ -179,13 +179,17 @@ module does not compile.
   with plain `nbmake` (not `dependall`) has no dependency information,
   so changing a header rebuilds nothing.  After changing compat
   headers, `cleandir` then `dependall`.
-- **`ctfmerge` crashed on very large kernels.**  Its pass counters
-  (`int`) overflowed once a kernel carried enough type data (a GENERIC
-  with amdgpu, radeon and nouveau built in), giving a segmentation
-  fault at link time.  They are 64-bit now.  When debugging a crash in
-  a threaded host tool, note that `ulimit -s unlimited` *shrinks*
-  glibc's thread stacks to 2 MiB: an unlimited stack limit makes
-  glibc fall back to its default for new threads.
+- **A kernel module fails in `ctfconvert`.**  Modules (and kernels
+  with `makeoptions DEBUG="-g"`) are always compiled with `-g`, so
+  `ctfconvert` runs strict there: a C object without DWARF is an error
+  and the object is removed.  The usual cause is a per-file flag that
+  replaces `-g` (a `COPTS.file.c` without it, or a `-g0`).  An object
+  that compiles to nothing is fine.  See
+  [CTF](CTF-type-data-for-DTrace#strict-where--g-is-guaranteed).
+- **Unlimited stack, smaller threads.**  When debugging a crash in a
+  threaded host tool, note that `ulimit -s unlimited` *shrinks* glibc's
+  thread stacks to 2 MiB: with an unlimited stack limit glibc falls
+  back to its default for new threads.  Use a large finite limit.
 - **Waiting for a process by name.**  `pgrep -f 'pattern'` also matches
   the shell running the wait loop, whose command line contains the
   pattern; wait on a process ID instead.

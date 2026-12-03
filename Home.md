@@ -67,6 +67,9 @@ them and linked relatively.
      `_Float128` failure and `--disable-float128`; never mixing
      compilers in one tools dir
    - `-V` overrides (`MKKMOD=no`, `KERNEL_SETS`, `KERN_SET`, ...)
+   - [CTF: type data for DTrace](CTF-type-data-for-DTrace) [written]:
+     `ctfconvert`/`ctfmerge` from illumos, the BTF-based merge, strict
+     and lenient conversion, how the kernel and fbt read CTF
 5. **Kernel configuration** [notes]
    - Config files, `include`/`no`, `options`, attachments
    - `config(8)`/`nbconfig`: `files.*`, `define`, `file`, `makeoptions`,

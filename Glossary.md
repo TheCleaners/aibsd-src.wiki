@@ -48,6 +48,11 @@ layer copies data for a buffer the device cannot (beyond its DMA mask).
 **bsddev** (a) — the NetBSD `device_t` behind a compat Linux
 `struct device`, or NULL. [Devices](Devices-and-drivers).
 
+**BTF** (L) — BPF Type Format: the Linux kernel's type data, a
+cousin of CTF.  aiBSD's `ctfmerge` translates CTF to BTF to
+deduplicate it with libbpf's `btf__dedup()`.
+[CTF](CTF-type-data-for-DTrace#the-merge).
+
 **bus address** — the address a device uses for DMA; the physical
 address on x86 without an IOMMU, translated otherwise.  See [Memory and
 DMA](Memory-and-DMA#what-dma-involves).
@@ -88,6 +93,10 @@ then copying it for the writer; used for private file mappings and
 and waiting for it; how pserialize and the compat RCU wait for
 readers. [Kernel basics](Kernel-programming-basics#reading-without-locks).
 
+**CTF** — Compact C Type Format: the C types of a binary in one
+`.SUNW_ctf` section, made from DWARF by `ctfconvert`/`ctfmerge`; DTrace
+reads it to type probe arguments.  [CTF](CTF-type-data-for-DTrace).
+
 **current** (L) — the running task. [Threads](Threads-processes-and-tasks).
 
 **devres, devm_\*** (L) — managed resources, released automatically
@@ -116,6 +125,10 @@ runs hooks on device attach/detach.
 **ECAM (MMCONFIG)** — memory-mapped PCI configuration space, 4 KiB per
 function, located by the ACPI MCFG table; needed for PCI Express
 extended capabilities.
+
+**fbt** (N) — DTrace's function-boundary-tracing provider: a probe at
+the entry and return of every kernel function, with argument types from
+CTF. [CTF](CTF-type-data-for-DTrace#how-the-kernel-reads-it).
 
 **fence (dma_fence)** (L) — a one-shot signal that some GPU work has
 finished. [Compat layer](Linux-compatibility-layer).
