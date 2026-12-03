@@ -131,6 +131,77 @@ for that mode by writing it into the connector's `cmdline_mode`, the
 field DRM fills from `video=`, when no `video=` names the connector and
 the connector offers the mode.
 
+## At boot: from the firmware's framebuffer to DRM
+
+The console must work long before any driver for the display hardware
+can, and it must keep working while a GPU driver takes the hardware
+over.  On x86 that happens in four stages.
+
+**1. The early console.**  The boot loader passes the firmware's
+framebuffer (EFI GOP, or a VESA mode) to the kernel in its bootinfo
+(`BTINFO_FRAMEBUFFER`: address, size, stride, depth).  `consinit()`
+(`sys/arch/x86/x86/consinit.c`) calls `x86_genfb_cnattach()`
+(`genfb_machdep.c`), which maps that memory, sets up rasops on it and
+registers a wsdisplay console screen (`wsdisplay_preattach`), with no
+device attached yet: kernel messages appear from here on.  Mapping
+needs UVM, so the first calls return "defer" and `consinit()` is
+retried later in boot.  `genfb_cnattach()` then records that genfb
+owns the console.
+
+**2. Which driver attaches to the display's PCI function.**  During
+autoconfiguration, x86's `device_pci_register()` gives the PCI display
+function behind the console framebuffer device properties: the
+framebuffer's geometry and **`is_console`**.  Several drivers can match
+that function, and the highest match value wins:
+
+| Driver | Match value |
+|---|---|
+| vga(4) | 1 |
+| genfb(4) (`genfb_pci.c`) | 1, or 5 when genfb holds the console (to beat vga) |
+| a DRM driver (amdgpu, radeon, nouveau, ...) | 7, if its Linux driver's ID table has the device |
+
+In a kernel with the DRM driver built in, the DRM driver attaches and
+genfb never does: the early console keeps drawing into the firmware's
+framebuffer until the driver stops it.  A DRM driver loaded later as a
+module finds genfb attached and the function taken;
+`linux_pci_evict_firmware_fb()` detaches those genfbs first (forcibly,
+so a genfb carrying the console lets it go), and the driver attaches in
+the rescan.  Drivers that take functions genfb would otherwise claim
+can also exclude them from genfb by vendor and product
+(`pci_genfb_exclude()`).
+
+**3. Probing after the root file system.**  The DRM driver's attach
+(`linux_pci_driver_attach()`) only builds the Linux `pci_dev`; the
+Linux driver's `probe` runs from `config_mountroot()`, once the root
+file system is mounted, because probe loads firmware from
+`/libdata/firmware` ([Firmware](Firmware)).  Until then the early
+console still shows the boot messages.
+
+**4. The takeover.**  Early in probe the Linux driver calls
+`aperture_remove_conflicting_pci_devices()` (Linux: remove efifb or
+simpledrm, which use the same memory).  Here
+(`drm2/linux/linux_aperture.c`) it quiesces the early console if the
+device has `is_console` (`wsdisplay_cnquiesce()`: nothing draws into
+the firmware framebuffer any more) and detaches any genfb whose
+framebuffer lies in the device's memory BARs.  The driver then
+programs the display; its fbdev or console client registers a
+framebuffer, and the `drmfb` attached to it, seeing `is_console`,
+becomes the console (above).  Messages printed in between are kept in
+the message buffer and are not lost, only not shown.
+
+**When probe fails.**  Once the driver has reprogrammed the display
+engine, the firmware's framebuffer may no longer be scanned out, or
+its memory may have been reused.  The glue records the failed function
+so that it no longer matches (`linux_pci_driver_match()`), detaches the
+driver and rescans: genfb attaches again with `is_console` and takes
+the console back (`linux_pci_give_back`).  That restores the console
+only as far as the firmware framebuffer survived; if the driver changed
+the mode or the scan-out address, the screen stays dark although the
+console is "back".  Hence the rule before trying a GPU driver on real
+hardware: have a way in that does not depend on the screen (SSH, a
+serial console, a second GPU).  The sysctl `hw.linux_pci.fail_next_probe`
+makes the next probe fail, to test this path.
+
 ## The display engine: planes, blending, colour
 
 Everything above draws with the CPU into a buffer the display scans

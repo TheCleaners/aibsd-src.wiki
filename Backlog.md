@@ -38,6 +38,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 9 | Resizable BAR (BAR and bridge-window reassignment) | the GPU keeps the BAR size the firmware set (256 MiB unless resizable BAR is on in the firmware) |
 | 10 | A machine-independent DMA tag for system memory | devices with no bus (Linux's faux devices: vgem, vkms) get a per-architecture tag picked in `linux_faux.c` (x86 PCI tags, arm's generic tag); other ports cannot DMA from them |
 | 11 | Persistent panic log (Linux's pstore) | a panic that resets the machine leaves nothing behind unless a dump device works or the message buffer survives the reset (it does not on every board); APEI ERST is parsed but unused, there is no EFI-variable store, and ipmi(4) logs no panic event to the BMC |
+| 12 | Parallel CPU bring-up (x86) | application processors start one at a time (`cpu_start_secondary` in `sys/arch/x86/x86/cpu.c`): each gets an INIT IPI, a 10 ms wait and two startup IPIs, and its TSC is synchronized with the boot CPU twice; acpicpu(4) then attaches per CPU.  Boot time grows with the CPU count, by seconds on machines with hundreds of CPUs; Linux starts APs in parallel |
 
 ## Bridges to NetBSD subsystems
 
@@ -50,6 +51,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | vkms devices beyond the default | Linux creates more vkms devices (with chosen planes, CRTCs, connectors) through configfs, which NetBSD lacks; `vkms_configfs.c` is replaced and only the default device exists | a NetBSD way to create them (a `drvctl` command or sysctl), feeding vkms's `vkms_config` |
 | libudev for compositors | DRM output changes reach drvctl as `device-change` events (`HOTPLUG=1`, ...), but libudev-bsd (pkgsrc) passes on only attach and detach | map `device-change` to udev `change` with the keys as properties (offer upstream) |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
+| Moving the console at run time | the console stays on the display it attached to: the first DRM driver's drmfb, or genfb | a command choosing which display carries the console, as Linux's `con2fbmap` maps consoles to framebuffers; it would also let a GPU driver be unloaded |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
@@ -79,9 +81,11 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 
 In `kconfig_netbsd.h` and the drivers' own configuration headers:
 
-- **ACPI for DRM** (`CONFIG_ACPI`): laptop methods (ATIF, ATCS, ATPX),
-  ACPI video and backlight, AMD's Wi-Fi interference mitigation,
-  Apple's gmux.
+- **ACPI for DRM** (`CONFIG_ACPI`): on for amdgpu only (VBIOS from
+  VFCT and ATRM, the ATIF and ATCS methods); off for the DRM core and
+  the other drivers: ACPI video and backlight, radeon's and nouveau's
+  ACPI methods, hybrid-graphics switching (ATPX), AMD's Wi-Fi
+  interference mitigation, Apple's gmux.
 - **amdkfd**, the ROCm compute interface (`CONFIG_HSA_AMD`).
 - **GCN 1.0/1.1 in amdgpu** (`CONFIG_DRM_AMDGPU_SI`, `_CIK`; radeon
   drives them meanwhile), **ACP** audio, **ISP** camera.
@@ -140,25 +144,15 @@ need testers with boards.  Known gaps there:
 
 ## Firmware
 
-The `gpufw` set is NetBSD's old import: 423 NVIDIA files, none for
-Ampere or later and no GSP images, and its amdgpu and radeon files are
-of the same age.  Current GPUs need current firmware: nouveau runs
-GA10x and newer only through NVIDIA's GSP firmware
-(`nvidia/<chip>/gsp/gsp-570.144.bin` and its booter/bootloader images,
-tens of MiB per chip family); amdgpu needs per-generation files that
-postdate the set.  For testing, files are copied from a Linux
-`linux-firmware` tree into `/libdata/firmware/<driver>/` by hand
-(nouveau's live under `nouveau/nvidia/...`).  Ways forward, not
-exclusive:
+GPU firmware comes from linux-firmware, per what the drivers declare,
+installed xz-compressed ([Firmware](Firmware#where-gpu-firmware-comes-from)).
+Still open:
 
-- refresh `gpufw` from upstream `linux-firmware` with a script that
-  keeps it current (licences included: NVIDIA's and AMD's permit
-  redistribution), perhaps split per vendor so a system installs only
-  what it needs;
-- a fetch utility that downloads matching files from `linux-firmware`
-  on demand (by PCI ID or by the driver's missing-firmware messages);
-- the installer installing the firmware for the GPUs it finds, from the
-  set or by fetching.
+| Gap | Now | Full capability |
+|---|---|---|
+| Firmware per machine | the `gpufw` set installs every file of every driver (about 100 MiB) | the installer installing what the GPUs it finds need, or a utility fetching matching files by PCI ID |
+| i915 | no Intel firmware installed | DMC, GuC and HuC with the i915 port |
+| Stock NetBSD kernels | a NetBSD kernel cannot read aiBSD's `gpufw` (its firmload has no xz) | offer xz support in firmload to NetBSD |
 
 ## Build tooling
 

@@ -141,7 +141,9 @@ pointers, to be written out.
       (M0) as worked example; pitfall: stale translations of page tables
     - Reading: Intel SDM vol. 3 ch. 4 and 11; FreeBSD's amd64 pmap
 17. **[Firmware](Firmware)** [written]
-    - `firmload(9)` vs `request_firmware()`
+    - `firmload(9)` vs `request_firmware()`; xz-compressed images
+      (XZ Embedded, single-call); GPU firmware from linux-firmware per
+      what drivers declare (`MODULE_FIRMWARE`), sets, builds without it
 18. **[Exporting state and events](Exporting-state-and-events)** [written]
     - sysctl, drvctl/devpubd, sysmon vs sysfs, uevents, udev
 19. **[Power management](Power-management)** [written; Linux side abridged]
@@ -156,7 +158,9 @@ Also in Part III (unnumbered so the numbering below stays stable):
     properties from `boot.cfg`, Linux module parameters as sysctl
 - **[The console: wscons, vcons, genfb and DRM](Console-and-display)** [written]
   - the layers, tty window size and `SIGWINCH`, resizing in place,
-    drmfb and the DRM console client
+    drmfb and the DRM console client; at boot, from the firmware's
+    framebuffer to DRM (early console, match priorities, probe after
+    root, takeover and give-back)
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 

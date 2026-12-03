@@ -278,6 +278,16 @@ Where it differs from Linux:
   ASPM).  `pci_get_domain_bus_and_slot()` and parent devices are faked
   from `pci(4)`/`ppb(4)` softcs ("grovels pci(4) and ppb(4)
   internals"), enough for config-space reads.
+- **Devices met by a search have no NetBSD device.**  Linux code
+  looks for other PCI functions with `pci_get_class()`,
+  `pci_get_device()` and the like (amdgpu looks for other display
+  devices before deciding how to use ACPI).  Each match is a transient
+  `pci_dev` built from `pci(4)`'s view of the function, with no
+  autoconf `device_t` (`pd_dev` is NULL), because nothing attached it.
+  Such a `pci_dev` is not registered as a Linux device, messages about
+  it name its bus location instead of a device, and `pci_dev_put()`
+  frees it without unregistering.  Code that takes a `pci_dev` must
+  not assume a `device_t` behind it.
 - **No driver core**: the ID table is used by the NetBSD `match`
   routine; `probe` is called (or its pieces are) by the attachment.
 

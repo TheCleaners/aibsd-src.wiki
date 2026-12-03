@@ -34,9 +34,41 @@ firmware_free(buf, size);
 - `firmware_malloc()`/`firmware_free()` allocate the buffer; reading
   is in one or more `firmware_read()` calls at given offsets.
 
-GPU firmware is shipped in the **`gpufw`** set
-(`distrib/sets/lists/gpufw/mi`), installed under
-`/libdata/firmware/<driver>/` with the vendor licence next to it.
+### Compressed images
+
+In each directory of the path, `firmware_open()` tries `name` and,
+if that is missing, `name.xz`, before moving to the next directory, as
+Linux's loader does.  An uncompressed file therefore overrides a
+compressed one next to it, which is how a developer tries a new image
+without touching the installed set.
+
+A plain file is read in place: the handle keeps the vnode and each
+`firmware_read()` reads from it.  An `.xz` file is decompressed whole
+at open, and the handle serves reads from memory; drivers see the same
+size and bytes either way.  Decompression uses **XZ Embedded**
+(`sys/external/bsd/xz-embedded`, 0BSD, the decoder Linux carries as
+`lib/xz`), built as the attribute `xz_dec`, which firmload depends on:
+
+- The uncompressed size is known before decoding: an xz stream ends
+  with a 12-byte footer (magic `YZ`) giving the size of the **index**
+  just before it, and the index lists every block's compressed and
+  uncompressed size.  firmload sums them (`firmware_xz_size()`), caps
+  the total (256 MiB), and allocates exactly that.
+- XZ Embedded runs in **single-call mode** (`XZ_SINGLE`): input and
+  output are whole buffers, and LZMA2's dictionary (the window of
+  recent output that back-references copy from) is the output buffer
+  itself.  Decoding needs no memory beyond the image, whatever
+  dictionary size the file was compressed with; that is why the build
+  can use the strongest settings (`xz -9e`).
+- The decoder checks the index against the data and the integrity
+  check (CRC32 or CRC64) of each block, so a truncated or corrupt file
+  fails at open with `EFTYPE`, not later inside the driver.
+- XZ Embedded is built in its portable configuration
+  (`include/xz_config.h`): NetBSD's kernel does not define
+  `__KERNEL__`, and the header supplies what the decoder expects
+  (`__always_inline` with the `inline` keyword, among others).  Rump
+  kernels build the same files into `librumpvfs`, so firmload behaves
+  identically there.
 
 ## Linux: the firmware loader
 
@@ -83,19 +115,111 @@ release_firmware(fw);
 Driver names that differ between the systems matter here: a NetBSD
 attachment named differently from the Linux driver directory (as
 `i915drmkms` is from `i915`) needs its firmware installed under the
-NetBSD name, or a mapping.  NetBSD ships **no** i915 firmware today
-(the `gpufw` set has `amdgpu`, `radeon`, `nouveau` and `nvidia`);
-Intel's display (DMC) firmware, and GuC/HuC for newer GPUs, would have
-to be added.
+NetBSD name, or a mapping.  No i915 firmware is installed (the `gpufw`
+set has `amdgpu`, `radeon` and `nouveau`); Intel's display (DMC)
+firmware, and GuC/HuC for newer GPUs, come with the i915 port.
+
+## Where GPU firmware comes from
+
+GPU vendors publish their firmware in Linux's **linux-firmware**
+repository, with a `WHENCE` file that lists every file, its licence,
+and **links**: alternative names under which a file is also loaded
+(one image serving several chips, or a directory renamed).  The tree
+uses it directly:
+
+- **The source** is a git submodule at `external/linux-firmware/dist`,
+  pinned at a commit and fetched shallow
+  (`git submodule update --init external/linux-firmware/dist`).
+  `FIRMWARESRCDIR` (`bsd.own.mk`) names it and can point at any other
+  checkout.  No firmware binaries live in the source tree's own
+  history; updating firmware is moving the submodule.
+- **What a driver can load** is declared by the driver.  Linux drivers
+  name every file they may request with `MODULE_FIRMWARE("amdgpu/...")`.
+  Linux records these in the module's `.modinfo`; here the macro
+  (`drm2/include/linux/module.h`) puts each name, NUL-terminated, into
+  an ELF section `linux_firmware` of the object, and the linker
+  concatenates the sections of a module's objects.  Reading the list
+  back from the **built** module (`objcopy -O binary -j
+  linux_firmware`) gives the names after every macro and `#ifdef
+  CONFIG_*` has been evaluated, which no search of the sources can do
+  (nouveau composes GSP image names from version macros; features
+  configured off drop their files).
+- **`external/linux-firmware/firmware.sh`** turns that into what the
+  build installs, per driver directory (`amdgpu`, `radeon`,
+  `nouveau`):
+
+  | Command | Reads | Writes |
+  |---|---|---|
+  | `lists MODOBJDIR...` | each built `<driver>.kmod`'s `linux_firmware` section, for every architecture given | `<driver>/DECLARED`, sorted and unique |
+  | `resolve [LINUXFW]` | `DECLARED`, linux-firmware and its `WHENCE` links (which may name directories), minus the patterns in `<driver>/EXCLUDE` | `<driver>/FIRMWARE`: a file per line, or `name target relative-target` for a link; names linux-firmware lacks go to `<driver>/MISSING` |
+  | `sets` | `FIRMWARE` | the `gpufw` set list and the mtree specification (`etc/mtree/NetBSD.dist.base`); entries no longer installed are marked obsolete, so upgrades remove them |
+
+  `EXCLUDE` drops files a driver declares but this build never
+  loads (nouveau declares two GSP firmware generations and uses one).
+  `MISSING` lists names a driver asks for that the pinned
+  linux-firmware does not have: chips the driver supports before their
+  firmware is published, or names it only tries.  Run `lists` after a
+  driver update, `resolve` and `sets` after that or after moving the
+  submodule; the three outputs are committed, so a normal build reads
+  only `FIRMWARE`.
+- **The build** (`external/linux-firmware/firmware.mk`, one directory
+  per driver) installs each listed file under
+  `/libdata/firmware/<driver>/` compressed (`xz -9e -T1
+  --check=crc32`: one thread, so every build host produces the same
+  bytes), each link as a symbolic link to the compressed target, and
+  the vendor's licence file.  The driver prefix of the Linux name is
+  dropped (`amdgpu/navi10_sos.bin` becomes
+  `/libdata/firmware/amdgpu/navi10_sos.bin.xz`), which is where
+  `linux_firmware.c` and firmload look.
+
+**Sets.**  The binary set is still `gpufw`, so the installer handles
+it as before; its entries carry the build flags `amdgpufirmware`,
+`radeonfirmware`, `nouveaufirmware`.  The source sets leave the
+submodule (gigabytes) out of `src.tgz` and put the files the build
+installs, with `WHENCE` and the licences, into **`firmwaresrc.tgz`**
+(`distrib/sets/makesrctars`).
+
+**Building without the submodule.**  A plain checkout without
+submodules must still build.  When `FIRMWARESRCDIR` has no `WHENCE`,
+`MKAMDGPUFIRMWARE`, `MKRADEONFIRMWARE` and `MKNOUVEAUFIRMWARE` default
+to `no` (unless set explicitly), the set lists follow, and
+`external/linux-firmware` prints how to fetch it.  Setting an option
+to `yes` without the source is an error.  A **release** must not ship
+without GPU firmware by accident, though: an installed system whose
+`gpufw` lacks amdgpu's files has a driver that fails on users'
+machines.  So when the options are off only because the source is
+missing on a port that ships firmware by default, `bsd.own.mk` sets
+`FIRMWARE_MISSING`, and `maketars` stops (`check_FIRMWARE` in
+`distrib/sets/Makefile`) with the two ways out: fetch the submodule,
+or set the options to `no` explicitly.
+
+**Compatibility with stock NetBSD.**  An aiBSD kernel reads NetBSD's
+`gpufw` set, whose files are uncompressed: firmload finds `name` before
+trying `name.xz`.  A stock NetBSD kernel does not read aiBSD's set,
+whose files exist only as `name.xz`: its firmload has no xz support.
+Installing an aiBSD system from NetBSD's sets keeps working; mixing a
+NetBSD kernel with aiBSD's firmware does not.
 
 ## Try it
 
 - `sysctl hw.firmware.path`; list `/libdata/firmware/amdgpu`.
+- `objcopy -O binary -j linux_firmware amdgpu.kmod /dev/stdout | tr '\0' '\n'`
+  lists the firmware a module declares.
+- `xz -l /libdata/firmware/amdgpu/<file>.xz` shows the sizes the index
+  records, which firmload reads before decoding.
 - With a driver attached, watch for missing-firmware errors with
   `dmesg | grep -i firmware`.
 
 ## Further reading
 
 firmload(9), `sys/dev/firmload.c`;
+`sys/external/bsd/xz-embedded/` (`dist/linux/lib/xz`, `include/xz_config.h`,
+`conf/files.xz_dec`);
 `sys/external/bsd/drm2/linux/linux_firmware.c`;
+`sys/external/bsd/drm2/include/linux/module.h` (`MODULE_FIRMWARE`);
+`external/linux-firmware/` (`firmware.sh`, `firmware.mk`,
+`<driver>/{DECLARED,FIRMWARE,MISSING,EXCLUDE}`);
+`share/mk/bsd.own.mk` (`FIRMWARESRCDIR`, `MK*FIRMWARE`,
+`FIRMWARE_MISSING`); `distrib/sets/Makefile` (`check_FIRMWARE`),
+`distrib/sets/makesrctars` (`firmwaresrc.tgz`);
 `distrib/sets/lists/gpufw/mi`.

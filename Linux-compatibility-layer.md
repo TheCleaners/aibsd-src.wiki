@@ -584,6 +584,60 @@ that, so, as in FreeBSD's LinuxKPI:
   hung off the thread's task, which holds a reference so that
   `kthread_stop(task)` works after the thread has exited.
 
+### ACPI — `<linux/acpi.h>`, `linux_acpi.c`
+
+Linux and NetBSD both run Intel's **ACPICA** (the ACPI interpreter and
+table code), but Linux runs it through `acpisrc`, a tool that rewrites
+ACPICA into Linux style: types and members in lower case
+(`union acpi_object`, `obj->integer.value`).  NetBSD's copy keeps
+ACPICA's own spelling (`ACPI_OBJECT`, `obj->Integer.Value`).  The
+compiled layouts are the same; only the names differ.  Linux driver
+code calling ACPICA therefore needs Linux's names on NetBSD's ACPICA.
+
+- **Twin structures.**  For each ACPICA structure Linux code touches
+  (the object union, object list, buffer, table header), the header
+  defines a twin with Linux's member names and ACPICA's layout
+  (`union linux_acpi_object`, ...), and then renames the *tags*
+  (`#define acpi_object linux_acpi_object`), never the members.
+  Every member pair is checked at compile time: a `__CTASSERT` on the
+  sizes of the two types, and one per member on its offset and size
+  (`LINUX_ACPI_SAME`).  A change in ACPICA's layout breaks the build,
+  not memory.  The calls (`acpi_evaluate_object`, `acpi_get_table`,
+  ...) take the twins and cast to ACPICA's types.  FreeBSD's LinuxKPI
+  twins the object and buffer the same way.
+- **`ACPI_HANDLE(dev)` is a function-like macro.**  Linux uses
+  `ACPI_HANDLE(dev)` for "the ACPI node of a device", while NetBSD's
+  ACPICA has a *type* of that name.  An object-like macro would replace
+  the type everywhere; a function-like macro expands only where the
+  name is followed by `(`, so ACPICA's own casts, `(ACPI_HANDLE) x`,
+  still name the type.
+- **Which kernels have ACPI.**  A kernel build knows (`acpica.h`,
+  `NACPICA`).  A module build cannot, so it assumes ACPI on the ports
+  whose GENERIC kernels have it (x86, aarch64); the module then needs
+  `acpica` in the kernel it loads into.  The header never defines
+  `CONFIG_ACPI` itself: it offers the types and calls, and each driver
+  decides (amdgpu sets `CONFIG_ACPI` in `kconfig_amdgpu.h`; the DRM
+  core and other drivers do not).
+- **A device's ACPI node.**  `linux_pci_dev_init` looks the function
+  up among acpi(4)'s nodes (`acpi_pcidev_find(segment, bus, device,
+  function)`); `ACPI_HANDLE(dev)` and `ACPI_COMPANION(dev)` of a PCI
+  device return it.  `acpi_dev_get_first_match_dev` searches acpi(4)'s
+  nodes by hardware ID.  `_DSM` calls (`acpi_evaluate_dsm`,
+  `acpi_check_dsm`) build the method's four arguments.
+- **Notifier chain.**  `register_acpi_notifier` keeps a chain under a
+  mutex (its callbacks evaluate ACPI methods, which may sleep).  On
+  Linux, the ACPI video and AC adapter drivers broadcast events on it;
+  here those events go to acpivga(4) and acpiacad(4), which do not
+  call it yet ([Backlog](Backlog#bridges-to-netbsd-subsystems)).
+
+What amdgpu uses it for: an APU has no PCI expansion ROM, and its
+**VBIOS** (the GPU's table of display, clock and power data) is in the
+ACPI **VFCT** table; a discrete GPU in a hybrid laptop returns its
+VBIOS from the **ATRM** method.  Without `CONFIG_ACPI` the driver finds
+no VBIOS on these machines and stops at init.  The **ATIF** and
+**ATCS** methods (firmware requests about power, backlight and PCIe
+link speed) come with it.
+
 ### Other APIs
 
 - **Two-argument `strscpy(dst, src)`** (Linux 6.8+) takes the size
@@ -622,6 +676,24 @@ that, so, as in FreeBSD's LinuxKPI:
   `spinlock_t` under another name.
 - **`iosys_map`**: a buffer pointer that is either system memory or
   I/O memory, with copy, read and write helpers.
+- **`printk_once`, `pr_*_once`** print once per call site, as Linux's
+  `DO_ONCE_LITE`: a static flag inside a statement expression, so each
+  expansion has its own; they return whether they printed.  A plain
+  `printk` in their place floods the message buffer from code that runs
+  per frame or per commit.
+- **`in_task()`** means "not in hard or soft interrupt context"
+  (`!(cpu_intr_p() || cpu_softintr_p())`), as on Linux; preemption
+  being disabled does not make code non-task (amdgpu's display code
+  nests floating-point sections, which disable preemption).
+- **`sscanf`, `vsscanf`** are real kernel functions
+  (`sys/kern/subr_scanf.c`, FreeBSD's, from 4.4BSD's `vfscanf`;
+  declared in `<sys/systm.h>`, in the kernel and rump).  Drivers parse
+  firmware version strings, device-tree compatibles and module
+  parameters with them; a stand-in returning 0 makes every parse fail.
+- **`CONFIG_64BIT`** is defined on 64-bit kernels
+  (`kconfig_netbsd.h`), as on every 64-bit Linux kernel: amdgpu maps
+  the CPU-visible part of VRAM once only under it, and needs that
+  mapping for memory training and VRAM access through the aperture.
 - **Allocation helpers**: `k{m,z}alloc_obj{,s}`, `kv*` variants,
   `GFP_KERNEL_ACCOUNT` (no memory cgroups: same as `GFP_KERNEL`).
 

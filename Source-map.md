@@ -120,6 +120,26 @@ marked **(gotcha)** caused a bug or a wasted hour.
   properties `width`, `height`, `depth`, `linebytes`, `address`;
   `enable_shadowfb`.
 - **`kern/subr_device.c`, `device_properties()`**.
+- **`arch/x86/x86/consinit.c`, `consinit()`** — with a bootinfo
+  framebuffer, `x86_genfb_cnattach()` (`genfb_machdep.c`; returns -1
+  "defer" until UVM is up, so `consinit` runs again), then
+  `genfb_cnattach()` (`genfb_is_console()` true from then on).
+- **`arch/x86/pci/pci_machdep.c`, `device_pci_register()`** — gives
+  the console's PCI display function the framebuffer properties and
+  `is_console`.
+- **`dev/pci/genfb_pci.c`** — match 1, or 5 when genfb has the console;
+  `pci_genfb_exclude(vendor, product, exclude)` (reference-counted)
+  keeps genfb off functions another driver takes.  vga(4) matches 1;
+  DRM drivers 7.
+- **`external/bsd/drm2/linux/linux_aperture.c`** —
+  `linux_pci_evict_firmware_fb()` (module load: detach genfb from the
+  driver's functions), `aperture_remove_conflicting_pci_devices()`
+  (`wsdisplay_cnquiesce()` if `is_console`; detach genfb in the BARs).
+- **`external/bsd/drm2/linux/linux_pci.c`** —
+  `linux_pci_driver_attach()` defers probe with `config_mountroot()`;
+  `linux_pci_driver_match()` refuses functions whose probe failed;
+  `linux_pci_give_back` detaches and rescans so genfb returns;
+  sysctl `hw.linux_pci.fail_next_probe` (testing).
 
 ### PCI and firmware
 
@@ -138,8 +158,29 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `firmware_free(buf, size)`; search path sysctl `hw.firmware.path`
   (default `/libdata/firmware`, `/usr/libdata/firmware`), directory per
   driver name.
-- **`distrib/sets/lists/gpufw/mi`** — GPU firmware: `amdgpu`, `radeon`,
-  `nouveau`, `nvidia`; **no `i915`**.
+- **`dev/firmload.c`, `firmware_open()`** — per path directory,
+  `name` then `name.xz`; `firmware_xz_size()` (sizes from the xz
+  index, cap 256 MiB), `firmware_xz_load()` (XZ Embedded,
+  `XZ_SINGLE`: output buffer = dictionary); decompressed handles have
+  `fh_vp == NULL` and read from `fh_data`.
+- **`external/bsd/xz-embedded/`** — `dist/` pristine (0BSD);
+  `conf/files.xz_dec` (attribute `xz_dec`); `include/xz_config.h`
+  (portable configuration, `__always_inline` with `inline`); rump:
+  `rump/librump/rumpvfs/Makefile.rumpvfs`.
+- **`external/bsd/drm2/include/linux/module.h`, `MODULE_FIRMWARE`** —
+  a `static const char[]` in section `linux_firmware`, one per name
+  (`__COUNTER__`); read back with `objcopy -O binary -j
+  linux_firmware`.
+- **`external/linux-firmware/`** (top of the tree) — `dist` submodule,
+  `firmware.sh lists|resolve|sets|setlist`, `firmware.mk`,
+  `<driver>/{DECLARED,FIRMWARE,MISSING,EXCLUDE}`.
+- **`distrib/sets/lists/gpufw/mi`** — `.xz` files and symbolic links
+  under `/libdata/firmware/{amdgpu,radeon,nouveau}`, flags
+  `amdgpufirmware` etc.; **no `i915`**.  `share/mk/bsd.own.mk`:
+  `FIRMWARESRCDIR`, `FIRMWARE_MISSING`; `distrib/sets/Makefile`:
+  `check_FIRMWARE`.
+- **`kern/subr_scanf.c`** — `sscanf`, `vsscanf` (FreeBSD's); in
+  `<sys/systm.h>`.
 
 ### Power, events, sysctl
 
@@ -428,6 +469,19 @@ See [CTF](CTF-type-data-for-DTrace).
   `libdtrace`'s ([Backlog](Backlog#build-tooling)).
 
 ## DRM compat layer (`sys/external/bsd/{common,drm2}`)
+
+- **`drm2/include/linux/acpi.h`** — `LINUX_ACPI` (kernel: `NACPICA`;
+  module: x86 and aarch64); twin structures `linux_acpi_object` etc.
+  with `LINUX_ACPI_SAME` compile-time checks; tags renamed by
+  `#define`; `ACPI_HANDLE(dev)` function-like.  `CONFIG_ACPI` is the
+  driver's (`amdgpu/kconfig_amdgpu.h`).
+- **`drm2/linux/linux_acpi.c`** — `_DSM` helpers,
+  `linux_acpi_companion/handle`, `acpi_dev_get_first_match_dev`, the
+  notifier chain; **`linux_pci.c`** finds `pd_ad` with
+  `acpi_pcidev_find()`.
+- **`common/include/linux/printk.h`** — `linux_printk_once`: static
+  flag per expansion.  **`drm2/include/linux/preempt.h`** —
+  `in_task()` = not `cpu_intr_p()`/`cpu_softintr_p()`.
 
 - **`drm2/linux/linux_module.c`** — init order of the compat
   subsystems; runs the static-initializer set first.
