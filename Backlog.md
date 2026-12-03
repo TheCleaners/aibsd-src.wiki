@@ -161,7 +161,7 @@ exclusive:
 
 | Problem | Effect | Way forward |
 |---|---|---|
-| `ctfmerge` is too slow for the amdgpu module: its crash (an `int` overflow in its pass counters) is fixed, but merging amdgpu's ~900 objects still ran for over 80 minutes without finishing | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data (its functions can still be probed) | profile the merge (the pairwise reduction looks quadratic in the number of types), fix or replace it, report upstream; then turn CTF back on for amdgpu |
+| `ctfmerge` is too slow for the amdgpu module: its crash (an `int` overflow in its pass counters) is fixed, but merging amdgpu's ~900 objects ran for over 80 minutes without finishing | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data (its functions can still be probed) | replace `ctfconvert`/`ctfmerge` with illumos's rewrite ([CTF](CTF-type-data-for-DTrace)), which writes version 2 only: add version 3 to it (per-version operations, as FreeBSD's `libctf`), keep `libdtrace`'s `ctf_type_lookup`; on 198 amdgpu objects its merge takes 6.5 s against 158 s, with 10% fewer types and the same functions and data objects; then turn CTF back on for amdgpu |
 | `ctfmerge` parallelizes poorly: ~2.6 cores on average; the final pairwise reduction is nearly serial | slow CTF merges for large modules and kernels | the same refresh; FreeBSD's pending fix for a FIFO race in this code (PR 290958) does not apply to the crash above |
 
 Ways forward for CTF, in order:
