@@ -55,6 +55,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | sysfs | attributes and ksets accepted, not shown | the useful ones (power profiles, clocks, RAS counters) through sysctl or a device interface |
 | debugfs | no files | if exposed, guarded by kauth(9) and the securelevel (`security_locked_down`) |
 | Device core dumps | freed at once | written somewhere a user can collect after a GPU hang |
+| ACPI events to DRM drivers (`linux_acpi.c`) | `register_acpi_notifier` keeps a chain nothing calls: the display and AC events Linux's ACPI video and AC adapter drivers broadcast arrive at acpivga(4) and acpiacad(4) here, so amdgpu's ATIF handler (firmware brightness and display requests, AC/DC power changes) never runs | acpivga(4) and acpiacad(4) pass their notifications to `acpi_notifier_call_chain` (classes `video`, `ac_adapter`) |
 
 ## Compat layer gaps
 
