@@ -161,7 +161,7 @@ exclusive:
 
 | Problem | Effect | Way forward |
 |---|---|---|
-| `ctfmerge` crashes merging amdgpu's objects: deterministic (also single-threaded), not a stack-size limit (crashes with a 256 MiB stack too) -- runaway recursion in its type comparison (`equiv_node`/`equiv_su`) | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data; a kernel with amdgpu built in would hit the same crash | bisect the inputs to the type that triggers it, fix the comparison, report upstream with the reduced case; then see below |
+| `ctfmerge` is too slow for the amdgpu module: its crash (an `int` overflow in its pass counters) is fixed, but merging amdgpu's ~900 objects still ran for over 80 minutes without finishing | amdgpu is built without CTF (`MKCTF=no`), so DTrace has no amdgpu type data (its functions can still be probed) | profile the merge (the pairwise reduction looks quadratic in the number of types), fix or replace it, report upstream; then turn CTF back on for amdgpu |
 | `ctfmerge` parallelizes poorly: ~2.6 cores on average; the final pairwise reduction is nearly serial | slow CTF merges for large modules and kernels | the same refresh; FreeBSD's pending fix for a FIFO race in this code (PR 290958) does not apply to the crash above |
 
 Ways forward for CTF, in order:
