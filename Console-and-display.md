@@ -131,10 +131,72 @@ for that mode by writing it into the connector's `cmdline_mode`, the
 field DRM fills from `video=`, when no `video=` names the connector and
 the connector offers the mode.
 
+## The display engine: planes, blending, colour
+
+Everything above draws with the CPU into a buffer the display scans
+out.  The display engine itself does more, in hardware, every frame,
+and KMS exposes it through objects and properties.
+
+**Planes.**  A CRTC composes the image it sends from *planes*, each a
+framebuffer placed on the screen.  Every plane has a `type` property:
+*primary* (the main image), *overlay*, or *cursor*.  A client sees
+overlay and cursor planes only after setting the client capability
+`DRM_CLIENT_CAP_UNIVERSAL_PLANES`; `GETPLANE` lists which CRTCs a plane
+can serve (`possible_crtcs`, a bit per CRTC index) and which pixel
+formats it takes.  `SETPLANE` places a framebuffer: a destination
+rectangle in screen pixels and a source rectangle in 16.16 fixed
+point.  When the two differ in size the plane scales; a plane that
+cannot scale refuses the call, so a client tries and falls back.  The
+cursor has its own old ioctl (`MODE_CURSOR`, with the size limits in
+`DRM_CAP_CURSOR_WIDTH`/`HEIGHT`); drivers implement it on their cursor
+plane.  A cursor may hang over the screen's edges; other planes are
+clipped or refused.
+
+**Blending.**  Planes are stacked (`zpos`, where the driver exposes
+it) and blended per pixel.  A plane with an alpha channel (ARGB8888)
+blends by it, by default as *premultiplied* alpha (`pixel blend mode`):
+the colour channels must already be multiplied by alpha, so a half
+transparent white is `0x80808080`, not `0x80ffffff`.  The plane's
+`alpha` property (0 to 0xffff) scales the whole plane on top of that.
+
+**Colour.**  After blending, each CRTC passes pixels through a fixed
+pipeline: `DEGAMMA_LUT` (to linear light), `CTM` (a 3x3 colour matrix),
+`GAMMA_LUT` (back to the display's encoding).  Each stage is a
+property whose value is a *blob* ID: a client creates the blob
+(`CREATEPROPBLOB`) with the table, sets the property, and 0 means the
+stage is bypassed.  LUT entries are 16 bits per channel
+(`struct drm_color_lut`), as many as `GAMMA_LUT_SIZE` says.  The matrix
+entries are S31.32 *sign-magnitude*, not two's complement: bit 63 is
+the sign and the rest the magnitude, so −0.5 is
+`0x8000000080000000`.  Drivers without the atomic properties still
+offer the legacy ramp (`GETGAMMA`/`SETGAMMA`, sized by the CRTC's
+`gamma_size`).
+
+**Pacing.**  `WAIT_VBLANK` blocks until a CRTC's next vertical blank.
+It predates CRTC IDs: it names the CRTC by *index*, encoded in the
+request type's high bits (`_DRM_VBLANK_HIGH_CRTC_SHIFT`).  Moving a
+plane or the cursor once per blank gives one change per frame.
+
+**Writing the buffer.**  A dumb buffer in VRAM is mapped
+*write-combined* (see [memory types](Page-tables-TLBs-and-memory-types)):
+writes are gathered into bursts, so copying whole rows is fast, while
+scattered small writes and any read run at uncached speed.  Drawing
+text or blending directly in such a buffer is slow enough to miss
+frames; compose in ordinary memory and copy rows out, and keep a copy
+of the image instead of reading the buffer back.
+
+What none of this does is *draw*: lines, fills and copies by the GPU's
+own engines are programmed by a userland driver (Mesa) through
+vendor-specific ioctls.
+
 ## Try it
 
 - `stty size` on a ttyE screen; `sysctl -w hw.drm2.video=1280x800`
   with `console=wscons`, then `stty size` again; `less` redraws.
+- `drmctl list -v` shows the planes, CRTCs and their properties;
+  `drmctl -t 5 color gamma=2.2`, `drmctl -t 10 overlay` and
+  `drmctl -t 10 cursor` exercise the colour pipeline, an overlay plane
+  and the cursor (see `drmctl(8)`).
 - `wsconsctl -d` for the display's state; `wsfontload` and
   `wsconsctl -dw font=...` change rows and columns through the same
   resize path.
@@ -146,5 +208,6 @@ the connector offers the mode.
 `sys/dev/wscons/wsdisplay_vcons.c` (`vcons_resize`, `vcons_load_font`),
 `sys/dev/wsfb/genfb.c` (`genfb_retarget`), `sys/dev/rasops/`,
 `drm2/drm/drmfb.c`, `drm2/drm/drm_console.c`,
-`drm2/drm/drm_fb_netbsd.c`; `wscons(4)`, `wsdisplay(4)`, `genfb(4)`,
+`drm2/drm/drm_fb_netbsd.c`, `usr.sbin/drmctl/` (`planes.c`,
+`color.c`); `drm_mode.h` and `drm.h` in `drm2/dist/include/uapi/drm`; `wscons(4)`, `wsdisplay(4)`, `genfb(4)`,
 `wsconsctl(8)`, `tty(4)`.
