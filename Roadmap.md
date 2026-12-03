@@ -98,20 +98,41 @@ reached only through opencrypto(9), so cgd cannot use them; and the AES
 code has no VAES (vector AES on AVX-512 or AVX2) implementation, the
 fastest path on current x86 CPUs.
 
+**The packet path and the kernel lock.**  `NET_MPSAFE` (a `defflag`
+in `sys/conf/files`) is off in GENERIC, so much of the packet path
+still runs under the kernel lock.  Drivers that already spread work
+over several transmit and receive queues with an interrupt each (wm,
+ixgbe, ixl, mcx) gain little: receive work from all their queues is
+serialized again once it enters the stack.  Turning `NET_MPSAFE` on
+by default, and fixing what then breaks, comes before any other
+throughput work.
+
 **Network drivers and offloads.**  There is no driver for Broadcom's
 NetXtreme-C/E family (bnxt), common in servers and on 25–200 Gb/s
 adapters.  OpenBSD's bnxt(4) is the port candidate (a plain driver, as
 NetBSD's are); FreeBSD's is built on its iflib framework and is the
-reference for the RDMA side.  The IP stack has no large receive
-offload or generic receive offload (LRO/GRO), so every received
-segment goes up the stack on its own, which limits single-flow receive
-rates at high link speeds.
+reference for the RDMA side.  Offloads can be advertised: `IFCAP_LRO`,
+`IFCAP_TSOv4` and `IFCAP_TSOv6` exist in `net/if.h`.  What the stack
+lacks is software receive coalescing (Linux's GRO, FreeBSD's LRO):
+without it every received segment goes up the stack on its own, which
+limits single-flow receive rates at high link speeds.  FreeBSD's
+`tcp_lro.c` (BSD-2-Clause) is the port reference.
 
 **No RDMA.**  NetBSD has no RDMA or verbs stack: no kernel verbs
 interface, no `rdma_cm`, no user-space verbs library, and so no
 InfiniBand, RoCE or iWARP, and none of what runs on them (NVMe-oF over
 RDMA, NFS over RDMA, MPI over verbs).  It is wanted; it is large, and
 it needs a driver with RDMA hardware support (bnxt, mlx5) to be useful.
+A software RoCE device on an ordinary NIC (Linux's rxe) is the usual
+way to develop and test RDMA without RDMA hardware.
+
+**Order for networking.**  Each step builds on the one before:
+
+1. `NET_MPSAFE` on by default;
+2. software receive coalescing (LRO);
+3. TSO end to end, per-CPU transmit queues, socket-buffer autotuning;
+4. zero-copy send;
+5. RDMA.
 
 ## Dependencies
 
