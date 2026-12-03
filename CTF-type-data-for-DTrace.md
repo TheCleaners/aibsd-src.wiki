@@ -201,7 +201,8 @@ every C type CTF can.  So `ctfmerge`'s default merge
    they belong to).
 
 On the same large module this merge takes about 3 seconds and under
-1 GB.  A whole amd64 GENERIC kernel (over 3000 objects) merges in
+1 GB (amdgpu: about 900 objects in, one container with some 14400
+functions and 19700 types out).  A whole amd64 GENERIC kernel (over 3000 objects) merges in
 about 5 seconds and 1.25 GB, and every function, data object and type
 in the kernel's CTF reads the same as in the object it came from.
 

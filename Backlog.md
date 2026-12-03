@@ -166,7 +166,6 @@ The CTF tools are illumos's, with a BTF-based merge
 | Stand-in | Now | Full capability |
 |---|---|---|
 | `libdtrace` on osnet's `libctf` | `libdtrace` links `external/cddl/osnet/lib/libctf`, built from osnet's pristine `dist/`; the tools' `libctf` (`external/cddl/illumos-ctf/lib/libctf`) is private | one `libctf`: link `libdtrace` with illumos's library (checking the API `libdtrace` uses), make it public, and stop building osnet's |
-| amdgpu built without CTF | `sys/modules/amdgpu/Makefile` sets `MKCTF=no`, from when the merge could not finish on its ~900 objects; its comment still gives that reason | the BTF merge handles the module in seconds: remove `MKCTF=no` so DTrace gets amdgpu's types |
 | Kernel CTF label | the containers are labelled from the environment variable `VERSION` (`-L VERSION`); a standalone kernel build may not set it, leaving the kernel's container without a label | check, and set a label in `Makefile.kern.inc` if it is missing |
 
 ## Testing
