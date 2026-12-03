@@ -49,6 +49,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | vkms devices beyond the default | Linux creates more vkms devices (with chosen planes, CRTCs, connectors) through configfs, which NetBSD lacks; `vkms_configfs.c` is replaced and only the default device exists | a NetBSD way to create them (a `drvctl` command or sysctl), feeding vkms's `vkms_config` |
 | libudev for compositors | DRM output changes reach drvctl as `device-change` events (`HOTPLUG=1`, ...), but libudev-bsd (pkgsrc) passes on only attach and detach | map `device-change` to udev `change` with the keys as properties (offer upstream) |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
+| Console resolution at run time | `drmfb` takes the preferred mode (or `video=` from the boot loader) when it attaches; `drmctl show` changes the mode only while it runs, and the console takes its own back | a way to change the console's mode on a running system (`drmctl` asking `drmfb` to re-run its mode selection with a chosen mode), keeping wscons's text grid in step |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
@@ -196,6 +197,11 @@ Ways forward for CTF, in order:
   attribute).  GENERIC itself doesn't build on this branch until its
   old DRM drivers (`i915drmkms`, `radeon`, `nouveau`) are ported to
   7.3 or dropped from it; AIBSD_NODRM is GENERIC without them.
+- **drmctl(8) in CI**: ATF tests running `drmctl list`, `modes`,
+  `get`/`set`, `show -t 1` and `flip -t 1` on vkms in the CI image;
+  overlay planes (the `-i` box composed by the display engine through
+  a plane's `alpha` property) are not exercised by any test yet.
+- **drmfb(4)** has no manual page.
 - **Leak checks** for driver load/unload cycles: pool counters
   (`vmstat -m`) are too noisy with per-CPU caches; a kernel with
   allocation tracking would give a definite answer.
