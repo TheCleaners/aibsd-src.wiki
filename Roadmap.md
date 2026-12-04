@@ -189,7 +189,7 @@ its own plan page when it starts.
 - **C1 Futex foundation**: libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
-  clock-selectable waits.
+  clock-selectable waits ([plan](Plan-Futex-foundation)).
 - **C2a What the toolchains detect**: the libc functions the
   configure scripts of libc++, libstdc++ and compiler-rt look for and
   do not find today (`uselocale` among them), taken from those
