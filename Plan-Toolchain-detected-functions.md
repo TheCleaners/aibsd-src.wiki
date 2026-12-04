@@ -44,7 +44,8 @@ Positive results worth keeping: the C1 clock waits
 
 1. `<sys/stddef.h>` `max_align_t`.  Done.
 2. `dirfd()`, `secure_getenv()`, `fwrite_unlocked()` family: small libc
-   additions, each with ATF tests and a manual page.
+   additions, each with ATF tests and a manual page.  Done; libstdc++
+   and libgomp now find all three.
 3. Auxiliary vector: hardware capability words from the kernel (aarch64
    first, then arm and riscv), `elf_aux_info()` and `getauxval()`,
    `<sys/auxv.h>`.  New `AT_*` numbers are numbered ABI (see
