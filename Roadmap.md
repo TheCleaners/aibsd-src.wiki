@@ -58,8 +58,8 @@ From a source survey and test runs on NetBSD-current (amd64), late 2026.
 | libm | mostly under 1 ulp, several 1–3 ulp; x87 `acos` loses up to 2^18 ulp near 1 (reported) |
 | Locale data | old; differs from what current software expects |
 | Kernel: CPU | AVX-512, SMAP, x2APIC, microcode; not AMX, CET, PKU, LA57, hybrid cores |
-| Kernel: power | legacy ACPI P-states only; no Intel HWP or AMD CPPC control, no s0ix |
-| Kernel: scheduling | 4BSD/M2; knows SMT and packages, not core complexes or hybrid cores |
+| Kernel: power | ACPI P-states, which work on current AMD processors (boost included); no AMD CPPC or Intel HWP control, idle states chosen without the next timer, periodic tick, no s0ix |
+| Kernel: scheduling | 4BSD (default) or M2, chosen at compile time; knows SMT and packages, not shared caches, core ranking or hybrid cores; no balancing between busy CPUs; no `sched` probes, and no tests beyond the POSIX calls |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
 | Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6, old ZFS port |
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
@@ -156,6 +156,10 @@ The order follows from a few hard dependencies:
   safe GPU passthrough.
 - **amdgpu on real hardware** needs a remote console (SSH or serial)
   first, and benefits from Resizable BAR and modern CPU power control.
+- **CPU power and scheduling** (K1) need measurement first: energy
+  counters, latency and idle residency.  K1 and device power (P1)
+  share that measurement and the idle path, and deep idle pays off
+  only with **tickless** timekeeping.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
@@ -173,6 +177,10 @@ gets its own plan page when it starts.
 - **F2 Test machinery**: upstream test suites against the VM (libc++
   done, then GCC's, compiler-rt's, lld's), the libm probe, CI images
   built per preset (with modules), and a known-failures list per suite.
+  For the scheduler and CPU power: `sched` probes and per-CPU
+  counters, package energy from the RAPL counters, a user-space
+  simulator of the run queues, and an A/B benchmark harness
+  ([plan](Plan-CPU-power-and-scheduling#the-apparatus)).
 - **C1 Futex foundation**: libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
@@ -199,9 +207,14 @@ gets its own plan page when it starts.
 - **G1 Mesa 26, virtio first**: generated glue (from meson); GL via
   virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
   3D in the VM.
-- **K1 CPU power and performance**: AMD CPPC and Intel HWP frequency
-  control with a governor; scheduler awareness of core complexes and
-  hybrid cores.
+- **K1 CPU power and scheduling**
+  ([plan](Plan-CPU-power-and-scheduling)): AMD CPPC and Intel HWP
+  frequency control ported from FreeBSD, the hardware choosing the
+  clock within bounds and a preference; the real clock reported;
+  idle states chosen by the next timer; in the run queues, a
+  shared-cache level, per-core ranking, NUMA, and balancing of busy
+  CPUs on clock-scaled load; policies selectable at boot.  Each step
+  measured and gated.
 - **K3 evdev**, after FreeBSD's.
 
 ### Phase 2 — The desktop
@@ -236,7 +249,11 @@ gets its own plan page when it starts.
     "modern standby"; the AMD PMC and Intel PMC drivers and the
     low-power idle constraints.
   - **Measured**: package power read from the CPU's energy counters
-    (RAPL) before and after each step, idle and under load.
+    (RAPL, added for K1) before and after each step, idle and under
+    load.
+- **K9 Tickless timekeeping**: no periodic tick on idle CPUs, timers
+  programmed one-shot to the next event, so that CPUs reach and stay
+  in deep idle states; with P1, which needs long idle for s0ix.
 
 ### Phase 3 — Developer platform and buses
 
@@ -268,3 +285,8 @@ gets its own plan page when it starts.
   likewise for Flang, MLIR and GCC's other front ends.
 - How far to follow upstream LLVM and GCC: each stable series (23.x,
   16.x), or each release as it lands.
+- Whether the scheduler needs a fairness-based policy (EEVDF, from
+  the published algorithm) beside 4BSD: decided by the K1 baseline of
+  latency under load and missed frames, measured against Linux on the
+  same machines; prototyped in the run-queue simulator meanwhile
+  ([plan](Plan-CPU-power-and-scheduling#design)).

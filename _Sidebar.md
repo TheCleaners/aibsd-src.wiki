@@ -24,6 +24,7 @@
 - [State and events](Exporting-state-and-events)
 - [The console](Console-and-display)
 - [Power management](Power-management)
+  - [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)
 
 **IV — Linux compat layer**
 - [The compat layer](Linux-compatibility-layer)
