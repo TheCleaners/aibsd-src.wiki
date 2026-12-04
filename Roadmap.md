@@ -284,7 +284,9 @@ its own plan page when it starts.
 - **T3 Developer tools**: lldb (with the kernel debugging work it
   needs), clangd and clang-tidy, current sanitizers.
 - **T4 Profiling**: a perf-class profiler over tprof, DTrace and
-  lockstat; then PGO, AutoFDO and BOLT.
+  lockstat; then PGO, AutoFDO and BOLT.  Before it, one `libctf`:
+  DTrace moves to the CTF tools' library and osnet's copy goes
+  ([Backlog](Backlog#build-tooling)).
 - **K2 IOMMU** (Intel VT-d, AMD-Vi), integrated with bus_dma and a
   machine-independent DMA tag.
 - **K5 USB4, Thunderbolt, Type-C (UCSI)**, on K2.
