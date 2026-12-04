@@ -121,7 +121,8 @@ acceptance list.
    page's anon, whose extra reference made writes copy the page.
 2. Condition variables; `pthread_cond_clockwait` for both
    representations; tests.  Done.
-3. Reader-writer locks and barriers; tests.
+3. Reader-writer locks and barriers; tests.  Done, with the man pages
+   for steps 1 to 3; each later step documents itself.
 4. `sem_clockwait` (kernel and librt).
 5. Headers, `sysconf`, option macros; conformance rerun.
 6. Later, separately: priority inheritance (the kernel's `FUTEX_*_PI`
