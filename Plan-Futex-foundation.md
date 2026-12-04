@@ -125,6 +125,7 @@ acceptance list.
    for steps 1 to 3; each later step documents itself.
 4. `sem_clockwait` (kernel and librt).  Done: a new system call,
    `_ksem_clockwait`, takes the clock.
-5. Headers, `sysconf`, option macros; conformance rerun.
+5. Headers, `sysconf`, option macros.  Done.  The conformance rerun
+   joins the next bulk conformance run.
 6. Later, separately: priority inheritance (the kernel's `FUTEX_*_PI`
    operations, then `PTHREAD_PRIO_INHERIT` in both representations).
