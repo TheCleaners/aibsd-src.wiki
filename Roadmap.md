@@ -30,6 +30,12 @@ them too.
   tests.  Stubs are temporary steps only.
 - **Linux underneath, NetBSD on top.**  Ported Linux code serves
   NetBSD interfaces: wscons, drvctl and devpubd, envsys, kqueue.
+- **Adapt to measurements.**  Sizes, timeouts and rates that depend
+  on the machine or the path (buffer sizes, retry times, read sizes)
+  are derived from what is measured at run time, not fixed constants:
+  a constant right for one link or device is wrong for the next.  The
+  network boot loader's retry times and NFS read sizes are the model
+  ([boot loader](The-boot-loader#network-boot-that-adapts-to-the-path)).
 - **Measured, not assumed.**  Upstream test suites (libc++, GCC,
   compiler-rt, lld, Mesa) run against NetBSD in a VM; libm accuracy is
   checked against MPFR.  Failures are classified as NetBSD gap, upstream

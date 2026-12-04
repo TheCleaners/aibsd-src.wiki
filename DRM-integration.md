@@ -282,6 +282,20 @@ wrappers in `<driver>/renamed/`:
   matching compat layer, not loadable alongside the new one, for a
   DRI1 driver enabled only in `ALL` kernels whose userland half
   Mesa dropped long ago.  It remains in git history.
+- **The first-generation drivers** (`sys/external/bsd/drm`,
+  `sys/dev/drm`): the user-mode-setting DRI1 drivers `i915drm`,
+  `mach64drm`, `mgadrm`, `r128drm`, `radeondrm`, `savagedrm`,
+  `sisdrm`, `tdfxdrm`, `vboxdrm`, `ati_pcigart`, and their `drm`
+  module.  They attached under the framebuffer drivers (genfb, vga,
+  machfb, radeonfb, ...) at an interface attribute `drm`, which those
+  drivers no longer offer.  Their `drm` module defined the same
+  symbols as `drmkms` (`drm_open`, `drm_ioctl`, ...), so once loaded
+  no KMS driver could load
+  ([module autoload](Booting-and-kernel-modules#how-driver-modules-load-themselves)).
+  drm(4) now describes the KMS drivers only: they attach to PCI
+  directly and provide the console through drmfb.  The old cards keep
+  their framebuffer console drivers, without DRI1 acceleration, which
+  Mesa no longer supports anyway.
 - **AGP is off for now.**  radeon and nouveau keep AGP code in v7.3,
   under `IS_ENABLED(CONFIG_AGP)`, for Linux's AGP backend interface.
   Drivers are built without `CONFIG_AGP` (`<linux/agp_backend.h>` has

@@ -35,7 +35,9 @@ yields a garbage `modinfo_t` and is refused.
 
 ## From the boot loader to the kernel
 
-1. **The loader** (`sys/arch/i386/stand`: `efiboot`, `biosboot`) reads
+1. **The loader** (`sys/arch/i386/stand`: `efiboot`, `biosboot`; how it
+   reads the kernel, over the network too, is in
+   [The boot loader](The-boot-loader)) reads
    `/boot.cfg`: menu entries, `load=` lines, `consdev`, `default`.
    Each `load=` names a module; `exec.c` finds the file, reads it into
    memory and records it.
@@ -79,6 +81,57 @@ genfb off virtio-vga's PCI function (`linux_virtio_evict`); done only
 under `_MODULE`, a kernel with virtiogpu built in let genfb take the
 function at boot, and virtio(4), hence virtiogpu, never attached.  The
 fix does the exclusion in both cases.
+
+## How driver modules load themselves
+
+Two mechanisms bring a driver module in without `modload`; they act at
+different points and are worth keeping apart.
+
+**Attaching once loaded: interface attributes.**  A device that can
+have children of some kind offers an **interface attribute** (iattr)
+and calls `config_found(self, aux, print, CFARGS(.iattr = "name"))`
+for each child it finds; a driver's configuration line names the iattr
+it attaches at (`foo* at name?`).  A module carries such lines in its
+`ioconf`.  When the module initializes, `config_init_component()`
+adds its `cfdriver`, `cfattach` and `cfdata` to the kernel's tables and
+rescans the devices offering that iattr, so the new driver attaches
+under every one already present.  This is attaching, not loading:
+something must have loaded the module first.
+
+**Loading by name: `module_autoload()`.**  Subsystems that meet a name
+they cannot serve ask for the module of that name
+(`module_autoload(name, class)`, `kern_module.c`; off with `sysctl -w
+kern.module.autoload=0`), which loads
+`/stand/$ARCH/$VERSION/modules/<name>/<name>.kmod`.  The callers say
+where names come from:
+
+| Where | Name |
+|---|---|
+| opening a device node whose major has no driver (`spec_open()`, `miscfs/specfs/spec_vnops.c`) | the device switch's name for that major (`conf/majors`, `cdevsw_getname()`) |
+| `ifconfig name0 create` (`net/if.c`) | `if_` and the interface type (`if_vlan`) |
+| `exec` of an unknown format, old system calls (`kern_exec.c`, `kern_syscall.c`) | the compat or exec module |
+| crypto, NPF, dm(4) targets, bufq strategies | the algorithm, extension, target or strategy |
+
+An autoloaded module is marked so, and the module thread unloads it
+again after a while if nothing uses it (`MODULE_CMD_AUTOUNLOAD`, which
+a module may refuse).
+
+**The hazard: two modules for one name or one set of symbols.**  The
+device-switch name for a major is fixed in `conf/majors` and shared by
+whatever drivers may provide it (`drm` for major 180, provided by
+`drmkms`).  If a module named after it exists but is not the module
+that should serve it, an open before the right one has registered its
+device switch loads the wrong one.  And modules defining the same
+global symbols cannot both be loaded: the second fails to link.  The
+first-generation DRM drivers were such a case: a module named `drm`,
+attaching at the `drm` iattr every framebuffer driver (genfb, vga,
+radeonfb, machfb, ...) offered, and defining `drm_open`, `drm_ioctl`
+and the rest, the same symbols as `drmkms`.  Once it was in the
+kernel, `drmkms` and every KMS driver failed to load.  They are
+removed, along with the iattr, so the name and the symbols have one
+owner.  The rule: a module's name, its device-switch names and its
+global symbols must not collide with another module's, unless the two
+are meant to be alternatives and never loaded together.
 
 ## Settings for modules: properties
 

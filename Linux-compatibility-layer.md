@@ -84,6 +84,18 @@ Convert at the boundary (in glue), never inside upstream code.
   `seq_file.h`, ...); ours are short.  When a Linux file uses something
   it never included, find the Linux header that would have brought it
   and include it from our version of that header, with a comment.
+- **Which allocator owns a block.**  Linux code frees memory with the
+  function matching the allocator Linux used, and across an API that
+  is part of the contract: a buffer a Linux subsystem returns is freed
+  with `kfree` because, on Linux, it came from `kmalloc`.  When the
+  compat layer puts a NetBSD subsystem behind that API, its blocks come
+  from another allocator (`malloc(9)`, `kmem(9)`, a pool), and the
+  compat `kfree` cannot free them: it reads a size header `kmalloc`
+  put in front of the block.  Whoever crosses the boundary translates
+  ownership: copy the result into `kmalloc` memory and free the
+  original (the ACPI results below), or give the caller a matching
+  free function.  The failure is a `kmem_free` size mismatch or
+  corrupted memory far from the cause.
 
 ## Reading GPL sources
 
@@ -624,6 +636,21 @@ code calling ACPICA therefore needs Linux's names on NetBSD's ACPICA.
   device return it.  `acpi_dev_get_first_match_dev` searches acpi(4)'s
   nodes by hardware ID.  `_DSM` calls (`acpi_evaluate_dsm`,
   `acpi_check_dsm`) build the method's four arguments.
+- **Who frees an ACPI result.**  `ACPI_ALLOCATE_BUFFER` asks ACPICA to
+  allocate the result of a method.  On Linux, ACPICA's allocator is
+  `kmalloc`, so Linux drivers free such results with `kfree` or
+  `ACPI_FREE`, whichever suits them.  NetBSD's ACPICA allocates with
+  `malloc(9)` (`AcpiOsAllocate`, `M_ACPI`), and the compat `kfree`
+  expects its own header in front of the block (the size `kmem_free`
+  needs), so `kfree` on an ACPICA buffer frees the wrong size.  So
+  `acpi_evaluate_object` and `acpi_evaluate_dsm` hand Linux code a
+  `kmalloc` copy: ACPICA builds the whole result (the object, its
+  strings, buffers and package elements) in one buffer with pointers
+  into itself, so the copy's internal pointers are moved to the same
+  offsets in the copy (`linux_acpi_relocate`), pointers outside the
+  buffer (namespace references) stay, and ACPICA's buffer is freed.
+  `ACPI_FREE` is `kfree` for Linux code.  The method runs once; only
+  the result is copied.
 - **Notifier chain.**  `register_acpi_notifier` keeps a chain under a
   mutex (its callbacks evaluate ACPI methods, which may sleep).  On
   Linux, the ACPI video and AC adapter drivers broadcast events on it;

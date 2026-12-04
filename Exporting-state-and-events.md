@@ -16,6 +16,21 @@ attach with `sysctl_createv()` (keeping a log to tear them down) and
 destroys them at detach (`sysctl_teardown()`).  Per-device tunables
 usually live under `hw.<device>`.
 
+*Names programs parse.*  Some sysctl strings are read by programs,
+not just people, and their format is an interface.  `hw.model` is the
+machine's name for the CPU: system-information tools and libraries
+(fastfetch, neofetch, libuv's `uv_cpu_info`) read it or
+`machdep.cpu_brand`, and FreeBSD, OpenBSD and the other NetBSD ports
+put the CPU's name there.  On x86 the CPU reports
+its own name, the 48-byte **brand string** (CPUID leaves
+`0x80000002`–`0x80000004`, padded with spaces), which `identcpu.c`
+keeps, trimmed at both ends, as `machdep.cpu_brand`.  On amd64,
+`hw.model` is that brand string (or the CPU class when the CPU has no
+brand string).  On i386 it stays "`<vendor> <n>86-class`", because
+programs parse the class from it there (OpenSSL's `Configure` picks
+its `i<n>86` target from it).  A test (`tests/sys/x86/t_hw_model`)
+holds both rules and the trimming.
+
 **Device properties.**  A proplib dictionary per device
 (`device_properties()`), mostly for passing data between kernel parts
 (firmware tables to drivers, a framebuffer's geometry to the console),

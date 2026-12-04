@@ -108,6 +108,28 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`kern/init_main.c`, `configure()`** — `module_init_class(
   MODULE_CLASS_DRIVER)` before `cpu_configure()` (verified on x86: a
   built-in driver's `MODULE_CMD_INIT` runs before PCI matching).
+- **`kern/kern_module.c`, `module_autoload(name, class)`** — loads
+  `<name>/<name>.kmod`; sysctl `kern.module.autoload`; autoloaded
+  modules may be unloaded by the module thread
+  (`MODULE_CMD_AUTOUNLOAD`).  Callers: `miscfs/specfs/spec_vnops.c`
+  (`spec_open`: `cdevsw_getname(major)` on `ENXIO`), `net/if.c`
+  (`if_<type>`), `kern_exec.c`, `kern_syscall.c`, `opencrypto`,
+  `dm(4)`, `npf`.
+- **`kern/subr_autoconf.c`, `config_found(..., CFARGS(.iattr =
+  "name"))`** — children at an interface attribute; a module's
+  `config_init_component()` adds its tables and rescans parents.
+- **Boot loader** ([The boot loader](The-boot-loader)):
+  `lib/libsa/net.c` (`sendrecv`, `net_rto`, `net_rtt_sample`;
+  `LIBSA_NET_MSEC`), `iodesc.h` (`rtt_srtt` ×8, `rtt_var` ×4,
+  `resends`), `ip.c` (`readip` reassembly, 16.5 KB, bitmap of 8-byte
+  units), `nfs.c` (`nfs_rsize_adapt`: 1 KB, +1 KB per 8 clean reads,
+  halve on resend, cap `NFSREAD_SIZE`), `cread.c` (`CREAD_HISTSIZE`
+  ring, `Z_BUFSIZE`), `loadfile_elf32.c` (`.shstrtab` read once),
+  `twiddle.c` (100 ms steps with `getmsecs`);
+  `arch/i386/stand/efiboot/efinet.c` (shared SNP open,
+  `RaiseTPL(TPL_CALLBACK)` around a request, `EVT_TIMER` waits),
+  `efigetsecs.c` (RTC once + TSC calibrated with `Stall`),
+  `eficons.c` (backspace as `SetCursorPosition`; accent via GOP `Blt`).
 
 ### Console
 
@@ -120,6 +142,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
   properties `width`, `height`, `depth`, `linebytes`, `address`;
   `enable_shadowfb`.
 - **`kern/subr_device.c`, `device_properties()`**.
+- **`libexec/getty/main.c`** (top of the tree) — `IF` (`if=`) printed
+  before the first prompt through `putf()` (`%` escapes, `%%`);
+  `subr.c`, `setflags()`: `ONLCR` only with `nl` until the name is
+  read.
+- **`arch/x86/x86/identcpu.c`** — `cpu_brand_string` (CPUID brand,
+  trimmed both ends; sysctl `machdep.cpu_brand`); `hw.model` is it on
+  amd64, the `<n>86-class` string on i386; test
+  `tests/sys/x86/t_hw_model.c`.
 - **`arch/x86/x86/consinit.c`, `consinit()`** — with a bootinfo
   framebuffer, `x86_genfb_cnattach()` (`genfb_machdep.c`; returns -1
   "defer" until UVM is up, so `consinit` runs again), then
@@ -475,6 +505,12 @@ See [CTF](CTF-type-data-for-DTrace).
   with `LINUX_ACPI_SAME` compile-time checks; tags renamed by
   `#define`; `ACPI_HANDLE(dev)` function-like.  `CONFIG_ACPI` is the
   driver's (`amdgpu/kconfig_amdgpu.h`).
+- **`drm2/linux/linux_acpi.c`, `acpi_evaluate_object`,
+  `acpi_evaluate_dsm`** — results copied into `kmalloc` memory
+  (`linux_acpi_to_kmalloc`, internal pointers moved by
+  `linux_acpi_relocate`); `ACPI_FREE` is `kfree` (`acpi.h`).
+  **(gotcha)** ACPICA's `AcpiOsAllocate` is `malloc(M_ACPI)`; the
+  compat `kfree` reads a size header.
 - **`drm2/linux/linux_acpi.c`** — `_DSM` helpers,
   `linux_acpi_companion/handle`, `acpi_dev_get_first_match_dev`, the
   notifier chain; **`linux_pci.c`** finds `pd_ad` with

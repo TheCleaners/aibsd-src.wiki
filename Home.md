@@ -155,7 +155,14 @@ Also in Part III (unnumbered so the numbering below stays stable):
 - **[Booting and kernel modules](Booting-and-kernel-modules)** [written]
   - boot loader to kernel (bootinfo, priming), module sources and
     classes, init order around autoconf, `_MODULE` pitfalls, module
-    properties from `boot.cfg`, Linux module parameters as sysctl
+    properties from `boot.cfg`, Linux module parameters as sysctl;
+    how driver modules load themselves (device open, interface
+    attributes)
+- **[The boot loader](The-boot-loader)** [written]
+  - libsa; network boot that adapts (RFC 6298 retransmission timeout,
+    Karn's rule, AIMD read sizes, IP reassembly); compressed kernels
+    without rereading; efiboot sharing the network with the firmware
+    (TPLs, timer events, TSC clock); the UEFI text console
 - **[The console: wscons, vcons, genfb and DRM](Console-and-display)** [written]
   - the layers, tty window size and `SIGWINCH`, resizing in place,
     drmfb and the DRM console client; at boot, from the firmware's
@@ -207,7 +214,8 @@ Also in Part III (unnumbered so the numbering below stays stable):
     - `drm2netbsd`: evaluating Kbuild, composite objects, NetBSD
       replacements, skipped objects and why
 26. **What was removed and why** [notes]
-    - Legacy DRM (`drmums`), VIA, AGP ioctls; AGP still works for radeon/nouveau
+    - Legacy DRM (`drmums`), VIA, AGP ioctls; the first-generation DRI1
+      drivers and their `drm` module; AGP still works for radeon/nouveau
 27. **Drivers** [todo]
     - i915, amdgpu, radeon, nouveau, vmwgfx; firmware; Rust drivers
       (nova, tyr) and what supporting them would take

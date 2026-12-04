@@ -202,6 +202,29 @@ hardware: have a way in that does not depend on the screen (SSH, a
 serial console, a second GPU).  The sysctl `hw.linux_pci.fail_next_probe`
 makes the next probe fail, to test this path.
 
+## Login on the console: getty and the issue file
+
+init(8) starts getty(8) on each terminal listed in `/etc/ttys`, with a
+`gettytab(5)` entry describing the line.  getty prints the banner and
+the `login:` prompt, reads the name and runs login(1).
+
+The `if=` capability names an **issue file** that getty prints before
+the first prompt (only the first: not again after a failed login), the
+place for a site message or the system's name.  Two rules for writing
+one:
+
+- getty passes each line through `putf()`, which expands `%` escapes
+  as in the `im=` banner (`%h` host name, `%t` terminal, `%d` date,
+  `%s`, `%m`, `%r`, `%v` the uname fields), so a literal `%` must be
+  written `%%`.
+- Before the name is read, getty sets the terminal modes itself
+  (`setflags(0)`), and unless the entry has the `nl` capability,
+  output processing does not turn a newline into carriage return and
+  newline (`ONLCR`); getty sets that only once the name shows how the
+  terminal ends lines.  getty's own messages write `\r\n`
+  explicitly.  So lines in an issue file must end in CR LF, or each
+  line starts where the previous one ended.
+
 ## The display engine: planes, blending, colour
 
 Everything above draws with the CPU into a buffer the display scans

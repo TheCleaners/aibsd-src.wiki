@@ -12,6 +12,7 @@
 **III — The kernel**
 - [Kernel basics](Kernel-programming-basics)
 - [Booting and kernel modules](Booting-and-kernel-modules)
+- [The boot loader](The-boot-loader)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
 - [Devices and drivers](Devices-and-drivers)
 - [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)
