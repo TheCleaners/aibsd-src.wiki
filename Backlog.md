@@ -52,6 +52,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | libudev for compositors | DRM output changes reach drvctl as `device-change` events (`HOTPLUG=1`, ...), but libudev-bsd (pkgsrc) passes on only attach and detach | map `device-change` to udev `change` with the keys as properties (offer upstream) |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
 | Moving the console at run time | the console stays on the display it attached to: the first DRM driver's drmfb, or genfb | a command choosing which display carries the console, as Linux's `con2fbmap` maps consoles to framebuffers; it would also let a GPU driver be unloaded |
+| Console after a failed GPU attach | when a GPU driver that took the console over fails to attach, the compat layer detaches it and reattaches genfb as the console (`linux_pci_give_back`); genfb draws into the firmware's framebuffer, so the console is visible again only if the driver had not yet changed the mode or the scan-out address; otherwise the machine runs with a dark console | the failed driver's teardown restores the display state it found (mode, scan-out address) before genfb takes over, or the console waits for the driver's display to be up before moving off genfb |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
@@ -186,6 +187,12 @@ The CTF tools are illumos's, with a BTF-based merge
   overlay planes (the `-i` box composed by the display engine through
   a plane's `alpha` property) are not exercised by any test yet.
 - **drmfb(4)** has no manual page.
+- **netcons**: only rge(4) provides the `nco_send`/`nco_poll`
+  hooks; the configuration comes only from the x86 boot loader's
+  bootinfo (no sysctl or boot flag on other ports); there is no
+  netcons(4) manual page yet, although the header and boot loader
+  comments refer to one; and the receiving and signing tools are not
+  in the tree ([Console and display](Console-and-display#the-network-console-output-that-survives-a-hang)).
 - **Leak checks** for driver load/unload cycles: pool counters
   (`vmstat -m`) are too noisy with per-CPU caches; a kernel with
   allocation tracking would give a definite answer.

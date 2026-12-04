@@ -34,10 +34,119 @@ a list of *IP blocks* with common hooks (`early_init`, `sw_init`,
 
 **The lesson:** large hardware is a network of cooperating agents, and
 the driver mostly coordinates them -- boots them in the right order
-(the PSP first, because it authenticates everyone else's firmware),
+(the PSP before the other firmware-running engines, because it
+authenticates everyone else's firmware),
 hands them work, and recovers them when one fails.  The 98
 per-generation files in `amdgpu/` show how a vendor versions hardware
 interfaces without dropping old chips.
+
+## Discovery and the order of IP blocks
+
+On current GPUs the combination of engine versions is not in a table
+in the driver but in an *IP discovery* binary the GPU's firmware
+leaves behind: at a fixed distance below the top of VRAM on a discrete
+GPU (read through `amdgpu_device_vram_access`, before VRAM is mapped),
+or in reserved system memory on an APU, whose VRAM size register reads
+0 (`memremap` of the reserved range).  A file,
+`amdgpu/ip_discovery.bin`, can stand in for it.
+`amdgpu_discovery_set_ip_blocks` turns the table into the IP block
+list, in an order that encodes the dependencies:
+
+| Order | Block | Why there |
+|---|---|---|
+| 1 | common (`nv_common`, `soc21_common`, ...) | registers every other block uses |
+| 2 | GMC (`gmc_v*`) | memory controller: nothing else has addresses before it |
+| 3 | IH (`*_ih`) | interrupt ring, so later blocks can be told when work is done |
+| 4 | PSP | security processor: loads and authenticates the rest's firmware |
+| 5 | SMU | power and clocks, its firmware loaded by the PSP |
+| 6 | DCN (`dm`) | display |
+| 7 | GFX, SDMA | the compute and copy engines |
+| 8 | VCN, JPEG, MES, ... | media and scheduling |
+
+`hw_init` runs in this order and teardown in reverse, so a block may
+rely on everything above it in the table.  (In an SR-IOV guest the PSP
+moves ahead of IH.)
+
+## The security processor: a mailbox, then a ring
+
+The PSP (Platform Security Processor) is an ARM core that holds the
+keys: it checks the signature of every other engine's firmware before
+that engine may run it, and it owns the *Trusted Memory Region*, a
+range of graphics memory the other engines' firmware lives in and the
+CPU may not touch.  The driver talks to it in two stages, both visible
+in `amdgpu_psp.c` and the per-version `psp_v*_0.c`.
+
+**Mailbox registers.**  The PSP's MP0 block exposes a set of
+32-bit message registers, `C2PMSG_n` ("CPU to PSP message"), that both
+sides read and write.  Each version file says which register means
+what; for `psp_v13_0.c`:
+
+| Register | Use |
+|---|---|
+| `C2PMSG_35` | bootloader command; bit 31 set when the bootloader is ready |
+| `C2PMSG_36` | bootloader argument: address of the image to load, in MiB |
+| `C2PMSG_81` | non-zero once the secure OS (sOS) is running |
+| `C2PMSG_64` | ring command; the sOS sets bit 31 (response) when done, with a status in the low bits |
+| `C2PMSG_69`, `70` | ring address, low and high 32 bits (an MC address) |
+| `C2PMSG_71` | ring size |
+| `C2PMSG_67` | ring write pointer, in dwords |
+
+Every exchange is a register write followed by `psp_wait_for`, which
+polls a register until `(value & mask) == expected` or about
+`usec_timeout` microseconds pass, and returns `-ETIME`.
+
+**Booting the PSP** (`psp_hw_start`).  On a discrete GPU the PSP
+starts with only its boot ROM and bootloader.  The driver copies each
+image into a private buffer (`psp_copy_fw`), writes its address to
+`C2PMSG_36` and a load command to `C2PMSG_35`, and waits for bit 31:
+the key database (kdb), the SPL table, the system driver, then the
+secure OS itself, plus whatever optional drivers the firmware file
+carries.  An APU's PSP is part of the CPU's own security processor
+and its secure OS is already running when the operating system starts;
+`C2PMSG_81` reads non-zero, every bootloader step returns at once, and
+the firmware file holds only a table of contents (TOC) and the trusted
+applications (`psp_v13_0_init_microcode` picks `toc` rather than
+`sos` for APU versions).
+
+**The ring.**  With the sOS up, the driver waits for `C2PMSG_64` to
+show it ready, writes the ring's address and size to `C2PMSG_69..71`
+and the "initialise ring" command to `C2PMSG_64`, and waits for the
+response bit.  From then on commands go through the *KM ring*
+(`psp->km_ring`, once called GPCOM), a buffer in graphics memory of
+64-byte frames (`struct psp_gfx_rb_frame`).  `psp_cmd_submit_buf`:
+
+1. copies the command (`struct psp_gfx_cmd_resp`) into the shared
+   command buffer;
+2. takes the next fence value and writes a frame holding the command
+   buffer's MC address, the fence buffer's MC address and that value
+   (`psp_ring_cmd_submit`);
+3. flushes HDP and advances the write pointer in `C2PMSG_67` by one
+   frame;
+4. polls the fence buffer (invalidating HDP before each read) until
+   the PSP has written the fence value there, or `psp_timeout` polls
+   pass;
+5. reads the response, whose `status` field the PSP fills in.
+
+All three buffers are addressed by MC address, so the PSP reaches them
+through the memory controller while the CPU uses its own mapping of the
+same bytes ([three addresses](#memory-is-the-hard-part)).
+
+**Two kinds of failure.**  A response with a non-zero `status` means
+the PSP read the command and refused it.  A timeout with the status
+still 0 means the PSP never wrote back: it never saw the frame, or its
+writes did not land where the CPU looks.  The first is a question about
+the command and the firmware; the second is a question about the path:
+the ring and fence addresses, the memory they are in, and the order in
+which the CPU's writes become visible.
+
+**The TMR.**  The first command on the ring decides the trusted memory
+region.  Where the firmware has a TOC, the driver sends `LOAD_TOC`
+with it, and the PSP answers with the TMR size the listed firmware
+needs (`psp_load_toc` inside `psp_tmr_init`).  The driver allocates
+a buffer of that size, naturally aligned, and hands it over with
+`SETUP_TMR` (`psp_tmr_load`), giving both its MC and physical address.
+After that every engine's firmware is loaded with `LOAD_IP_FW`
+commands, each placed by the PSP inside the TMR.
 
 ## Work is asynchronous: rings, doorbells, fences
 
@@ -92,6 +201,70 @@ is used again.  That is TTM's job (`drmkms_ttm`), and it is why mappings
 must be revocable: a process that mapped a buffer must not keep
 reaching the old copy after a move ([Memory and
 DMA](Memory-and-DMA#taking-mappings-back)).
+
+**Three addresses for one byte.**  A byte of VRAM has an address in
+the GPU's memory controller (an *MC address*, between
+`gmc.vram_start` and `gmc.vram_end`, what the GPU's own engines and
+page tables use), a physical address on the CPU's side, and, once
+mapped, a kernel virtual address.  `gmc.aper_base` is the physical
+address of the start of VRAM as the CPU sees it, so for VRAM the CPU
+can reach
+
+    CPU physical = gmc.aper_base + (MC address - gmc.vram_start)
+
+What `aper_base` is depends on the kind of GPU (`gmc_v*_mc_init`):
+
+- **A discrete GPU**: VRAM sits behind BAR 0, so `aper_base` is the
+  BAR's address and `visible_vram_size` its length.  The driver tries
+  to resize the BAR to cover all VRAM first
+  (`amdgpu_device_resize_fb_bar`); where that fails, only the first
+  `visible_vram_size` bytes are reachable by the CPU, and buffers the
+  CPU must touch are placed there.
+- **An APU** (x86, not passed through to a guest): "VRAM" is a
+  carve-out of system RAM that the firmware reserves at boot, and the
+  memory controller registers say where (`get_mc_fb_offset`, the
+  `GCMC_VM_FB_OFFSET` register).  `aper_base` becomes that physical
+  address and the aperture is the whole carve-out; BAR 0 is not used to
+  reach it.  The carve-out is not RAM to the kernel: it is not in
+  `mem_clusters`, so the [direct map](Page-tables-TLBs-and-memory-types#the-direct-map)
+  leaves it out and no write-back alias exists.  That is also why
+  `ioremap` may map it: the compat `ioremap*` refuse ranges that are
+  RAM in the direct map (`linux_range_is_ram` in `linux_page.c`).
+
+`amdgpu_ttm_init` maps the aperture once, write-combining
+(`ioremap_wc` → `pmap_kenter_pa(..., PMAP_WRITE_COMBINE)` → `PGC_WC`,
+see [memory types](Page-tables-TLBs-and-memory-types#memory-types)),
+into `mman.aper_base_kaddr`.  TTM's `io_mem_reserve` hook then gives a
+VRAM buffer its CPU address: the bus offset is always
+`aper_base + offset`, and the kernel pointer `aper_base_kaddr +
+offset` is filled in only for buffers placed with
+`TTM_PL_FLAG_CONTIGUOUS`, since only a contiguous buffer is one
+straight run of the aperture.  Kernel-internal buffers
+(`amdgpu_bo_create_reserved`, used for rings, fences, firmware) are
+always created contiguous; others are mapped page by page through
+TTM.
+
+**Write-combining and ordering.**  WC writes go into the CPU's
+write-combining buffers and reach memory in bursts, in no promised
+order and not at once.  Before the GPU may read what the CPU wrote (a
+command, a ring's write pointer, a fence value it is told to compare),
+the CPU must drain those buffers: a store fence (`wmb()`, `sfence` on
+x86) or an uncached access such as a register write, which on x86
+drains them too.  The reverse direction matters as much: a WC mapping
+is not cached for reads, so the CPU sees the GPU's writes to VRAM
+without a cache flush, but only once the GPU has pushed them out of
+its own caches.
+
+**HDP.**  On a discrete GPU, CPU accesses through the BAR pass through
+the GPU's Host Data Path, which has a small cache and write queue of
+its own.  The driver flushes it after the CPU writes data the GPU is
+about to use (`amdgpu_device_flush_hdp`, or a ring packet emitted
+before the work, `emit_hdp_flush`), and invalidates it before the CPU
+reads results.  On an x86 APU the CPU reaches the carve-out directly
+as RAM, not through the BAR, so there is no HDP in the path and
+`amdgpu_device_flush_hdp` returns at once; the same holds for a GPU
+connected to the CPU over a coherent fabric (`xgmi.connected_to_cpu`,
+mapped cached with `ioremap_cache`).
 
 **Memory types.**  Whether the CPU caches a page is decided per mapping,
 and must agree between mappings: the GPU reads RAM without snooping the

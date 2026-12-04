@@ -225,6 +225,97 @@ one:
   explicitly.  So lines in an issue file must end in CR LF, or each
   line starts where the previous one ended.
 
+## The network console: output that survives a hang
+
+When a machine hangs hard or resets itself, the useful text is the last
+few lines the kernel printed, and the usual ways of keeping them fail
+exactly then.  A screen is gone if the failing driver owned it.  Copying
+`dmesg` to a file server from user space needs the scheduler, the
+network stack, NFS and a running process: it stops at the first hang,
+and whatever was printed after the last copy is lost.  A serial port
+works but needs a cable and a port the machine may not have.
+
+netcons (`sys/net/netcons.c`, options `NETCONS` or `NETCONS_NOAUTH`)
+sends console output over Ethernet **as it is printed**, from the
+printing context, without the network stack:
+
+- **The tap.**  `cnputc` (`sys/dev/cons.c`) hands every console
+  character to `cn_tap` as well as to the console device.  netcons
+  appends it to a 64 KiB ring under a spin lock at high IPL; a newline
+  triggers a flush.
+- **The frame.**  The flush builds a complete Ethernet + IPv4 + UDP
+  frame itself and gives it straight to the driver's `nco_send` hook:
+  no mbufs, no routing, no ARP table, no soft interrupts.  Lines go from
+  port 6665 to port 6666, by default as broadcasts with source
+  `0.0.0.0` and destination `255.255.255.255` (as DHCP sends before it
+  has an address), so the kernel needs no IP address of its own.
+  Configured with one host, the IP header stays the same and only the
+  Ethernet destination becomes that host's address, given (`mac=`) or
+  learned with an ARP request netcons sends itself; a receiver would
+  drop unicast IP from source 0.0.0.0.
+- **The datagram.**  Each one starts with a line
+  `netcons <mac> <seq> <nonce>`: the sender's address, a sequence
+  number counting datagrams (a gap means lost datagrams) and a nonce
+  new each boot (a change means a reboot).  The text after it is whole
+  lines where possible.  Any program receiving UDP on port 6666 reads
+  it.
+- **The start of the boot.**  When the driver registers
+  (`netcons_register`), the ring is seeded with the kernel message
+  buffer, so the receiver sees the boot from its first line.  Text
+  waits in the ring until the interface is running and has a link, and
+  a callout retries every half second; on a machine that boots over
+  the network the kernel brings the interface up to mount its root, so
+  output starts before init does.  If the ring overruns, the oldest
+  text is lost, not the newest.
+- **In ddb and panic.**  `netcons_forcing()` is true in ddb and after a
+  panic, when the other CPUs are stopped: the driver then sends even if
+  its lock is held, and if the transmit ring is full netcons polls it
+  (`nco_poll`) until there is room.
+
+**What a driver provides** (`struct netcons_ops` in
+`net/netcons.h`): `nco_send`, which queues one frame from buffers of
+its own (rge(4) keeps eight preallocated, DMA-loaded 2 KiB buffers
+beside its mbuf transmit path), and `nco_poll`, which processes the
+receive and transmit rings without interrupts.  Both may be called in
+any context, at any IPL, possibly from inside the driver's own locked
+code on the same CPU, so they must never sleep or spin on a lock:
+they `mutex_tryenter` and return `EBUSY` when the driver is busy, and
+netcons tries again later.  The ring indices they share with the
+normal transmit path are therefore taken under the driver's lock on
+both paths.  The driver also offers every received frame to
+`netcons_input` before the stack sees it and calls `netcons_intr` at
+the end of its interrupt handler, with no locks held.
+
+**Commands.**  netcons accepts commands in UDP datagrams to port 6666,
+handled in the driver's interrupt handler, so they work while soft
+interrupts, the network stack or the scheduler are stuck: `ping`,
+`reset` (reset at once, no shutdown), `ddb` (enter the kernel
+debugger) and `input <text>` (console input, which ddb reads through
+`cn_tapgetc`).  A command datagram is
+
+    netcons-cmd <nonce> <seq> <signature>
+    <command>
+
+and is accepted only if the nonce is this boot's (taken from the
+output), the sequence number is larger than any accepted before
+(no replay), and the signature is an Ed25519 signature of
+`<nonce> <seq> <command>` by the configured key, checked with
+libsodium's verifier built into the kernel (`libsodium_sign`).
+Anything that does not check out is dropped without a reply.  Without
+a key, commands are refused.  `NETCONS_NOAUTH` builds netcons without
+the crypto and accepts unsigned commands, and so does the `noauth`
+word: then anyone on the segment can reset the machine, and the kernel
+says so when it starts.  `reset` and `ddb` are only noted in
+`netcons_input` (called with the driver's locks held) and acted on in
+`netcons_intr`.
+
+**Configuration** comes from the boot loader on x86: a `netcons`
+command or boot.cfg(5) line whose words go to the kernel unchanged in
+a `BTINFO_NETCONS` bootinfo record: `off`, `broadcast`, a host address,
+`mac=xx:xx:xx:xx:xx:xx`, `key=` (64 hex digits, or the base64 part of
+an OpenSSH `ssh-ed25519` public key) and `noauth`.  The first
+interface whose driver registers carries the console.
+
 ## The display engine: planes, blending, colour
 
 Everything above draws with the CPU into a buffer the display scans

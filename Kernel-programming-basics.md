@@ -154,6 +154,90 @@ already fired (its function may be running), while `callout_halt()`
 waits for a running function to finish.  Linux's `del_timer_sync` and
 `hrtimer_cancel` wait; `hrtimer_try_to_cancel` does not.
 
+### Out of an interrupt handler
+
+A hard interrupt handler runs on whatever thread it interrupted, with
+interrupts at its IPL blocked: it may not sleep, because there is no
+thread of its own to put to sleep, and it may not wait for anything
+that needs a thread or a lower IPL to make progress.  That rules out
+more than the obvious `kmem_alloc(KM_SLEEP)` and condvar waits:
+
+- `callout_halt()` waits for a callout running on another CPU, which
+  sleeps (it `KASSERT`s `!cpu_intr_p()`);
+- `workqueue_wait()`, `xc_wait()`, `pserialize_perform()`, taking an
+  adaptive mutex that may be held, detaching devices;
+- any function that calls one of these, however deep: a driver's
+  "reinitialize the chip" path typically stops its timers and waits for
+  them, so it cannot run from the handler either.
+
+The pattern is to note the event in the handler and do the work in a
+thread:
+
+```c
+/* attach */
+workqueue_create(&sc->sc_reset_wq, device_xname(self), foo_reset_work,
+    sc, PRI_NONE, IPL_NET, WQ_MPSAFE);
+
+/* interrupt handler */
+if (status & FOO_ISR_SYSTEM_ERR) {
+	/* only one queued at a time: a work item must not be enqueued twice */
+	if (atomic_swap_uint(&sc->sc_reset_pending, 1) == 0)
+		workqueue_enqueue(sc->sc_reset_wq, &sc->sc_reset_work, NULL);
+}
+
+/* work: thread context, may sleep */
+static void
+foo_reset_work(struct work *wk, void *arg)
+{
+	struct foo_softc *sc = arg;
+	struct ifnet *ifp = &sc->sc_ec.ec_if;
+
+	mutex_enter(&sc->sc_lock);
+	atomic_swap_uint(&sc->sc_reset_pending, 0);
+	if (ifp->if_flags & IFF_RUNNING)
+		foo_init_locked(sc);		/* stops the callout, waits */
+	mutex_exit(&sc->sc_lock);
+}
+
+/* detach: wait for queued work, then destroy */
+workqueue_wait(sc->sc_reset_wq, &sc->sc_reset_work);
+workqueue_destroy(sc->sc_reset_wq);
+```
+
+- A `struct work` may be on a queue only once: the flag keeps a second
+  interrupt from enqueuing it again before it has run.  The work clears
+  the flag first, so an event during the work queues it again.
+- The work rechecks the state (`IFF_RUNNING`) under the lock: the
+  interface may have been stopped between the interrupt and the work.
+- The workqueue's IPL (`IPL_NET`) is the highest IPL from which work is
+  enqueued; `WQ_MPSAFE` runs the work without the kernel lock.
+- Detach must wait for the work and destroy the queue before freeing
+  the softc the work uses.
+- softint(9) is the alternative for short work that must not sleep
+  either but should leave hard-interrupt context (lower IPL, no
+  interrupted thread underneath); it cannot help when the work sleeps.
+
+### `callout_halt` and its interlock
+
+`callout_halt(c, interlock)` stops a callout and, if its function is
+running on another CPU, waits for it to return.  Stopping a callout
+while holding the lock the callout function takes deadlocks: the
+function waits for the lock, and the caller waits for the function.
+The second argument breaks the cycle: if `callout_halt` has to wait, it
+releases `interlock` (which the caller must hold), sleeps until the
+function has returned, and takes `interlock` again before returning
+(`callout_wait()` in `kern_timeout.c`).  So a driver whose tick
+function takes `sc_lock` stops it with
+
+```c
+callout_halt(&sc->sc_tick, &sc->sc_lock);	/* sc_lock held */
+```
+
+and must assume, after the call, that anything `sc_lock` protects may
+have changed while it was released.  With `NULL`, the caller must not
+hold any lock the callout takes.  Neither form is allowed in interrupt
+context.
+
 ## Atomics and memory ordering
 
 Two problems hide behind "lock-free" code, and both bite.

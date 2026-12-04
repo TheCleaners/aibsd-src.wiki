@@ -73,6 +73,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `MUTEX_NO_SPIN_ACTIVE_P(curcpu())` (`sys/mutex.h`; `ci_mtx_count` is
   minus the number of spin mutexes held, maintained in the MI
   `kern/kern_mutex.c`) and `curlwp->l_nopreempt == 0`.
+- **`kern/kern_timeout.c`, `callout_halt()`** — `KASSERT(!cpu_intr_p())`;
+  if the callout runs on another CPU, `callout_wait()` drops the
+  `interlock` mutex, sleeps on the callout CPU's sleep queue and takes
+  the interlock again.
+- **`dev/pci/if_rge.c`** — system-error interrupt deferred to a
+  per-device workqueue (`rge_reset_work`, `sc_reset_pending` flag,
+  `workqueue_wait`/`workqueue_destroy` in detach);
+  `callout_halt(&sc->sc_timeout, &sc->sc_lock)` in `rge_stop_locked`.
 
 ### Autoconf and device events
 
@@ -170,6 +178,21 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `linux_pci_driver_match()` refuses functions whose probe failed;
   `linux_pci_give_back` detaches and rescans so genfb returns;
   sysctl `hw.linux_pci.fail_next_probe` (testing).
+- **`dev/cons.c`** — `cn_tap` (gets every character `cnputc` prints)
+  and `cn_tapgetc` (a second input source `cngetc` asks first).
+- **`net/netcons.c`, `net/netcons.h`** — network console: output ring
+  (`netcons_putc`, `netcons_flush` builds Ethernet/IP/UDP frames),
+  `netcons_input` (commands, ARP replies), `netcons_intr` (reset, ddb),
+  `netcons_configure` (words from `BTINFO_NETCONS`), driver hooks
+  `struct netcons_ops`; options in `net/files.net`.  Ed25519 verify:
+  `external/isc/libsodium/conf/files.libsodium` attribute
+  `libsodium_sign`, `src/sodium_sign.c`.
+- **`dev/pci/if_rge.c`** — `rge_netcons_send` (own DMA buffers,
+  `txq_ncbuf`, `sc_nc_busy`), `rge_netcons_poll`; ring indices under
+  `sc_lock` in `rge_start`.
+- **`arch/i386/stand/lib/exec.c`, `netcons_set()`; `bootmenu.c`;
+  `efiboot/boot.c`** — the boot loader's `netcons` command and boot.cfg
+  line, passed on as `struct btinfo_netcons` (`x86/include/bootinfo.h`).
 
 ### PCI and firmware
 
@@ -342,8 +365,10 @@ See [CTF](CTF-type-data-for-DTrace).
   `pmap_enter_ma`.
 - **`arch/x86/x86/pmap.c`** — `pat_init()` (PAT slots: WB, WC, UC-,
   UC), `pmap_pat_flags()` (`PMAP_WRITE_COMBINE` → `PGC_WC`, ...),
-  `pmap_init_directmap()` (amd64 direct map of 0..end of RAM in 2 MiB
-  `PTE_PS` pages, write-back; covers PCI holes below the end of RAM),
+  `pmap_init_directmap()` (amd64 direct map, write-back, of the RAM in
+  `mem_clusters` only: 2 MiB `PTE_PS` pages where a whole 2 MiB is RAM,
+  4 KiB pages where part of it is (`pmap_directmap_ram_in()`); holes and
+  firmware-reserved ranges are left out),
   `pmap_changeprot_local()` (changes write permission only; no
   attribute change exists).
 - **Linux 7.3 `amd/amdgpu/amdgpu_object.c`, `amdgpu_bo_support_uswc()`**
@@ -499,6 +524,29 @@ See [CTF](CTF-type-data-for-DTrace).
   `libdtrace`'s ([Backlog](Backlog#build-tooling)).
 
 ## DRM compat layer (`sys/external/bsd/{common,drm2}`)
+
+- **amdgpu (Linux 7.3, MIT), memory as the CPU sees it** —
+  `gmc_v10_0.c`, `gmc_v10_0_mc_init()` (`aper_base` = BAR 0, or the
+  carve-out from `get_mc_fb_offset()` on an x86 APU);
+  `amdgpu_ttm.c`, `amdgpu_ttm_init()` (`ioremap_wc` of the aperture
+  into `mman.aper_base_kaddr`), `amdgpu_ttm_io_mem_reserve()`
+  (kernel pointer only for `TTM_PL_FLAG_CONTIGUOUS`);
+  `amdgpu_gmc.c`, `amdgpu_gmc_vram_mc2pa()`; `amdgpu_device.c`,
+  `amdgpu_device_flush_hdp()`/`_invalidate_hdp()` (no-ops on x86 APUs).
+- **amdgpu, PSP** — `amdgpu_psp.c`: `psp_hw_start()` (bootloader
+  steps, ring, TMR), `psp_cmd_submit_buf()` (fence poll),
+  `psp_ring_cmd_submit()` (64-byte `psp_gfx_rb_frame`),
+  `psp_load_toc()`, `psp_tmr_init()`, `psp_wait_for()`;
+  `psp_v13_0.c`: mailbox registers `C2PMSG_35/36/64/67/69/70/71/81`;
+  `psp_gfx_if.h`: command IDs.  `amdgpu_discovery.c`,
+  `amdgpu_discovery_set_ip_blocks()` (IP block order),
+  `amdgpu_discovery_init()` (table from VRAM, system memory or file).
+- **`drm2/linux/linux_page.c`** — `linux_ioremap_mode()` refuses RAM
+  (`linux_range_is_ram()`), maps with `pmap_kenter_pa` and the cache
+  mode (`ioremap_wc` → `PMAP_WRITE_COMBINE`).
+- **`drm2/linux/linux_acpi.c`, `unregister_acpi_notifier()`** —
+  returns `-ENOENT` for a block not on the chain (failed attaches
+  unregister what they never registered).
 
 - **`drm2/include/linux/acpi.h`** — `LINUX_ACPI` (kernel: `NACPICA`;
   module: x86 and aarch64); twin structures `linux_acpi_object` etc.

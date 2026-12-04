@@ -123,6 +123,11 @@ so give every image variant the same file list and vary only the
 contents; and after a reinstall the DHCP server keeps the old lease
 too — take the newest one for the VM's MAC address.
 
+On real machines, when a test may hang or reset the machine, run a
+kernel with the [network console](Console-and-display#the-network-console-output-that-survives-a-hang)
+and a receiver on another host: the last lines arrive however the
+machine dies, which log copies from user space do not promise.
+
 ### Device tests
 
 Not everything can run in a rump kernel: a DRM driver needs the real

@@ -96,6 +96,23 @@ Convert at the boundary (in glue), never inside upstream code.
   original (the ACPI results below), or give the caller a matching
   free function.  The failure is a `kmem_free` size mismatch or
   corrupted memory far from the cause.
+- **Teardown tolerates half-initialised state.**  Linux drivers often
+  have one teardown path, not one per failure point: when
+  `amdgpu_driver_load_kms` fails anywhere in `amdgpu_device_init`, it
+  calls `amdgpu_driver_unload_kms`, which runs every `*_fini` --
+  including `amdgpu_acpi_fini`, whose `unregister_acpi_notifier` gets a
+  block that `amdgpu_acpi_init` never registered.  This works on Linux
+  because its undo functions accept what was never done: `kfree(NULL)`,
+  `iounmap(NULL)`, `cancel_work_sync` on idle work, and
+  `blocking_notifier_chain_unregister` of an absent block, which returns
+  `-ENOENT`.  A compat function that asserts the opposite turns every
+  failed attach into a panic in the cleanup, hiding the original error.
+  So compat undo functions search before they remove and treat "not
+  there" as a result, not an error (`unregister_acpi_notifier` in
+  `linux_acpi.c` walks the chain and returns `-ENOENT`).  The same
+  holds for the order of teardown: an `_fini` may run before its
+  `_init` ever ran, so a NULL pointer or a zeroed structure must mean
+  "nothing to undo".
 
 ## Reading GPL sources
 

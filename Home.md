@@ -96,7 +96,9 @@ pointers, to be written out.
 
 8. **[Kernel programming basics](Kernel-programming-basics)** [written]
    - Execution contexts and "may I sleep here?"; KNF, `KASSERT`,
-     `DIAGNOSTIC`; NetBSD positive vs Linux negative errnos
+     `DIAGNOSTIC`; NetBSD positive vs Linux negative errnos; what an
+     interrupt handler may not do, deferring to a workqueue,
+     `callout_halt` and its interlock
 9. **Synchronization** (in [kernel basics](Kernel-programming-basics)) [written]
    - `mutex(9)` adaptive vs spin, IPLs, `MUTEX_NODEBUG` and LOCKDEBUG;
      `condvar(9)`; `pserialize(9)`, `psref(9)`, `localcount(9)`, RCU
@@ -167,7 +169,8 @@ Also in Part III (unnumbered so the numbering below stays stable):
   - the layers, tty window size and `SIGWINCH`, resizing in place,
     drmfb and the DRM console client; at boot, from the firmware's
     framebuffer to DRM (early console, match priorities, probe after
-    root, takeover and give-back)
+    root, takeover and give-back); the network console (output as
+    UDP from the printing context, signed commands)
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 
@@ -223,8 +226,10 @@ Also in Part III (unnumbered so the numbering below stays stable):
     - Every stand-in, what replacing it takes; core changes; gates
       before real hardware
 29. **[GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)**
-    - A GPU as many processors; rings, doorbells and fences
-    - Memory domains, memory types and the GPU's own MMU
+    - A GPU as many processors; IP discovery and block order; the PSP's
+      mailbox, ring and trusted memory region; rings, doorbells and fences
+    - Memory domains, how the CPU reaches VRAM (BAR or APU carve-out,
+      write-combining, HDP), memory types and the GPU's own MMU
     - Failure handling; code shared across operating systems; what
       porting it teaches; a reading order
 
