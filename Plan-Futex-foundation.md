@@ -116,9 +116,11 @@ acceptance list.
 ## Order
 
 1. Mutexes: shared representation, robust list, consistent, clock
-   lock; tests.
+   lock; tests.  Done; it needed a kernel fix first: a shared futex key
+   on anonymous shared memory now names the amap and slot, not the
+   page's anon, whose extra reference made writes copy the page.
 2. Condition variables; `pthread_cond_clockwait` for both
-   representations; tests.
+   representations; tests.  Done.
 3. Reader-writer locks and barriers; tests.
 4. `sem_clockwait` (kernel and librt).
 5. Headers, `sysconf`, option macros; conformance rerun.
