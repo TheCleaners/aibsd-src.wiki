@@ -101,8 +101,11 @@ image into a private buffer (`psp_copy_fw`), writes its address to
 `C2PMSG_36` and a load command to `C2PMSG_35`, and waits for bit 31:
 the key database (kdb), the SPL table, the system driver, then the
 secure OS itself, plus whatever optional drivers the firmware file
-carries.  An APU's PSP is part of the CPU's own security processor
-and its secure OS is already running when the operating system starts;
+carries.  An APU has no PSP of its own: its GPU talks to the
+platform security processor of the whole chip, the same one that
+provides the firmware TPM and appears as the crypto coprocessor's PCI
+function beside the GPU.  Its secure OS is already running when the
+operating system starts;
 `C2PMSG_81` reads non-zero, every bootloader step returns at once, and
 the firmware file holds only a table of contents (TOC) and the trusted
 applications (`psp_v13_0_init_microcode` picks `toc` rather than
@@ -133,8 +136,9 @@ same bytes ([three addresses](#memory-is-the-hard-part)).
 
 **Two kinds of failure.**  A response with a non-zero `status` means
 the PSP read the command and refused it.  A timeout with the status
-still 0 means the PSP never wrote back: it never saw the frame, or its
-writes did not land where the CPU looks.  The first is a question about
+still 0 means the CPU never saw an answer: the PSP never saw the frame,
+its writes did not land where the CPU looks, or the CPU's reads do not
+reach memory ([below](#why-the-registers-work-and-the-memory-does-not)).  The first is a question about
 the command and the firmware; the second is a question about the path:
 the ring and fence addresses, the memory they are in, and the order in
 which the CPU's writes become visible.
@@ -147,6 +151,68 @@ a buffer of that size, naturally aligned, and hands it over with
 `SETUP_TMR` (`psp_tmr_load`), giving both its MC and physical address.
 After that every engine's firmware is loaded with `LOAD_IP_FW`
 commands, each placed by the PSP inside the TMR.
+
+
+### Why the registers work and the memory does not
+
+The PSP protocol has two halves that reach the CPU in different ways:
+
+- **The mailbox** (`C2PMSG_*`) is MMIO in the GPU's register BAR, which
+  the driver maps uncached.  Every read goes to the device, so a
+  handshake that writes a register and polls another (ring creation,
+  the bootloader steps) works whatever the CPU's caches do.
+- **The ring, the command buffer and the fence** are ordinary graphics
+  memory: on a discrete GPU VRAM behind the BAR, on an APU the DRAM
+  carve-out, both mapped write-combining.  The CPU writes the frame and
+  the command, the PSP reads them; the PSP writes the response and the
+  fence value, and the CPU *polls the fence by reading memory*.
+
+The CPU's writes reach memory under any memory type except a broken
+one, so the PSP always gets the command.  The CPU's reads see the
+PSP's answer only if the mapping is not cacheable for reads.  On a
+discrete GPU the aperture is in the PCI window (MTRR UC), so even a
+wrong PAT slot gives UC and the poll works.  On an APU the carve-out is
+DRAM below `TOM2`, MTRR type WB, and the mapping's type is whatever the
+polling CPU's PAT makes of the WC slot: WC if that CPU's PAT was
+programmed, WT if it still has the power-on table
+([per-CPU PAT](Page-tables-TLBs-and-memory-types#the-pat-is-per-cpu)).
+Under WT the first poll caches the fence line before the PSP has
+written it, and every later poll returns that line: the command
+"times out with status 0" although the PSP finished it at once, and the
+response status read through the same mapping is stale as well.  The
+register half of the protocol keeps working throughout, which is what
+makes the failure look like a firmware problem.
+
+`C2PMSG_81` and similar status registers advance as the PSP works, not
+with time, so they show whether it is busy, not how long anything
+took.
+
+### Debugging a device that "never answers"
+
+Rules that generalise beyond the PSP:
+
+- **When the device-visible state is identical and only the result
+  differs** (same firmware, same commands, same addresses, compared
+  against another operating system's dump), suspect the memory type of
+  the *CPU's* mapping: the PTE's PAT/PCD/PWT bits, the PAT MSR **of the
+  CPU that ran the code**, the MTRRs and, on AMD, `TOM2` and `SYSCFG`.
+  Reading the PAT on one CPU proves nothing about another; read it on
+  each with a cross-call (`xc_broadcast`) running `rdmsr(MSR_CR_PAT)`.
+- **Log `cpu_index(curcpu())` in every diagnostic.**  A kernel thread
+  may run attach on any CPU and move at every sleep in a poll loop.
+  Results that vary from boot to boot, or that a delay seems to fix,
+  may be varying by CPU; a table of outcome against CPU shows it at
+  once.  With DTrace, `fbt::psp_ring_cmd_submit:entry { printf("%d",
+  cpu); }` records it without rebuilding ([DTrace](CTF-type-data-for-DTrace)).
+- **A cache flush before the doorbell cannot fix stale reads.**  `wbinvd`
+  or `clflush` before telling the device to go removes lines that exist
+  *then*; the stale line is created by the polling reads afterwards.
+  If reads must see device writes, the mapping must not be cacheable
+  for reads, or each read must be preceded by an invalidation of that
+  line.
+- **Registers and memory are different paths.**  A working register
+  handshake says nothing about whether shared memory is coherent;
+  test both.
 
 ## Work is asynchronous: rings, doorbells, fences
 

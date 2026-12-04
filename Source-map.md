@@ -364,13 +364,27 @@ See [CTF](CTF-type-data-for-DTrace).
   `pmap_enter_default`) fails to link from a module; call
   `pmap_enter_ma`.
 - **`arch/x86/x86/pmap.c`** — `pat_init()` (PAT slots: WB, WC, UC-,
-  UC), `pmap_pat_flags()` (`PMAP_WRITE_COMBINE` → `PGC_WC`, ...),
+  UC; writes only the MSR of the CPU it runs on), `pmap_pat_flags()` (`PMAP_WRITE_COMBINE` → `PGC_WC`, ...),
   `pmap_init_directmap()` (amd64 direct map, write-back, of the RAM in
   `mem_clusters` only: 2 MiB `PTE_PS` pages where a whole 2 MiB is RAM,
   4 KiB pages where part of it is (`pmap_directmap_ram_in()`); holes and
   firmware-reserved ranges are left out),
   `pmap_changeprot_local()` (changes write permission only; no
   attribute change exists).
+- **Who programs the PAT** — `amd64/amd64/machdep.c`,
+  `init_x86_64()` (boot CPU, before `consinit`); `x86/x86/cpu.c`,
+  `cpu_attach()` (primary only: it runs on the boot CPU for every
+  processor) and `cpu_hatch()` (each secondary, on itself, after
+  `cpu_probe`); `x86/acpi/acpi_wakeup.c`, `acpi_md_sleep()` (boot CPU)
+  and `acpi_cpu_sleep()` (others) on resume.
+- **`arch/x86/x86/mtrr_i686.c`, `arch/x86/include/mtrr.h`** — MTRRs read
+  at boot (`i686_mtrr_init_first`), reloaded on all CPUs
+  (`i686_mtrr_reload`); `mtrr_mask_value` assumes 36-bit physical
+  addresses.  `include/specialreg.h`: `MSR_SYSCFG`; `TOM`/`TOM2` have
+  no names there (`0xC001001A`, `0xC001001D`).
+- **`drm2/linux/linux_writecomb.c`, `arch_phys_wc_add()`** — sets a WC
+  variable MTRR when the kernel has `options MTRR` (built-in DRM only;
+  modules do not see `opt_mtrr.h`).
 - **Linux 7.3 `amd/amdgpu/amdgpu_object.c`, `amdgpu_bo_support_uswc()`**
   (MIT) — no WC GTT without `CONFIG_X86_PAT`; `ttm/ttm_pool.c`,
   `ttm_pool_apply_caching()` — `set_pages_array_wc/uc`, x86 only;

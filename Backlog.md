@@ -69,6 +69,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | MSI-X table not restored after a device reset | MSI is preferred, so only drivers needing more than 32 vectors are affected; a warning says so |
 | No PCIe error reporting (AER) | drivers' error handlers are never called |
 | Root port lookup sees only the bridge directly above | a GPU behind a PCIe switch finds no root port (link-speed decisions) |
+| `arch_phys_wc_add` programs an MTRR when the kernel has `options MTRR` | Linux makes it a no-op when the PAT is in use, since the mapping is already WC; here, with DRM built in, it spends a variable MTRR, and for an aperture above 64 GiB the 36-bit mask (`mtrr_mask_value`) makes the range also cover low RAM, rewriting the firmware's MTRR layout.  Modules are unaffected (no `opt_mtrr.h`) |
 | One NUMA node | memory is not placed near the GPU on multi-socket machines |
 | No peer-to-peer DMA, no device-memory pages (HMM) | GPUs share memory through RAM; no shared virtual memory for compute |
 | No VRAM cgroups (dmem) | no per-group VRAM limits |

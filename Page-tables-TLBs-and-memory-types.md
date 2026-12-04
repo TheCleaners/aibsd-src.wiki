@@ -114,33 +114,124 @@ entry is not cached because "nothing used that address".
 
 ## Memory types
 
-Besides *where* an address goes, the CPU must know *how* to cache it:
+Besides *where* an address goes, the CPU must know *how* to cache it.
+The memory type decides three things: whether reads may be served
+from the cache, whether writes may wait in the cache or a buffer, and
+therefore whether the CPU sees what a device (which does not look into
+the CPU's caches unless it snoops) wrote, and when the device sees what
+the CPU wrote.
 
-| Type | Reads | Writes | Used for |
-|---|---|---|---|
-| WB (write-back) | cached | cached, written back later | ordinary RAM |
-| WT (write-through) | cached | go to memory immediately | rare |
-| WC (write-combining) | uncached | buffered, sent in bursts | frame buffers, GPU buffers the CPU fills |
-| UC (uncached) | uncached | uncached, strictly ordered | device registers |
-| UC- (uncached-minus) | like UC, but an MTRR saying WC wins | | |
+| Type | Reads | Writes | A device's writes seen by CPU reads | Used for |
+|---|---|---|---|---|
+| WB (write-back) | cached | cached, written back later | only if the device's writes snoop the cache | ordinary RAM |
+| WT (write-through) | cached | go to memory at once (and update the cache) | **no**: a line once read stays until evicted | rare |
+| WC (write-combining) | uncached, may be speculative | buffered, sent in bursts, weakly ordered | yes, every read goes to memory | frame buffers, GPU buffers the CPU fills or polls |
+| UC (uncached) | uncached | uncached, strictly ordered | yes | device registers |
+| UC- (uncached-minus) | as UC, but an MTRR of WC makes it WC | | yes | `ioremap_uc`-style mappings |
 
-Two mechanisms decide the type:
+The column that matters for drivers is the fourth: WT and WB are
+*cacheable for reads*.  A CPU that polls a value a device writes to
+memory through a cacheable, non-snooped mapping reads the line once
+into its cache and then sees that copy forever; nothing the device
+does evicts it.
 
-- **MTRRs** (memory type range registers), set up by firmware, give
-  types to *physical* ranges: RAM write-back, the PCI window uncached,
-  and so on.
-- **PAT** (page attribute table) gives types *per mapping*: three bits
-  of the page-table entry (PWT, PCD, PAT) index an 8-slot table in the
-  `IA32_PAT` register.  NetBSD programs slots 0–3 as WB, WC, UC-, UC
-  (`pat_init` in `x86/x86/pmap.c`) and never uses the PAT bit, so
-  PWT/PCD alone select the type (`PGC_WB` = 0, `PGC_WC` = PWT,
-  `PGC_UCMINUS` = PCD, `PGC_UC` = PWT|PCD in `x86/include/pte.h`).
-  `pmap_enter` and `pmap_kenter_pa` take `PMAP_WRITE_COMBINE`,
-  `PMAP_NOCACHE`, `PMAP_NOCACHE_OVR`, `PMAP_WRITE_BACK` in their flags
-  (`pmap_pat_flags`).
+Two mechanisms decide the type, and the CPU combines them.
 
-The effective type combines both (e.g. MTRR UC with PAT WB gives UC;
-PAT WC wins over the MTRR).  Details: Intel SDM volume 3, chapter 11.
+**MTRRs** (memory type range registers) give types to *physical*
+ranges.  Firmware programs them and the operating system mostly leaves
+them alone (`x86/x86/mtrr_i686.c` reads them at boot and, with `options
+MTRR`, can change them on every CPU at once):
+
+- the **default type** (`MTRRdefType`), for any address no range
+  covers, usually UC;
+- **fixed ranges** for the first megabyte, in 64, 16 and 4 KiB pieces
+  (the legacy VGA hole, the BIOS);
+- a handful of **variable ranges**, each a base and a mask: an address
+  matches when `(addr & mask) == (base & mask)`, so a range is a power
+  of two in size and aligned to it.  The mask has as many bits as the
+  CPU's physical address width; a mask computed for a narrower width
+  (NetBSD's `mtrr_mask_value` assumes 36 bits) matches addresses above
+  that width by their low bits only, so a range set for a high
+  aperture also covers RAM far below it.  Where ranges overlap, UC
+  wins, and WT with WB gives WT.
+
+**AMD: TOM and TOM2.**  AMD processors add a second way to type RAM
+without spending variable MTRRs.  `TOM` (MSR `0xC001001A`) is the top
+of DRAM below 4 GiB, `TOM2` (`0xC001001D`) the top of DRAM above it.
+With the `SYSCFG` (`0xC0010010`) bits `MtrrTom2En` and
+`Tom2ForceMemTypeWB` set, as firmware sets them, the default type of
+every address in [4 GiB, `TOM2`) is **write-back** rather than
+`MTRRdefType`.  That range is all DRAM above 4 GiB, *including DRAM
+the firmware reserved* and never gave to the operating system: an
+APU's graphics carve-out is DRAM below `TOM2`, so its MTRR-level type
+is WB, unlike a discrete GPU's BAR, which lies in the PCI window with
+default type UC.
+
+**PAT** (page attribute table) gives types *per mapping*: three bits
+of the last-level page-table entry (PAT, PCD, PWT) form an index into
+an 8-slot table held in the `IA32_PAT` MSR (`0x277`).  Each slot holds
+one of the types above.  The power-on value is
+`0x0007040600070406`: slots 0–3 are WB, WT, UC-, UC and slots 4–7
+repeat them.  NetBSD rewrites slot 1 and 5 to WC and leaves the rest
+(`pat_init` in `x86/x86/pmap.c`); it never sets the PAT bit, so PWT
+and PCD alone select the type (`PGC_WB` = 0, `PGC_WC` = PWT,
+`PGC_UCMINUS` = PCD, `PGC_UC` = PWT|PCD in `x86/include/pte.h`).
+`pmap_enter` and `pmap_kenter_pa` take `PMAP_WRITE_COMBINE`,
+`PMAP_NOCACHE`, `PMAP_NOCACHE_OVR`, `PMAP_WRITE_BACK` in their flags
+and turn them into these bits (`pmap_pat_flags`).  Note what that
+means: a page-table entry does not say "write-combining", it says
+"slot 1", and slot 1 means whatever the PAT of the CPU walking the
+entry says.
+
+**Combining them.**  The effective type is a function of the MTRR type
+of the physical address and the PAT type of the mapping (Intel SDM
+vol. 3, "Selecting memory types"; AMD APM vol. 2, the same table):
+
+| MTRR \ PAT | UC | UC- | WC | WT | WB |
+|---|---|---|---|---|---|
+| **UC** | UC | UC | WC | UC | UC |
+| **WC** | UC | WC | WC | UC | WC |
+| **WT** | UC | UC | WC | WT | WT |
+| **WB** | UC | UC | WC | WT | WB |
+
+Read off the rules worth remembering: PAT UC always wins; PAT WC always
+wins; PAT WT on an MTRR-UC range is UC, but on an MTRR-WB range it is
+WT, cacheable for reads.
+
+### The PAT is per CPU
+
+`IA32_PAT` is a model-specific register of each logical processor, like
+the MTRRs, and the manuals require the same contents on all of them.
+Each CPU must program its own, and must do it again whenever it loses
+its MSRs.  In NetBSD:
+
+- the **boot CPU** in `init_x86_64` (`amd64/amd64/machdep.c`), before
+  the console maps its framebuffer, and again in `cpu_attach`;
+- each **secondary CPU** in `cpu_hatch` (`x86/x86/cpu.c`), on that CPU,
+  after `cpu_probe` has filled in its feature bits (`pat_init` checks
+  `CPUID_PAT` in the `cpu_info` it is given).  `cpu_attach` runs on the
+  boot CPU for every processor, so programming the PAT there would
+  only ever write the boot CPU's register again;
+- every CPU **on resume** (`x86/acpi/acpi_wakeup.c`: the boot CPU in
+  `acpi_md_sleep`'s wake path, the others in `acpi_cpu_sleep`), since
+  sleep states lose the MSRs.
+
+A CPU left with the power-on PAT reads NetBSD's "WC" entries (PWT set)
+through slot 1, which there means **WT**.  What that does depends on
+the MTRR type underneath:
+
+- **MMIO in the PCI window** (MTRR UC): UC + WT = UC.  Writes that
+  should be combined go out one by one, and the only symptom is speed:
+  a slower console, slower uploads to a discrete GPU's BAR.
+- **A range whose MTRR type is WB**, such as an APU's carve-out below
+  `TOM2`: WB + WT = WT.  Reads are cached.  The CPU's writes still
+  reach memory, so a device sees commands the CPU writes, but a value
+  the device writes into memory the CPU has already read is never
+  seen: the CPU keeps returning its cached line.  A completion the
+  driver polls for never arrives, on that CPU only.
+
+[GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu#why-the-registers-work-and-the-memory-does-not)
+shows this from the device's side.
 
 **The aliasing rule.**  Intel and AMD leave the result *undefined*
 when one physical page is mapped with different memory types at the
