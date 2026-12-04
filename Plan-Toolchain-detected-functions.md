@@ -32,7 +32,7 @@ answer is right for NetBSD (`dlsym` lives in libc, not `-ldl`).
 | `dirfd` as a function | libstdc++ | `std::filesystem` directory iteration without `*at()` calls | `dirfd()` in libc; the macro is gone (a function-like macro breaks `::dirfd(...)` in C++) |
 | `secure_getenv` | libstdc++, libgomp | falls back to plain `getenv` in set-id programs | `secure_getenv()` (POSIX 2024) |
 | `fwrite_unlocked` | libstdc++ | `std::print` and stream output take the lock per call | `fwrite_unlocked()` and its family, as FreeBSD has them |
-| `getauxval` / `elf_aux_info`, `<sys/auxv.h>`, `AT_HWCAP`/`AT_HWCAP2` | compiler-rt | aarch64: no LSE atomics detection, function multiversioning unimplemented, SME ABI routines not built | kernel passes hardware capability words in the auxiliary vector; `elf_aux_info()` (FreeBSD's interface) and `getauxval()` |
+| `getauxval` / `elf_aux_info`, `<sys/auxv.h>`, `AT_HWCAP`/`AT_HWCAP2` | compiler-rt | aarch64: no LSE atomics detection, function multiversioning unimplemented, SME ABI routines not built | done: the kernel passes `AT_HWCAP`/`AT_HWCAP2` (x86 and aarch64); `elf_aux_info()` and `getauxval()` read them; see [The auxiliary vector](The-auxiliary-vector-and-CPU-features) |
 | `_XOPEN_VERSION` | libstdc++ (`realpath` probe) | `std::filesystem::canonical` without `realpath` | belongs to the version raise in C2: defined only as far as the conformance suites pass |
 
 Positive results worth keeping: the C1 clock waits
@@ -49,6 +49,8 @@ Positive results worth keeping: the C1 clock waits
 3. Auxiliary vector: hardware capability words from the kernel (aarch64
    first, then arm and riscv), `elf_aux_info()` and `getauxval()`,
    `<sys/auxv.h>`.  New `AT_*` numbers are numbered ABI (see
-   [Numbered ABI spaces](Numbered-ABI-spaces)).
+   [Numbered ABI spaces](Numbered-ABI-spaces)).  Done for x86 and
+   aarch64 (`AT_HWCAP` 16, `AT_HWCAP2` 26); 32-bit arm and riscv
+   follow when those ports' toolchains come up.
 4. `uselocale()`: per-thread locales.
 5. Measure again: the same probes pass, nothing new fails.
