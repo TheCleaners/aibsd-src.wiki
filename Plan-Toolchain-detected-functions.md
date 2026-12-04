@@ -57,4 +57,17 @@ Positive results worth keeping: the C1 clock waits
    installs a locale of its own, then follow the calling thread.
    `setlocale()` acts on the global locale only, and `newlocale()` with
    no base starts from the POSIX locale.
-5. Measure again: the same probes pass, nothing new fails.
+5. Measure again: the same probes pass, nothing new fails.  Done.
+   - LLVM 23 runtimes (libc++, libc++abi, libunwind, compiler-rt):
+     `HAVE_GETAUXVAL`, `HAVE_ELF_AUX_INFO` and `COMPILER_RT_HAS_AUXV`
+     now pass; no probe that passed before fails.  The build is clean.
+   - GCC 16 libstdc++: `dirfd`, `secure_getenv`, `uselocale` and
+     `fwrite_unlocked` now pass; libgomp: `secure_getenv`.  Nothing
+     newly fails.
+   - aarch64 compiler-rt builtins find `<sys/auxv.h>` and enable the
+     SME ABI routines.  Its CPU feature code (function multiversioning
+     and the LSE atomics switch) chooses its source by OS and has no
+     NetBSD branch, so it still reports no features.  Taking the
+     `elf_aux_info` branch FreeBSD and OpenBSD use works unchanged:
+     in qemu it detects LSE and the full feature set.  This belongs
+     in the LLVM 23 import (T1) and upstream.
