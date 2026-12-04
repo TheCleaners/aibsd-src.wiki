@@ -179,7 +179,11 @@ its own plan page when it starts.
   **Conformance**: musl's libc-test (MIT) and the Open POSIX Test
   Suite (GPL, run as an external tool, not imported) against libc and
   libpthread in the VM; their failures, classified, are the measured
-  gap list for C1 and C2.
+  gap list for C1 and C2.  Both stop at POSIX 2008, so POSIX 2024 is
+  measured by our own: a header check for the 2024 headers in
+  libc-test's style (offered back to libc-test), and ATF tests per new
+  function from the standard's text, with FreeBSD's tests where the
+  code comes from FreeBSD.
 - **C1 Futex foundation**: libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
@@ -190,7 +194,8 @@ its own plan page when it starts.
   `getlocalename_l`), common Linux names as thin wrappers (`getauxval`,
   `explicit_bzero`, `close_range`, `gettid`, `sched_getcpu`,
   `copy_file_range`, `malloc_usable_size`); `_POSIX_VERSION` raised
-  only as far as the conformance suites pass.  The `acos` fix.
+  only as far as the conformance suites and the 2024 checks pass.  The
+  `acos` fix.
 - **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
   is the model) with a component model — components, dependencies,
   presets — used by every large import.
