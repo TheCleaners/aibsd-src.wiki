@@ -13,6 +13,7 @@
 - [Kernel basics](Kernel-programming-basics)
 - [Booting and kernel modules](Booting-and-kernel-modules)
 - [The boot loader](The-boot-loader)
+- [System calls and other numbered ABIs](Numbered-ABI-spaces)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
   - [Plan: Futex foundation](Plan-Futex-foundation)
 - [Devices and drivers](Devices-and-drivers)

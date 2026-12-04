@@ -119,6 +119,45 @@ names the import's version and summarizes what differs and why.  To
 see the whole difference, diff `dist/` against the imported commit the
 README names.
 
+## Numbers a fork adds
+
+System call numbers, `_SC_*`/`_PC_*` names and shared library minors
+are allocated from spaces NetBSD owns
+([Numbered ABI spaces](Numbered-ABI-spaces)).  A fork that adds an
+interface before NetBSD has it takes numbers NetBSD does not know
+about, and NetBSD's next addition may take the same number with
+another meaning.  The rule:
+
+1. **Take the next free number** upstream, as NetBSD itself would: the
+   next system call after the last one in `syscalls.master` (and the
+   same in netbsd32's master), the next `_SC_*` value, the next library
+   minor.
+2. **Record it in the commit message**: which numbers and versions the
+   commit takes, and that they move if upstream takes them first.
+3. **At every upstream sync, check for clashes** before merging: did
+   NetBSD's `syscalls.master`, `sys/sys/unistd.h` or a `shlib_version`
+   we changed gain entries in the same place?  `git diff` of those files
+   between the previous and the new upstream commit shows it; a merge
+   conflict in `syscalls.master` or `unistd.h` is the usual signal, but
+   a clean merge can still give two names one number, so look.
+4. **If upstream took a number, ours moves.**  NetBSD's numbering wins,
+   because NetBSD's binaries already carry it.  Renumber ours to the
+   next free value after upstream's, regenerate the tables, and bump
+   the library minors past upstream's.  While nothing of ours has been
+   released, only locally built programs carry the old number, and
+   they need rebuilding (static ones and anything calling the
+   function; dynamically linked programs that reach it only through
+   libc pick up the new number with the new libc).
+
+Once releases exist, a clash can no longer be fixed by moving: our
+released binaries carry the old number.  Then the old meaning must
+stay reachable the way NetBSD keeps its own old calls: our call moves
+to a new number, and the old one is answered by a compat entry that
+recognises our binaries (for example by their ELF note), next to
+NetBSD's meaning for everyone else.  Avoiding that is the point of
+checking at every sync, and of offering such interfaces to NetBSD early
+so that the number is allocated upstream.
+
 ## Changing the NetBSD core
 
 aiBSD changes NetBSD's core when a gap would cripple what users get

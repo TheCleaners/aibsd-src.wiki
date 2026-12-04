@@ -103,6 +103,10 @@ pointers, to be written out.
    - `mutex(9)` adaptive vs spin, IPLs, `MUTEX_NODEBUG` and LOCKDEBUG;
      `condvar(9)`; `pserialize(9)`, `psref(9)`, `localcount(9)`, RCU
      emulation; atomics and memory ordering, with worked examples
+- **[System calls and other numbered ABIs](Numbered-ABI-spaces)** [written]
+    - `syscalls.master` and what it generates, netbsd32, modular calls,
+      versioned calls and compat; sysconf names and option macros;
+      library majors, minors, `.expsym` checks and set lists
 10. **[Threads, processes and tasks](Threads-processes-and-tasks)** [written]
     - `proc`/`lwp`, specificdata, kthreads and joining, exit order;
       Linux tasks, pids, kthreads; per-LWP tasks in the compat layer

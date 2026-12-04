@@ -64,6 +64,28 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`kern/kern_proc.c`** — `proc_getspecific/setspecific`,
   `proc_finispecific()`.
 
+### System calls and numbered ABIs
+
+- **`kern/syscalls.master`** — every system call by number;
+  `kern/Makefile` runs `makesyscalls.sh syscalls.conf syscalls.master`
+  to regenerate `init_sysent.c`, `syscalls.c`, `systrace_args.c`,
+  `syscalls_autoload.c`, `sys/syscall.h`, `sys/syscallargs.h` and the
+  rump tables (`rump_syscalls.c`, `rump_syscalls.h`, `rump.sysmap`).
+- **`compat/netbsd32/syscalls.master`** — the same numbers for 32-bit
+  programs; tables through `share/mk/bsd.syscall.mk`.
+- **`kern/kern_syscall.c`** — `sys_nomodule` (autoload, `ERESTART`),
+  `syscall_establish`/`disestablish`; `kern/kern_stub.c`, `sys_nosys`
+  (`SIGSYS`, `ENOSYS`).
+- **`lib/libc/sys/Makefile.inc`** (top of the tree) — stub lists
+  `ASM`, `WEAKASM`, `NOERR`; **`lib/libc/compat/sys/`** — old symbols
+  (`compat_dup3.c`, `compat_select.c`) for old dynamic binaries.
+- **`sys/unistd.h`** — `_SC_*`, `_PC_*` and `_POSIX_*` option macros;
+  `lib/libc/gen/sysconf.c` answers fixed options with the macro;
+  `tests/lib/libc/gen/t_sysconf.c` holds them together.
+- **`share/mk/bsd.lib.mk`** — `LIB_EXPSYM`, `.actsym`/`.diffsym`
+  check; `lib/libpthread/pthread_*.expsym`; `lib/*/shlib_version`;
+  set lists `distrib/sets/lists/base/shl.mi`, `debug/shl.mi`.
+
 ### "May I sleep?"
 
 - **`kern/kern_lock.c`, `assert_sleepable()`** — panics if the CPU is
