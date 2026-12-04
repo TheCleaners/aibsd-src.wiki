@@ -1,0 +1,53 @@
+# Plan: what the toolchains detect (C2a)
+
+[Roadmap](Roadmap) item C2a.  LLVM 23 and GCC 16 configure their
+runtime libraries by probing libc.  A probe that fails turns a feature
+off without an error, so a missing function shows up as a quietly
+weaker libc++, libstdc++ or compiler-rt, not as a build failure.  This
+item finds those probes and makes them pass before T1 and T2 import
+the compilers.
+
+## How it was measured
+
+- **LLVM 23** (release/23.x): the runtimes build (libc++, libc++abi,
+  libunwind, compiler-rt with the sanitizers) as a cross build against
+  this tree's headers and libraries, with the CMake probes and each
+  shared library's undefined symbols checked against what our
+  libraries export.
+- **GCC 16** (releases/gcc-16): libstdc++ and libgomp are configured
+  natively on NetBSD, since a NetBSD build takes its settings from a
+  native configure (the cross path is a short fixed list).  libatomic's
+  configure needs GCC 16 itself and is measured with T2.
+
+The noise is left out: probes for other systems (Windows, IRIX,
+Solaris, Linux-only headers), documentation tools, and probes whose
+answer is right for NetBSD (`dlsym` lives in libc, not `-ldl`).
+
+## Findings
+
+| Probe | Who | Effect when missing | Work |
+|---|---|---|---|
+| `max_align_t` defined twice | compiler-rt (any C11/C++ file reaching `<sys/stddef.h>` and clang's `<stddef.h>`) | build error | done: `<sys/stddef.h>` follows the compilers' definition and guards |
+| `uselocale` | libstdc++ | the "generic" locale model: no per-thread locales in iostreams | per-thread current locale in libc; every locale-dependent function consults it (FreeBSD's xlocale is the model) |
+| `dirfd` as a function | libstdc++ | `std::filesystem` directory iteration without `*at()` calls | `dirfd()` in libc; the macro is gone (a function-like macro breaks `::dirfd(...)` in C++) |
+| `secure_getenv` | libstdc++, libgomp | falls back to plain `getenv` in set-id programs | `secure_getenv()` (POSIX 2024) |
+| `fwrite_unlocked` | libstdc++ | `std::print` and stream output take the lock per call | `fwrite_unlocked()` and its family, as FreeBSD has them |
+| `getauxval` / `elf_aux_info`, `<sys/auxv.h>`, `AT_HWCAP`/`AT_HWCAP2` | compiler-rt | aarch64: no LSE atomics detection, function multiversioning unimplemented, SME ABI routines not built | kernel passes hardware capability words in the auxiliary vector; `elf_aux_info()` (FreeBSD's interface) and `getauxval()` |
+| `_XOPEN_VERSION` | libstdc++ (`realpath` probe) | `std::filesystem::canonical` without `realpath` | belongs to the version raise in C2: defined only as far as the conformance suites pass |
+
+Positive results worth keeping: the C1 clock waits
+(`pthread_cond_clockwait`, `pthread_mutex_clocklock`),
+`__cxa_thread_atexit_impl`, `aligned_alloc`, `timespec_get`,
+`getentropy`, `arc4random`, `utimensat`, `fdopendir`, `unlinkat`.
+
+## Steps
+
+1. `<sys/stddef.h>` `max_align_t`.  Done.
+2. `dirfd()`, `secure_getenv()`, `fwrite_unlocked()` family: small libc
+   additions, each with ATF tests and a manual page.
+3. Auxiliary vector: hardware capability words from the kernel (aarch64
+   first, then arm and riscv), `elf_aux_info()` and `getauxval()`,
+   `<sys/auxv.h>`.  New `AT_*` numbers are numbered ABI (see
+   [Numbered ABI spaces](Numbered-ABI-spaces)).
+4. `uselocale()`: per-thread locales.
+5. Measure again: the same probes pass, nothing new fails.

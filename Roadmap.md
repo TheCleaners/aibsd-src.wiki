@@ -194,7 +194,7 @@ its own plan page when it starts.
   configure scripts of libc++, libstdc++ and compiler-rt look for and
   do not find today (`uselocale` among them), taken from those
   scripts; done before T1 and T2 so that LLVM 23 and GCC 16 configure
-  with them.
+  with them ([plan](Plan-Toolchain-detected-functions)).
 - **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
   is the model) with a component model — components, dependencies,
   presets — used by every large import.
