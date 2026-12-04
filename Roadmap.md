@@ -173,9 +173,11 @@ its own plan page when it starts.
 
 ### Phase 0 — Foundations
 
-- **F2 Test machinery**: upstream test suites against the VM (libc++
-  done, then GCC's, compiler-rt's, lld's), the libm probe, CI images
-  built per preset (with modules), and a known-failures list per suite.
+- **F2 Test machinery**: upstream test suites against the VM, the
+  libm probe, and a known-failures list per suite.  The harness now;
+  compiler-rt's and lld's suites run with T1, GCC's with T2, never
+  against the old compilers; CI images per preset (with modules) once
+  F1 defines presets.
   **Conformance**: musl's libc-test (MIT) and the Open POSIX Test
   Suite (GPL, run as an external tool, not imported) against libc and
   libpthread in the VM; their failures, classified, are the measured
@@ -188,8 +190,9 @@ its own plan page when it starts.
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
   clock-selectable waits.
-- **C2 Library additions**: C23 (`<stdbit.h>`, `<stdckdint.h>`,
-  `strfrom*`, `free_sized`, missing libm functions), POSIX 2024
+- **C2 Library additions**, plain C that any compiler builds: C23
+  (`strfrom*`, `free_sized`, missing libm functions from FreeBSD's
+  libm; LLVM libc's correctly rounded math comes with T1), POSIX 2024
   (`posix_getdents`, `sig2str`, `secure_getenv`, `uselocale`,
   `getlocalename_l`), common Linux names as thin wrappers (`getauxval`,
   `explicit_bzero`, `close_range`, `gettid`, `sched_getcpu`,
@@ -202,6 +205,9 @@ its own plan page when it starts.
 
 ### Phase 1 — Toolchain and graphics in parallel
 
+- **C23 headers on compiler built-ins** (`<stdbit.h>`,
+  `<stdckdint.h>`): with T1 and T2, written once for GCC 16 and clang
+  23.  Nothing is written for the old compilers.
 - **T1 LLVM 23**: generated glue; clang, lld, LLVM binutils,
   compiler-rt (one builtins library for both compilers), libunwind,
   libc++ on libc++abi with a futex wait backend (offered upstream).
