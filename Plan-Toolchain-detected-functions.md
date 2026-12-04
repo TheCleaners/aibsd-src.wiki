@@ -28,7 +28,7 @@ answer is right for NetBSD (`dlsym` lives in libc, not `-ldl`).
 | Probe | Who | Effect when missing | Work |
 |---|---|---|---|
 | `max_align_t` defined twice | compiler-rt (any C11/C++ file reaching `<sys/stddef.h>` and clang's `<stddef.h>`) | build error | done: `<sys/stddef.h>` follows the compilers' definition and guards |
-| `uselocale` | libstdc++ | the "generic" locale model: no per-thread locales in iostreams | per-thread current locale in libc; every locale-dependent function consults it (FreeBSD's xlocale is the model) |
+| `uselocale` | libstdc++ | the "generic" locale model: no per-thread locales in iostreams | done: `uselocale()`; locale-dependent functions, the `<ctype.h>` macros and `MB_CUR_MAX` follow the thread's locale |
 | `dirfd` as a function | libstdc++ | `std::filesystem` directory iteration without `*at()` calls | `dirfd()` in libc; the macro is gone (a function-like macro breaks `::dirfd(...)` in C++) |
 | `secure_getenv` | libstdc++, libgomp | falls back to plain `getenv` in set-id programs | `secure_getenv()` (POSIX 2024) |
 | `fwrite_unlocked` | libstdc++ | `std::print` and stream output take the lock per call | `fwrite_unlocked()` and its family, as FreeBSD has them |
@@ -52,5 +52,9 @@ Positive results worth keeping: the C1 clock waits
    [Numbered ABI spaces](Numbered-ABI-spaces)).  Done for x86 and
    aarch64 (`AT_HWCAP` 16, `AT_HWCAP2` 26); 32-bit arm and riscv
    follow when those ports' toolchains come up.
-4. `uselocale()`: per-thread locales.
+4. `uselocale()`: per-thread locales.  Done.  The `<ctype.h>` macros
+   and `MB_CUR_MAX` read the global tables until a thread first
+   installs a locale of its own, then follow the calling thread.
+   `setlocale()` acts on the global locale only, and `newlocale()` with
+   no base starts from the POSIX locale.
 5. Measure again: the same probes pass, nothing new fails.
