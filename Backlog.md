@@ -32,7 +32,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 2 | Memory reclaim hooks for shrinkers | **done** |
 | 3 | userptr: MMU notifiers and page pinning in UVM | no GPU buffers on process memory (Vulkan external memory, compute) |
 | 4 | In-kernel eventfd | no syncobj eventfd signalling |
-| 6 | Runtime power management; hybrid graphics | idle GPUs stay powered; no GPU switching on dual-GPU laptops; D3cold is D3hot |
+| 6 | Runtime power management; hybrid graphics ([Roadmap P1](Roadmap#phase-2--the-desktop)) | idle GPUs stay powered; no GPU switching on dual-GPU laptops; D3cold is D3hot |
 | 7 | HDMI/DisplayPort audio bridge to hdaudio | no audio over HDMI/DP |
 | 8 | DMA bounce buffers on x86 | devices with DMA masks below the top of RAM fail to map |
 | 9 | Resizable BAR (BAR and bridge-window reassignment) | the GPU keeps the BAR size the firmware set (256 MiB unless resizable BAR is on in the firmware) |
@@ -51,15 +51,14 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | vkms devices beyond the default | Linux creates more vkms devices (with chosen planes, CRTCs, connectors) through configfs, which NetBSD lacks; `vkms_configfs.c` is replaced and only the default device exists | a NetBSD way to create them (a `drvctl` command or sysctl), feeding vkms's `vkms_config` |
 | libudev for compositors | DRM output changes reach drvctl as `device-change` events (`HOTPLUG=1`, ...), but libudev-bsd (pkgsrc) passes on only attach and detach | map `device-change` to udev `change` with the keys as properties (offer upstream) |
 | Console in the debugger | ddb draws into the shadow, which nothing copies to the display while the system is stopped | DRM's panic screen (`drm_panic`), or a synchronous copy in polling mode |
-| Moving the console at run time | the console stays on the display it attached to: the first DRM driver's drmfb, or genfb | a command choosing which display carries the console, as Linux's `con2fbmap` maps consoles to framebuffers; it would also let a GPU driver be unloaded |
-| Console after a failed GPU attach | when a GPU driver that took the console over fails to attach, the compat layer detaches it and reattaches genfb as the console (`linux_pci_give_back`); genfb draws into the firmware's framebuffer, so the console is visible again only if the driver had not yet changed the mode or the scan-out address; otherwise the machine runs with a dark console | the failed driver's teardown restores the display state it found (mode, scan-out address) before genfb takes over, or the console waits for the driver's display to be up before moving off genfb |
-| Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | a command to move the console away first |
+| Moving the console at run time | the console stays on the display it attached to: the first DRM driver's drmfb, or genfb; when a display detaches, its screens are revoked and the sessions on them end | screens independent of displays, moved by command or when their display goes away ([plan, item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)), as Linux's `con2fbmap` maps consoles to framebuffers |
+| Console after a failed GPU attach | when a GPU driver that took the console over fails to attach, the compat layer detaches it and reattaches genfb as the console (`linux_pci_give_back`); genfb draws into the firmware's framebuffer, so the console is visible again only if the driver had not yet changed the mode or the scan-out address; otherwise the machine runs with a dark console; sessions on the console's screens end | the failed driver's teardown restores the display state it found (mode, scan-out address) before genfb takes over, or the console waits for the driver's display to be up before moving off genfb; with screens independent of displays (plan, item 10) the sessions survive |
+| Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | its screens move to another display first (plan, item 10) |
 | hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
 | sysfs | attributes and ksets accepted, not shown | the useful ones (power profiles, clocks, RAS counters) through sysctl or a device interface |
 | debugfs | no files | if exposed, guarded by kauth(9) and the securelevel (`security_locked_down`) |
 | Device core dumps | freed at once | written somewhere a user can collect after a GPU hang |
-| ACPI events to DRM drivers (`linux_acpi.c`) | `register_acpi_notifier` keeps a chain nothing calls: the display and AC events Linux's ACPI video and AC adapter drivers broadcast arrive at acpivga(4) and acpiacad(4) here, so amdgpu's ATIF handler (firmware brightness and display requests, AC/DC power changes) never runs | acpivga(4) and acpiacad(4) pass their notifications to `acpi_notifier_call_chain` (classes `video`, `ac_adapter`) |
 
 ## Compat layer gaps
 
@@ -83,11 +82,12 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 
 In `kconfig_netbsd.h` and the drivers' own configuration headers:
 
-- **ACPI for DRM** (`CONFIG_ACPI`): on for amdgpu only (VBIOS from
-  VFCT and ATRM, the ATIF and ATCS methods); off for the DRM core and
-  the other drivers: ACPI video and backlight, radeon's and nouveau's
-  ACPI methods, hybrid-graphics switching (ATPX), AMD's Wi-Fi
-  interference mitigation, Apple's gmux.
+- **ACPI for DRM** (`CONFIG_ACPI`): on for amdgpu and radeon (VBIOS
+  from VFCT and ATRM, the ATIF and ATCS methods; display and AC events
+  reach them through acpivga(4) and acpiacad(4)); off for the DRM core
+  and the other drivers: ACPI video and backlight, nouveau's ACPI
+  methods, hybrid-graphics switching (ATPX, `CONFIG_VGA_SWITCHEROO`),
+  AMD's Wi-Fi interference mitigation, Apple's gmux.
 - **amdkfd**, the ROCm compute interface (`CONFIG_HSA_AMD`).
 - **GCN 1.0/1.1 in amdgpu** (`CONFIG_DRM_AMDGPU_SI`, `_CIK`; radeon
   drives them meanwhile), **ACP** audio, **ISP** camera.
@@ -115,9 +115,14 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
 
 bochs (QEMU's display) works; ast (ASPEED server displays) builds and
 loads but is untested on hardware, and needs BSD replacements for its
-two GPL DisplayPort files to build without `MKDRM_GPL`.  amdgpu,
-radeon and nouveau build, load and unload; none has attached to a GPU
-yet (real hardware or passthrough).  i915 is not yet ported to 7.3
+two GPL DisplayPort files to build without `MKDRM_GPL`.  amdgpu runs
+on real hardware, discrete and integrated GPUs; radeon on a GCN-era
+integrated GPU.  Known open points there: display-firmware (DMCUB)
+errors reported at start on one integrated GPU, a display-pipe wait
+timeout when a CRTC is disabled (`optc31_disable_crtc`), and DRM's core
+warning that radeon's planes offer alpha formats without a blend mode
+(not yet checked whether Linux prints it too).  nouveau builds, loads and
+unloads, untested on hardware.  i915 is not yet ported to 7.3
 (its display code moved to `display/`; it also needs `i915_mm.c`
 handled and shmem GEM), and its old `i915drmkms` module does not build:
 Intel machines keep the firmware framebuffer.
@@ -188,8 +193,8 @@ The CTF tools are illumos's, with a BTF-based merge
   overlay planes (the `-i` box composed by the display engine through
   a plane's `alpha` property) are not exercised by any test yet.
 - **drmfb(4)** has no manual page.
-- **netcons**: only rge(4) provides the `nco_send`/`nco_poll`
-  hooks; the configuration comes only from the x86 boot loader's
+- **netcons**: rge(4) and re(4) provide the `nco_send`/`nco_poll`
+  hooks, no other driver; the configuration comes only from the x86 boot loader's
   bootinfo (no sysctl or boot flag on other ports); there is no
   netcons(4) manual page yet, although the header and boot loader
   comments refer to one; and the receiving and signing tools are not

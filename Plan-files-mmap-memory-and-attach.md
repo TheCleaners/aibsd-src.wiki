@@ -254,7 +254,12 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    `wsconsctl` sets the resolution whatever is underneath.
 6. **Screens and graphics sessions.**  DRM master handover tied to
    wscons screen switches: several graphical sessions on different
-   `ttyE` screens.
+   `ttyE` screens.  What a seat manager needs on top (item 13): a
+   switch announced to the session before it leaves and after it
+   returns (wscons's process-controlled switching, as the USL `VT_*`
+   emulation already does for X), DRM master dropped and taken at
+   those points, and input devices revoked from a session switched
+   away (evdev's `EVIOCREVOKE`, roadmap K3).
 7. **The rest of the display through NetBSD interfaces:** brightness
    as wsdisplay parameters, GPU sensors in envsys, genfb's splash
    screen, and a panic-time drawing path (Linux's `drm_panic`) behind
@@ -267,6 +272,136 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    with the rows x columns they give in the current mode, previews them
    live and writes the configuration; and font choice by target size
    that survives mode changes.
+9. **The console's terminal type from its device.** (done)  `/etc/ttys` gives
+   `console` and `constty` the type `vt100`, because the same entry
+   must serve a serial console and a display; on a wscons display that
+   is the wrong description, and its padding (`$<n>` delays, which
+   less(1) turns into real sleeps) makes every pager crawl
+   ([The console](Console-and-display#the-terminal-type-of-the-console)).
+   getty(8) decides the type when it opens the line:
+   - only for the console line, recognized by its device (the console
+     driver's major, so any entry naming `/dev/constty` or
+     `/dev/console` counts), since only there `/etc/ttys` cannot know
+     what kind of device it describes;
+   - the screen's emulation gives the type, through a new ioctl
+     `WSDISPLAYIO_GEMUL` (constty passes ioctls to the real console
+     device): `vt100` gives `wsvt25`, `sun` gives `sun`, `dumb` gives
+     `dumb`; otherwise (a serial line, an unknown emulation, an older
+     kernel) the `/etc/ttys` type stands, so a serial console keeps
+     `vt100`;
+   - a `tt=` capability in the line's `gettytab` entry always wins;
+     every other line keeps its `/etc/ttys` type as written;
+   - getty exports the type as `TERM` to login(1) (`login -p` keeps
+     it) and uses it for its own clear-screen.
+
+   Decided again at each login, so it stays right if the console's
+   device changes between logins; a running session keeps its `TERM`.
+   Proof: `man ls` paging timed on a drmfb console before and after;
+   a serial console still gets `vt100`.
+10. **Screens independent of displays** (moving the console at run
+   time).  Today a wscons screen belongs to one wsdisplay: its minor
+   encodes the display (`WSDISPLAYMINOR(unit, screen)`), and when the
+   display detaches (genfb evicted by a GPU driver, a driver unloaded)
+   its screens are revoked and their sessions end.  `/dev/constty`
+   redirects every read, write and ioctl to the current console device
+   (`cn_redirect`, `cn_tab->cn_dev`), so re-pointing the console under
+   an open session would hand that session a terminal its getty never
+   opened.  The model is Linux's: a virtual terminal (tty, emulation
+   state, text buffer) is separate from the head that draws it, and
+   fbcon's `con2fbmap` maps one to the other.
+   - **Split** `struct wsscreen` into what stays (tty, minor,
+     `wsemul` state, vcons text and attribute buffers) and the head
+     binding that can change (emulops, cookie, `wsscreen_descr`).
+   - **Move** = create the screen on the target head through that
+     driver's own `vcons_init_screen`, redraw from `scr_chars` and
+     `scr_attrs`, release it on the old head.  A different size goes
+     through the resize path that exists
+     (`wsdisplay_screen_resized`: emulation resize, `t_winsize`,
+     `SIGWINCH`).  Keyboard focus (`kbdmux`) follows.
+   - **The kernel console** keeps pointing at the same screen;
+     `cn_tab->cn_dev` does not change, so `constty` sessions continue.
+     The drawing target is swapped under the quiesce
+     `wsdisplay_cnquiesce` already provides, so `printf` from
+     interrupts and ddb never see half a switch.
+   - **A display that goes away** hands its text screens to another
+     display instead of revoking them.  This replaces today's takeover
+     (genfb detached, screens revoked, drmfb starting fresh) and
+     `linux_pci_give_back`'s reverse: sessions survive a GPU driver
+     loading, failing or unloading, and the console's GPU driver can
+     be unloaded once its screens have moved.
+   - **Limits.**  Screens in mapped or framebuffer mode
+     (`WSDISPLAYIO_MODE_MAPPED`, `DUMBFB`: X, a compositor) hold a
+     mapping of one framebuffer and do not move (`EBUSY`); on detach
+     they are revoked as today.  Displays without vcons (text-mode
+     vga) have no text buffer to redraw from and take no part.
+   - **Compatibility.**  Device names, minors, ioctls and structures
+     are unchanged; per-display ioctls on a moved screen answer for its
+     current head.  The interface is an addition: a `wsconsctl` field
+     or ioctl moving screen N to display M, and a sysctl naming the
+     console's display.
+   - **First:** list which display drivers use vcons, check how
+     `wsemul_vt100` and X's VT handling react to a size change, then
+     implement on genfb ↔ drmfb in the VM, then on real hardware.
+   - **Serial ↔ display** moves are not part of this.
+
+   Proof: a shell on the console survives modload and modunload of the
+   GPU driver (today it loses the terminal), and a screen moved
+   between two heads keeps its contents.
+11. **A console display per output.**  Today the console client and
+   drmfb give a DRM device one framebuffer, shown on every output (as
+   Linux's fbdev does).  Instead the console client makes a framebuffer
+   per active CRTC and a wsdisplay for each, so every output has its own
+   screens (`ttyE0...` on one, `ttyE256...` on the next: the minor
+   already carries the display unit).  Ctrl+Alt+F*n* switches screens on
+   the display the keyboard is attached to, as now.  Outputs appearing
+   and disappearing:
+   - a new output gets a new display with one screen (more through
+     `wsconscfg`, as for any display);
+   - an output that disconnects **parks** its text screens: tty,
+     emulation and text buffer stay, output goes into the buffer and
+     never blocks, nothing is drawn.  When an output appears again the
+     screens attach to it and redraw, with `SIGWINCH` if the size
+     differs.  A disconnect does not move screens at once, since
+     DisplayPort monitors report one when they only go to standby;
+     they move by command (item 12) or once the output has stayed away
+     for a while;
+   - when the GPU itself goes, its screens move to another display or
+     park (item 10);
+   - graphics sessions get DRM's hotplug events (drvctl
+     `device-change`) and arrange their outputs themselves; when the
+     whole device goes, DRM's unplug fails their ioctls with `ENODEV`
+     and revokes their mappings (M3), and their screen in mapped mode
+     is revoked.
+
+   The rule: a display going away never ends or blocks a text session.
+12. **Keyboard focus between outputs.**  Keyboards reach a display
+   through a wsmux (`kbdmux`), which can be reconnected while running.
+   A keyboard command (Ctrl+Alt+Left/Right, say) moves the focus to
+   the next display, parked screens included; the same by ioctl and a
+   `wsconsctl` field.  If the focused display goes away, focus moves
+   to one that remains.  The mouse stays per display (`wsmoused`
+   selection and paste); the pointer does not cross outputs.
+13. **Seats.**  A wsdisplay with its own keyboard mux and mouse is a
+   text seat already; several are multiseat with configuration only.
+   Graphical sessions get theirs from a seat manager: `seatd` with a
+   wscons backend (its FreeBSD one is the model), so `libseat` users
+   (wlroots compositors such as sway and labwc) run unchanged; X keeps
+   using the USL emulation.  Needs item 6 and evdev.  This settles
+   the roadmap's open question for the seat manager in favour of
+   `seatd`.
+
+**Where the console stops.**  The kernel console is the surface for
+booting, administration and emergencies: it must work in a panic and
+in ddb, and stay small.  It provides independent screens per output,
+focus moved explicitly, selection and paste within a display, hotplug,
+and clean handover to graphics sessions.  It does not arrange outputs
+into one desktop, move a pointer between them, draw windows or
+overlays, or shape text beyond rasops (complex scripts, emoji,
+ligatures): that is a compositor's work, and a rich text console
+belongs in user space (a terminal alone in a kiosk compositor, or a
+DRM console program such as Linux's kmscon).  Linux went the same way:
+fbcon is being reduced, and its new in-kernel pieces (`drm_log`,
+`drm_panic`) are deliberately minimal.
 
 ### After M9: candidates (not decided)
 
@@ -348,7 +483,8 @@ upstream-offerable.
 6. **Runtime power management** of GPUs (laptops: discrete GPU in
    D3cold when idle; Linux `pm_runtime_*`, PCI power states, ACPI power
    resources), and **hybrid graphics** (`vga_switcheroo`): NetBSD has
-   neither framework.
+   neither framework.  Fleshed out as a roadmap milestone
+   ([Roadmap: P1](Roadmap#phase-2--the-desktop)).
 7. **HDMI/DisplayPort audio**: DRM exposes it as a sub-device for the
    sound subsystem (`platform_device`, ELD); it needs a bridge to
    NetBSD's audio (hdaudio) — compat plus audio-side work.

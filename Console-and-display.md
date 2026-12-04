@@ -225,6 +225,49 @@ one:
   explicitly.  So lines in an issue file must end in CR LF, or each
   line starts where the previous one ended.
 
+## The terminal type of the console
+
+Programs learn what the terminal understands from `TERM`, which names
+a terminfo(5) entry.  login(1) sets it from the line's `/etc/ttys`
+entry unless it is already in the environment, and getty(8) puts it
+there from the `gettytab` capability `tt=`.
+
+The console's `/etc/ttys` entry (`constty`, the line init starts the
+console login on) has to serve whatever device the console is on this
+boot, a serial line or a wscons screen, so it is written for a serial
+line: `vt100`.  On a wscons screen that description is wrong in two
+ways.  It lacks what the screen can do (colours, the function and
+cursor keys of the `wsvt25` entry, which describes wscons's vt100
+emulation).  And it carries **padding**: `vt100` says to wait after
+many operations (`$<5>` after a cursor move or reverse scroll, `$<3>`
+after erasing a line, `$<2>` after attribute changes such as bold),
+because a real VT100 at 9600 baud needed the time.  terminfo's own
+`tputs` skips padding that is not mandatory when the terminal does
+XON/XOFF flow control (`xon`), which `vt100` declares.  But less(1)
+does its own padding and turns each `$<n>` into a real sleep, and a
+sleep of 2 to 5 ms lasts a full clock tick or two (10 ms at `hz=100`).
+Paging through a manual page then costs hundreds of sleeps: one
+session of a few pages down and up and a search slept about 850 times,
+16 seconds in all, and redrawing looks like a typewriter.  `wsvt25`
+has no padding on any of those operations.
+
+Hence getty decides the type for the console line itself:
+
+- The line is the console if its device is the console device (same
+  major as `/dev/console`); `/dev/constty` is.
+- It asks the screen behind it which emulation it runs, with the
+  ioctl `WSDISPLAYIO_GEMUL` (constty passes ioctls on to the real
+  console device): `vt100` gives `wsvt25`, `sun` gives `sun`, `dumb`
+  gives `dumb`.  A serial line does not answer, and the `/etc/ttys`
+  type stands.
+- A `tt=` in the line's `gettytab` entry always wins.  Every other
+  line keeps its `/etc/ttys` type.
+
+getty exports the type as `TERM`, which login keeps, and uses it to
+clear the screen.  The decision is made at each login, so it follows
+the console if its device changes between logins; a session that is
+running keeps its `TERM`.
+
 ## The network console: output that survives a hang
 
 When a machine hangs hard or resets itself, the useful text is the last

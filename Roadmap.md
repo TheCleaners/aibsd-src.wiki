@@ -65,7 +65,8 @@ From a source survey and test runs on NetBSD-current (amd64), late 2026.
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
 | Disk encryption | cgd; no LUKS format, no VAES |
 | Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no RDMA |
-| DRM | Linux 7.3: virtio-gpu, bochs, ast, vgem, vkms ported; amdgpu builds; dma-buf and sync files complete; console client; virgl kernel path verified |
+| DRM | Linux 7.3: virtio-gpu, bochs, ast, vgem, vkms ported; amdgpu runs on real hardware (discrete and integrated GPUs) and radeon on a GCN-era integrated GPU, each with the console on drmfb; dma-buf and sync files complete; console client; virgl kernel path verified |
+| Kernel: device power | suspend and resume (pmf); no runtime power management of idle devices, no D3cold, no suspend-to-idle (s0ix), no hybrid-graphics switching |
 | Mesa | 21.3.7 (2022), hand-maintained glue, no Vulkan |
 | Desktop services | no D-Bus, seat manager or session tracking; device events exist (drvctl, devpubd) |
 
@@ -206,12 +207,36 @@ gets its own plan page when it starts.
 ### Phase 2 — The desktop
 
 - **G2 Mesa's LLVM drivers** (radeonsi, RADV, llvmpipe), on T1.
-- **G3 amdgpu on real hardware**: remote console first; PCIe Resizable
+- **G3 amdgpu on real hardware**: running, on discrete and integrated
+  GPUs, with the network console (netcons) as the way in when the
+  screen is gone.  Open: the console surviving driver load and unload
+  ([plan, item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)),
+  display-firmware (DMCUB) errors on one integrated GPU, PCIe Resizable
   BAR and error reporting (**K4**) alongside.
 - **D1 Desktop services**: D-Bus, a seat manager, session tracking,
   udev-style events over devpubd (libudev-bsd's device-change).
 - **D2 Wayland**: libinput on evdev, a compositor (sway or labwc), the
-  wscons console handing over cleanly.
+  wscons console handing over cleanly (screens independent of
+  displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
+- **P1 Device power**, the largest gap for laptops and a large one for
+  desktops:
+  - **Runtime power management**: a framework in pmf(9) for idle
+    devices to power down on their own and wake on use (Linux's
+    `pm_runtime_get`/`put` with autosuspend), which the compat layer's
+    `pm_runtime_*` calls map onto instead of doing nothing.
+  - **PCI power states down to D3cold**: D3cold needs the platform to
+    cut power, through ACPI power resources (`_PR3`, `_ON`/`_OFF`);
+    wake through PME.
+  - **Hybrid graphics**: the discrete GPU powered off whenever nothing
+    renders on it (ATPX and `_PR3` on AMD laptops); render offload
+    with buffers shared between the two GPUs through dma-buf (PRIME),
+    chosen per program (`DRI_PRIME`, Vulkan device selection); a
+    hardware mux, where a machine has one, only after that.
+  - **Suspend-to-idle (s0ix)**: current laptops have no S3, only
+    "modern standby"; the AMD PMC and Intel PMC drivers and the
+    low-power idle constraints.
+  - **Measured**: package power read from the CPU's energy counters
+    (RAPL) before and after each step, idle and under load.
 
 ### Phase 3 — Developer platform and buses
 
@@ -236,8 +261,9 @@ gets its own plan page when it starts.
 
 ## Open questions
 
-- Which seat manager and session tracker (seatd and a logind-like
-  service, or something NetBSD-native).
+- Which session tracker (a logind-like service, or something
+  NetBSD-native).  The seat manager is `seatd` with a wscons backend
+  ([plan, item 13](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
 - Whether D-Bus and the Wayland stack live in base or in pkgsrc, and
   likewise for Flang, MLIR and GCC's other front ends.
 - How far to follow upstream LLVM and GCC: each stable series (23.x,
