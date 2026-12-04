@@ -197,7 +197,7 @@ its own plan page when it starts.
   with them ([plan](Plan-Toolchain-detected-functions)).
 - **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
   is the model) with a component model — components, dependencies,
-  presets — used by every large import.
+  presets — used by every large import ([plan](Plan-Import-machinery)).
 - **C2 Library additions** (the rest; it continues alongside T1 and
   T2), plain C that any compiler builds: C23
   (`strfrom*`, `free_sized`, missing libm functions from FreeBSD's

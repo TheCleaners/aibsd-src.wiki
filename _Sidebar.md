@@ -44,6 +44,7 @@
 
 **VII — Upstreams**
 - [Working with upstreams](Working-with-upstreams)
+  - [Plan: Import machinery](Plan-Import-machinery)
 
 **Appendices**
 - [Glossary](Glossary)
