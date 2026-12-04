@@ -166,21 +166,20 @@ The order follows from a few hard dependencies:
 
 ## Phases
 
-Each phase lists milestones that can proceed in parallel.  A milestone
-gets its own plan page when it starts.
+Each phase lists milestones that can proceed in parallel; the work
+follows the phases in order, and within a phase the listed order,
+because earlier items measure or unblock later ones.  A milestone gets
+its own plan page when it starts.
 
 ### Phase 0 — Foundations
 
-- **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
-  is the model) with a component model — components, dependencies,
-  presets — used by every large import.
 - **F2 Test machinery**: upstream test suites against the VM (libc++
   done, then GCC's, compiler-rt's, lld's), the libm probe, CI images
   built per preset (with modules), and a known-failures list per suite.
-  For the scheduler and CPU power: `sched` probes and per-CPU
-  counters, package energy from the RAPL counters, a user-space
-  simulator of the run queues, and an A/B benchmark harness
-  ([plan](Plan-CPU-power-and-scheduling#the-apparatus)).
+  **Conformance**: musl's libc-test (MIT) and the Open POSIX Test
+  Suite (GPL, run as an external tool, not imported) against libc and
+  libpthread in the VM; their failures, classified, are the measured
+  gap list for C1 and C2.
 - **C1 Futex foundation**: libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
@@ -190,8 +189,11 @@ gets its own plan page when it starts.
   (`posix_getdents`, `sig2str`, `secure_getenv`, `uselocale`,
   `getlocalename_l`), common Linux names as thin wrappers (`getauxval`,
   `explicit_bzero`, `close_range`, `gettid`, `sched_getcpu`,
-  `copy_file_range`, `malloc_usable_size`); `_POSIX_VERSION` brought up
-  to date.  The `acos` fix.
+  `copy_file_range`, `malloc_usable_size`); `_POSIX_VERSION` raised
+  only as far as the conformance suites pass.  The `acos` fix.
+- **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
+  is the model) with a component model — components, dependencies,
+  presets — used by every large import.
 
 ### Phase 1 — Toolchain and graphics in parallel
 
@@ -213,7 +215,11 @@ gets its own plan page when it starts.
   clock within bounds and a preference; the real clock reported;
   idle states chosen by the next timer; in the run queues, a
   shared-cache level, per-core ranking, NUMA, and balancing of busy
-  CPUs on clock-scaled load; policies selectable at boot.  Each step
+  CPUs on clock-scaled load; policies selectable at boot.  It starts
+  with its own apparatus: `sched` probes and per-CPU counters, package
+  energy from the RAPL counters, a user-space simulator of the run
+  queues, and an A/B benchmark harness
+  ([plan](Plan-CPU-power-and-scheduling#the-apparatus)); each step is
   measured and gated.
 - **K3 evdev**, after FreeBSD's.
 
