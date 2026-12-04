@@ -111,6 +111,10 @@ pointers, to be written out.
     - `elf_populate_auxv`, `_dlauxinfo`, `elf_aux_info` and `getauxval`;
       `AT_HWCAP` on x86 and arm64 (ID fields, AND over CPUs, what EL0
       may use), `/proc/cpuinfo`
+- **[Locales in libc, and per-thread locales](Locales-in-libc)** [written]
+    - locale objects, `_current_locale()`, `uselocale` and setlocale's
+      global scope; the `<ctype.h>` and `MB_CUR_MAX` fast paths and their
+      flag; why the dynamic linker stays out of locale state
 10. **[Threads, processes and tasks](Threads-processes-and-tasks)** [written]
     - `proc`/`lwp`, specificdata, kthreads and joining, exit order;
       Linux tasks, pids, kthreads; per-LWP tasks in the compat layer

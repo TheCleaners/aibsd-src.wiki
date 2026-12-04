@@ -15,6 +15,7 @@
 - [The boot loader](The-boot-loader)
 - [System calls and other numbered ABIs](Numbered-ABI-spaces)
 - [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
+- [Locales in libc](Locales-in-libc)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
   - [Plan: Futex foundation](Plan-Futex-foundation)
 - [Devices and drivers](Devices-and-drivers)

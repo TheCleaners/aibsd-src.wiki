@@ -110,6 +110,26 @@ marked **(gotcha)** caused a bug or a wasted hour.
   per-architecture copies under `lib/*/arch/`; libstdc++'s `c++config.h`,
   GCC's `auto-host.h`: `HAVE_*`/`HAVE_DECL_*` follow libc.
 
+### Locales (libc)
+
+- **`lib/libc/locale/setlocale_local.h`** (top of the tree) — `struct
+  _locale` (`part_name[]`, `part_impl[]` per category, `cache`),
+  `_current_locale()` (thread's locale or `_lc_global_locale`);
+  `global_locale.c` — `_lc_global_locale`, `_lc_C_locale`.
+- **`lib/libc/locale/uselocale.c`** — `uselocale`, `_lc_thread_locale`
+  (initial-exec TLS), `_lc_thread_locales` (set once, never reset),
+  `_ctype_tab_cur()`, `_tolower_tab_cur()`, `_toupper_tab_cur()`,
+  `_mb_cur_max_cur()`.
+- **`sys/sys/ctype_inline.h`** (`_CTYPE_CUR_`), **`include/stdlib.h`**
+  (`MB_CUR_MAX`), guard `__LC_THREAD_LOCALES_DECLARED`;
+  `lib/libc/gen/isctype.c` (function forms follow the thread).
+- **`lib/libc/locale/setlocale.c`** (global only), `newlocale.c` (null
+  base = POSIX locale), `nb_lc_template.h`;
+  `lib/libc/citrus/citrus_lc_ctype.c`, `update_global` (globals follow
+  setlocale only).
+- **`libexec/ld.elf_so/expand.c`**, `c_isalpha` — no libc locale state
+  in the dynamic linker.
+
 ### "May I sleep?"
 
 - **`kern/kern_lock.c`, `assert_sleepable()`** — panics if the CPU is
