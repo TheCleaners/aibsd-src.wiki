@@ -131,6 +131,19 @@ answer either way has a cost: a promise the system does not keep breaks
 programs at run time, and an option denied that exists makes portable
 programs (and configure scripts) take a slower or emulated path.
 
+## Auxiliary vector tags
+
+The `AT_*` tags of the [auxiliary vector](The-auxiliary-vector-and-CPU-features)
+(`sys/sys/exec_elf.h`) are a third numbered space: the kernel writes
+them into every new process, and the dynamic linker, libc and any
+program calling `getauxval` match on them.  Unlike system calls they
+are not dense.  NetBSD's historic tags are 0–13 and the
+Solaris-compatible 2000 and up; `AT_HWCAP` (16) and `AT_HWCAP2` (26)
+take Linux's numbers, so that the numbers and the bit layouts agree
+with the system most portable code was written for.  The same rules
+apply as for system calls: a tag never changes meaning, and readers
+skip tags they do not know, which is what makes adding one safe.
+
 ## Shared library versions
 
 Each library has `shlib_version`:
@@ -188,6 +201,9 @@ installed.  Manual pages for library and system calls are listed in
 5. If the feature completes a POSIX option, update the option macro
    and sysconf together, and let `t_sysconf` hold them to it.
 6. Tests that fail on the old kernel (`SIGSYS`) and pass on the new.
+7. If the call is a new libc function, update the configure results
+   kept for vendored packages
+   ([Working with upstreams](Working-with-upstreams#configure-results-kept-in-the-tree)).
 
 ## Source pointers
 

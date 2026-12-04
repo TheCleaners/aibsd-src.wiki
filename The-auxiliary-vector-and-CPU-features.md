@@ -1,0 +1,219 @@
+# The auxiliary vector and CPU features
+
+When the kernel starts a program, it leaves more on the new stack than
+`argc`, `argv` and the environment: after the environment's NULL
+terminator comes the **ELF auxiliary vector**, a list of
+`(type, value)` pairs ending in `AT_NULL`.  It is how the kernel tells
+user space what only the kernel knows at exec time: where the program
+headers were loaded, where the dynamic linker sits, the page size, the
+real and effective IDs, the path that was executed, and which CPU
+features a process may use (`AT_HWCAP`, `AT_HWCAP2`).
+
+This chapter follows the vector from the kernel to the library calls
+that read it, then looks at the feature words in detail, because that
+is the entry runtimes and libraries depend on most.
+
+## The kernel side: `elf_populate_auxv`
+
+`sys/kern/exec_elf.c` is compiled twice, once per ELF class
+(`exec_elf32.c` and `exec_elf64.c` define `ELFSIZE` and include it), so
+`elf_populate_auxv` exists as `elf32_populate_auxv` and
+`elf64_populate_auxv`, and the vector's entries (`Aux32Info`,
+`Aux64Info`: a type and a value of the class's word size) match the
+process, not the kernel.  A 32-bit program on a 64-bit kernel gets
+32-bit entries.
+
+`elf_copyargs` first copies the arguments and environment
+(`copyargs`), then calls `elf_populate_auxv`, which builds the vector in
+a local array of `ELF_AUX_ENTRIES` (17) entries and copies it out
+after them.  The entries, in order:
+
+| Tag | Value |
+|---|---|
+| `AT_PHDR`, `AT_PHENT`, `AT_PHNUM` | the program's program headers, as mapped |
+| `AT_PAGESZ` | `PAGE_SIZE` |
+| `AT_BASE` | the dynamic linker's load address (0 for a static program) |
+| `AT_FLAGS` | 0 |
+| `AT_ENTRY` | the program's own entry point (the kernel jumps to the interpreter's) |
+| `AT_STACKBASE` | the main thread's stack base |
+| `AT_EUID`, `AT_RUID`, `AT_EGID`, `AT_RGID` | the IDs, the effective ones after set-ID bits apply |
+| `AT_HWCAP`, `AT_HWCAP2` | CPU feature words, only on ports with `__HAVE_CPU_ELF_HWCAP`, and only if non-zero |
+| `AT_SUN_EXECNAME` | pointer to the executed path, copied just after the vector |
+| `AT_NULL` | end |
+
+The vector is built only when the exec package carries ELF arguments
+(`ep_emul_arg`): always for a dynamically linked program, and for a
+static native NetBSD program because `netbsd_elf_probe` sets
+`EXEC_FORCEAUX`.
+
+Three rules follow from this layout:
+
+- **`ELF_AUX_ENTRIES` bounds the array.**  It counts the most entries
+  any process can get, including `AT_NULL`; adding an entry means
+  raising it (a `KASSERT` checks the length before `copyout`).
+- **Readers must skip tags they do not know.**  Old dynamic linkers and
+  libcs will meet new entries; the vector is self-describing so that
+  they can.
+- **An absent entry and a zero entry mean the same** for the feature
+  words.  The kernel leaves out a zero `AT_HWCAP`, so a reader must
+  treat "not found" as "no features", never as an error.
+
+The tag numbers are ABI ([Numbered ABI spaces](Numbered-ABI-spaces#auxiliary-vector-tags)).
+`AT_HWCAP` is 16 and `AT_HWCAP2` 26, numbered as on Linux, whose bit
+layouts the words also follow; NetBSD's other tags keep their historic
+values (the Solaris-compatible `AT_EUID` 2000 and up,
+`AT_SUN_EXECNAME` 2014).
+
+## The user side: `_dlauxinfo`, `elf_aux_info`, `getauxval`
+
+Everything in user space reaches the vector through one accessor,
+`_dlauxinfo()`, which returns a pointer to its first entry:
+
+- In a **dynamically linked** program, `ld.elf_so` finds the vector on
+  the stack it was started with (`_rtld` in `libexec/ld.elf_so/rtld.c`,
+  just past the environment), keeps the pointer for `_dlauxinfo()`, and
+  walks it with a `switch` over the tags it needs (`AT_BASE`,
+  `AT_ENTRY`, the program headers, the IDs for set-ID checks,
+  `AT_SUN_EXECNAME` for `$ORIGIN`).  Tags it does not handle fall
+  through untouched, which is what lets the kernel add entries without
+  a new dynamic linker.
+- In a **static** program there is no dynamic linker; libc defines a
+  weak `_dlauxinfo` (`lib/libc/misc/initfini.c`), and `_libc_init`
+  computes the pointer from `__ps_strings`: past `argv`, the
+  environment and their two NULL terminators.
+
+On top of that libc offers two interfaces from `<sys/auxv.h>`, both in
+`lib/libc/gen/elf_aux_info.c`, so programs written for either of the
+other systems that have them build unchanged:
+
+- **`elf_aux_info(type, buf, buflen)`**, FreeBSD's: copies the entry
+  into `buf`, whose size must be the entry's (`unsigned long` for
+  addresses and the feature words, `int` for sizes, counts and IDs).
+  Returns 0, `EINVAL` for a size that does not match, `ENOENT` for an
+  entry the vector does not hold or a type it does not know.  The
+  errno value is returned, not set.
+- **`getauxval(type)`**, glibc's: returns the value, or 0 with `errno`
+  set to `ENOENT`.  For the feature words 0 and "absent" are the same
+  answer, so `getauxval(AT_HWCAP) & HWCAP_ATOMICS` is a complete test.
+
+Source code using either call ports; binaries do not, since FreeBSD
+numbers its tags differently (its `AT_HWCAP` is 25).
+
+## Why the feature words matter
+
+A program compiled for a baseline CPU often has faster paths for newer
+instructions and chooses among them at run time: libatomic and
+compiler-rt use the large-system-extension atomics on arm64 when
+`HWCAP_ATOMICS` is set; OpenSSL's `armcap` picks AES, SHA and PMULL
+code; codecs and compression libraries pick their SIMD kernels.
+
+How they learn what the CPU offers differs by architecture:
+
+- **x86**: the `CPUID` instruction works in user mode, so most
+  programs ask the processor directly.  The kernel's `AT_HWCAP` is
+  there for programs that use the portable call on every architecture.
+- **arm64**: the ID registers (`ID_AA64ISAR0_EL1` and the rest) are
+  system registers, not readable at EL0 in a portable way, and their
+  raw value says what the *hardware* has, not what the *kernel* lets a
+  process use.  The auxiliary vector is the interface; without it,
+  runtimes fall back to the baseline or probe by trapping on
+  instructions.
+
+## x86: CPUID leaf 1
+
+`cpu_elf_hwcap()` in `sys/arch/x86/x86/identcpu.c` gives `AT_HWCAP` =
+`cpu_feature[0]`, the `%edx` word of CPUID leaf 1 (FPU, TSC, CMOV,
+SSE, SSE2, ...), as Linux does, for 32- and 64-bit processes alike.
+`AT_HWCAP2` is 0 and therefore absent.
+
+## arm64: from ID registers to feature bits
+
+`sys/arch/aarch64/aarch64/cpu.c` builds the words in three steps.
+
+**One CPU** (`aarch64_cpu_hwcap`).  Each feature is a field of an ID
+register, read at boot into the CPU's `ci_id`.  The rules for reading
+them are the architecture's:
+
+- **Compare with `>=`.**  A field's values are ordered: a larger value
+  includes the smaller one's instructions (`SHA2` = 1 means SHA-256,
+  2 means SHA-256 and SHA-512, so `>= 1` gives `HWCAP_SHA2` and `>= 2`
+  adds `HWCAP_SHA512`).  An equality test misses every CPU newer than
+  the value it names.
+- **Some fields are signed.**  `FP` and `AdvSIMD` in `ID_AA64PFR0_EL1`
+  use 0xF for "not implemented"; 0 means implemented and 1 adds half
+  precision.  They are tested against "none" first.
+- **Only what EL0 can use on this kernel.**  SVE, SME and MTE are left
+  out although the hardware may report them: the kernel does not save
+  and restore their state for processes, so a program using them would
+  be corrupted on a context switch.  Pointer authentication (`PACA`,
+  `PACG`) and `BTI` appear only when the kernel enabled them
+  (`aarch64_pac_enabled`, `aarch64_bti_enabled`), since only then
+  does each process get its keys and guarded pages work.
+
+**All CPUs** (`aarch64_hwcap_all`).  A process may run on any CPU, and
+big.LITTLE systems mix cores of different generations, so the words are
+the bitwise AND over every identified CPU.  Before all CPUs are up
+(`mp_online`), the AND is computed afresh at each exec; afterwards it
+is fixed and cached.
+
+**Per process class** (`cpu_elf_hwcap`).  64-bit processes get the
+words; 32-bit processes get zero words, hence no entries, because
+AArch32 has its own bit layout that is not provided yet.
+
+The bit names are in `sys/arch/aarch64/include/elf_machdep.h`
+(`HWCAP_FP` ... `HWCAP2_BTI`), the same layout as Linux and FreeBSD, so
+portable code tests the same constants everywhere.
+
+**`/proc/cpuinfo`** (`procfs_machdep.c`) prints its `Features` line
+from the same words, by bit, with Linux's names and order.  There is one
+source of truth: what a program finds in the vector is what the file
+shows, and both follow the `>=` and "usable at EL0" rules.
+
+## Adding a feature bit or a new entry
+
+- A new bit for an existing word: test the ID field with `>=` in
+  `aarch64_cpu_hwcap`, using the Linux bit number from `elf_machdep.h`;
+  add its name to `procfs_machdep.c`'s table if Linux prints one.  Leave
+  it out if the kernel would have to manage new state for it.
+- A new port: define `__HAVE_CPU_ELF_HWCAP` in its `<machine/types.h>`
+  and provide `cpu_elf_hwcap(elfsize, &hwcap, &hwcap2)`; nothing else
+  in the MI code changes.
+- A new tag: allocate it as an ABI number, raise `ELF_AUX_ENTRIES`,
+  and check that `ld.elf_so` ignores it (it ignores any tag it does not
+  switch on) and that `elf_aux_info` knows its size.
+
+## Try it
+
+```c
+#include <sys/auxv.h>
+#include <stdio.h>
+
+int
+main(void)
+{
+	unsigned long hw = 0;
+
+	if (elf_aux_info(AT_HWCAP, &hw, sizeof(hw)) != 0)
+		hw = 0;			/* absent: no features */
+	printf("AT_HWCAP %#lx, page size %lu\n", hw, getauxval(AT_PAGESZ));
+	return 0;
+}
+```
+
+`tests/lib/libc/gen/t_elf_aux_info.c` checks the page size against
+`sysconf`, the IDs against `getuid` and friends, the `EINVAL`/`ENOENT`
+answers, and that `AT_HWCAP` describes the processor the test runs on.
+
+## Source pointers
+
+- `sys/kern/exec_elf.c` (`elf_populate_auxv`, `elf_copyargs`,
+  `netbsd_elf_probe`), `exec_elf32.c`, `exec_elf64.c`;
+  `sys/sys/exec_elf.h` (`AT_*`, `ELF_AUX_ENTRIES`, `cpu_elf_hwcap`).
+- `libexec/ld.elf_so/rtld.c` (`_rtld`, `_dlauxinfo`);
+  `lib/libc/misc/initfini.c` (static `_dlauxinfo`).
+- `sys/sys/auxv.h`, `lib/libc/gen/elf_aux_info.c`, `elf_aux_info.3`.
+- `sys/arch/x86/x86/identcpu.c` (`cpu_elf_hwcap`).
+- `sys/arch/aarch64/aarch64/cpu.c` (`aarch64_cpu_hwcap`,
+  `aarch64_hwcap_all`, `cpu_elf_hwcap`),
+  `sys/arch/aarch64/include/elf_machdep.h`,
+  `sys/arch/aarch64/aarch64/procfs_machdep.c`.

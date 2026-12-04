@@ -86,6 +86,30 @@ marked **(gotcha)** caused a bug or a wasted hour.
   check; `lib/libpthread/pthread_*.expsym`; `lib/*/shlib_version`;
   set lists `distrib/sets/lists/base/shl.mi`, `debug/shl.mi`.
 
+### The auxiliary vector
+
+- **`kern/exec_elf.c`, `elf_populate_auxv()`** — built per ELF class
+  (`exec_elf32.c`, `exec_elf64.c`); `ELF_AUX_ENTRIES` (17) and the
+  `AT_*` tags in `sys/exec_elf.h`; `AT_HWCAP`/`AT_HWCAP2` only under
+  `__HAVE_CPU_ELF_HWCAP` and only if non-zero; `netbsd_elf_probe` sets
+  `EXEC_FORCEAUX` (static programs get the vector too).
+- **`libexec/ld.elf_so/rtld.c`** (top of the tree), `_rtld()` (walks
+  the vector, ignores unknown tags), `_dlauxinfo()`;
+  **`lib/libc/misc/initfini.c`** — static `_dlauxinfo` from
+  `__ps_strings`; **`lib/libc/gen/elf_aux_info.c`** — `elf_aux_info`,
+  `getauxval`; header `sys/auxv.h`.
+- **`arch/x86/x86/identcpu.c`, `cpu_elf_hwcap()`** — CPUID leaf 1
+  `%edx`.
+- **`arch/aarch64/aarch64/cpu.c`** — `aarch64_cpu_hwcap()` (ID fields
+  with `>=`, signed FP/AdvSIMD, no SVE/SME/MTE, PAC/BTI only if
+  enabled), `aarch64_hwcap_all()` (AND over CPUs, fixed after
+  `mp_online`), `cpu_elf_hwcap()` (32-bit: none);
+  `include/elf_machdep.h` (`HWCAP_*`); `procfs_machdep.c` (Features
+  line from the same words).
+- **External packages' kept configure results** — `external/*/*/include/config.h`,
+  per-architecture copies under `lib/*/arch/`; libstdc++'s `c++config.h`,
+  GCC's `auto-host.h`: `HAVE_*`/`HAVE_DECL_*` follow libc.
+
 ### "May I sleep?"
 
 - **`kern/kern_lock.c`, `assert_sleepable()`** — panics if the CPU is

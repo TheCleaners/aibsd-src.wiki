@@ -119,6 +119,28 @@ names the import's version and summarizes what differs and why.  To
 see the whole difference, diff `dist/` against the imported commit the
 README names.
 
+### Configure results kept in the tree
+
+Packages under `external/` that use autoconf are not configured during
+the build.  Their `config.h` (and files like libstdc++'s
+`c++config.h`, GCC's `auto-host.h`) were generated once, on a NetBSD of
+the time, and are committed, often one per architecture.  They record
+what libc lacked then, and the packages act on it: with
+`HAVE_SECURE_GETENV` unset, a package defines its own `secure_getenv`;
+with `HAVE_DECL_FPUTS_UNLOCKED` 0, gnulib's `unlocked-io.h` declares
+the function or defines a macro over the name.  Once libc gains the
+function, those definitions clash with libc's declaration, or quietly
+shadow it.
+
+So adding a function to libc includes a search of the kept configure
+results for its `HAVE_*` and `HAVE_DECL_*` names (`grep -rl
+HAVE_SECURE_GETENV external/`, for every architecture's copy) and
+updating them as configure would now answer.  Change only what the new
+function settles: a `HAVE_DECL_*` flag says the declaration exists; the
+package's separate `HAVE_*` function check decides whether it calls it.
+Packages built with their own make files sometimes pass the answer on
+the command line instead (`-DHAVE_SECURE_GETENV` in a `Makefile`).
+
 ## Numbers a fork adds
 
 System call numbers, `_SC_*`/`_PC_*` names and shared library minors
@@ -131,12 +153,15 @@ another meaning.  The rule:
 1. **Take the next free number** upstream, as NetBSD itself would: the
    next system call after the last one in `syscalls.master` (and the
    same in netbsd32's master), the next `_SC_*` value, the next library
-   minor.
+   minor.  Where another system already defined the number for the
+   same meaning, take that instead: the auxiliary vector's `AT_HWCAP`
+   (16) and `AT_HWCAP2` (26) are Linux's numbers.
 2. **Record it in the commit message**: which numbers and versions the
    commit takes, and that they move if upstream takes them first.
 3. **At every upstream sync, check for clashes** before merging: did
-   NetBSD's `syscalls.master`, `sys/sys/unistd.h` or a `shlib_version`
-   we changed gain entries in the same place?  `git diff` of those files
+   NetBSD's `syscalls.master`, `sys/sys/unistd.h`, the `AT_*` tags in
+   `sys/sys/exec_elf.h` or a `shlib_version` we changed gain entries in
+   the same place?  `git diff` of those files
    between the previous and the new upstream commit shows it; a merge
    conflict in `syscalls.master` or `unistd.h` is the usual signal, but
    a clean merge can still give two names one number, so look.
