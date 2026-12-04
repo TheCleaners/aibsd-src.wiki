@@ -119,6 +119,47 @@ How they learn what the CPU offers differs by architecture:
   runtimes fall back to the baseline or probe by trapping on
   instructions.
 
+### A consumer: compiler-rt on arm64
+
+compiler-rt's `lib/builtins/cpu_model/aarch64.c` shows how a runtime
+depends on the vector.  It provides two variables the compiler's
+generated code consults:
+
+- **`__aarch64_have_lse_atomics`**.  On arm64, compilers emit atomic
+  operations as calls to outline helpers by default
+  (`-moutline-atomics`); each helper tests this flag at run time and
+  uses the LSE instructions (`CAS`, `LDADD`, ...) when it is set, or a
+  load-exclusive/store-exclusive loop when it is not.
+- **`__aarch64_cpu_features`**.  Function multiversioning
+  (`__attribute__((target_version(...)))`, `target_clones`) resolves
+  each versioned function through this bit set.
+
+Both are filled by a constructor, and **the source is chosen per
+operating system at compile time**: FreeBSD and OpenBSD call
+`elf_aux_info(AT_HWCAP, ...)` and `AT_HWCAP2`, Linux calls `getauxval`,
+Android, Fuchsia, Apple and Windows have branches of their own.  An
+operating system with no branch gets the "unimplemented" variants:
+both stay 0.  Nothing fails; the program always takes the LL/SC loops
+and the default version of every multiversioned function.
+
+NetBSD has no branch in upstream LLVM, so that is what its programs
+get.  With `<sys/auxv.h>` providing `elf_aux_info` and the kernel
+providing `AT_HWCAP`, the FreeBSD/OpenBSD branch works unchanged:
+adding `defined(__NetBSD__)` to its two conditions is the whole change,
+carried in the tree's LLVM import.  It can go upstream only once
+NetBSD itself ships the interface; an upstream fix needs the interface
+upstream first ([Working with upstreams](Working-with-upstreams#local-changes-to-imported-code)).
+
+Two details of that branch are worth copying in any consumer:
+
+- `hwcap.inc` supplies `AT_HWCAP` and the `HWCAP_*` bits with
+  `#ifndef` fallbacks of Linux's values; it works on NetBSD because
+  `<sys/auxv.h>` defines the same values, and would silently read the
+  wrong entry on a system that numbers `AT_HWCAP` differently.
+- A caller must initialise the word it passes, or check the return
+  value: `elf_aux_info` leaves the buffer untouched on `ENOENT`, and
+  the kernel leaves a zero word out.
+
 ## x86: CPUID leaf 1
 
 `cpu_elf_hwcap()` in `sys/arch/x86/x86/identcpu.c` gives `AT_HWCAP` =

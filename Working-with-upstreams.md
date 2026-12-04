@@ -119,6 +119,13 @@ names the import's version and summarizes what differs and why.  To
 see the whole difference, diff `dist/` against the imported commit the
 README names.
 
+A local change to imported code that depends on an interface only this
+tree has (a libc function, an auxiliary vector entry) stays local until
+the interface is in NetBSD: the imported project's maintainers test
+against released NetBSD, and a change naming an interface NetBSD lacks
+would not build there.  Offer the interface to NetBSD first, the
+import's change after.
+
 ### Configure results kept in the tree
 
 Packages under `external/` that use autoconf are not configured during
@@ -140,6 +147,31 @@ function settles: a `HAVE_DECL_*` flag says the declaration exists; the
 package's separate `HAVE_*` function check decides whether it calls it.
 Packages built with their own make files sometimes pass the answer on
 the command line instead (`-DHAVE_SECURE_GETENV` in a `Makefile`).
+
+**Measuring them again.**  Kept results are a snapshot, so when libc
+grows they are measured again, not edited from memory: run the
+configure step of each consumer (the package's `configure`, or CMake
+for LLVM's runtimes) against the new sysroot, once before and once
+after the change, and diff the list of "no" answers (for CMake, the
+`HAVE_*` entries of `CMakeCache.txt`).  Functions newly found are the
+expected effect and say which kept files to update; anything newly
+failing is a regression to explain before going on.  Two traps make
+such diffs lie:
+
+- **New headers need the new libc at run time.**  configure compiles
+  *and runs* test programs.  Headers can refer to new libc symbols
+  without any new function being called: the `<ctype.h>` macros read
+  `_lc_thread_locales` ([Locales in libc](Locales-in-libc#the-fast-paths-in-public-headers)),
+  which in an executable becomes a COPY relocation against libc.  A
+  test built with the new headers and run against the old libc fails
+  to start, and configure reports something unrelated missing
+  ("ANSI C header files... no").  Run probes against the libc that
+  matches the headers.
+- **Use the same shell for both runs.**  NetBSD's `/bin/sh` has no
+  `+=`; libtool's configure tests for it and uses it only as a speed-up,
+  but the answer differs between shells.  Set the same `CONFIG_SHELL`
+  for the before and after runs, or the diff shows shell differences
+  as configuration changes.
 
 ## Numbers a fork adds
 

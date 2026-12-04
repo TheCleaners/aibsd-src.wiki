@@ -185,6 +185,15 @@ not set a locale, and it no longer carries a copy of the ctype tables.
 The general rule: anything compiled into `ld.elf_so` uses
 self-contained helpers, never libc's TLS variables or locale state.
 
+The rule reaches further than the dynamic linker.  A header change
+that makes a libc macro refer to libc state (a variable, a function)
+changes what every user of the macro links against.  Programs that
+link only part of libc, such as `ld.elf_so`, static or partial links
+of libc objects, boot or rescue programs built from selected sources,
+then need that state too, or fail to link.  When a public macro gains
+such a reference, check every place that compiles libc sources outside
+libc.
+
 ## Gaps
 
 Known departures from POSIX, measured with the rest of libc by the
