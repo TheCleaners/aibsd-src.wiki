@@ -190,7 +190,16 @@ its own plan page when it starts.
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
   clock-selectable waits.
-- **C2 Library additions**, plain C that any compiler builds: C23
+- **C2a What the toolchains detect**: the libc functions the
+  configure scripts of libc++, libstdc++ and compiler-rt look for and
+  do not find today (`uselocale` among them), taken from those
+  scripts; done before T1 and T2 so that LLVM 23 and GCC 16 configure
+  with them.
+- **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
+  is the model) with a component model — components, dependencies,
+  presets — used by every large import.
+- **C2 Library additions** (the rest; it continues alongside T1 and
+  T2), plain C that any compiler builds: C23
   (`strfrom*`, `free_sized`, missing libm functions from FreeBSD's
   libm; LLVM libc's correctly rounded math comes with T1), POSIX 2024
   (`posix_getdents`, `sig2str`, `secure_getenv`, `uselocale`,
@@ -199,16 +208,14 @@ its own plan page when it starts.
   `copy_file_range`, `malloc_usable_size`); `_POSIX_VERSION` raised
   only as far as the conformance suites and the 2024 checks pass.  The
   `acos` fix.
-- **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
-  is the model) with a component model — components, dependencies,
-  presets — used by every large import.
 
 ### Phase 1 — Toolchain and graphics in parallel
 
 - **C23 headers on compiler built-ins** (`<stdbit.h>`,
   `<stdckdint.h>`): with T1 and T2, written once for GCC 16 and clang
   23.  Nothing is written for the old compilers.
-- **T1 LLVM 23**: generated glue; clang, lld, LLVM binutils,
+- **T1 LLVM 23**, first in this phase (it replaces LLVM 13), needs C1
+  and F1: generated glue; clang, lld, LLVM binutils,
   compiler-rt (one builtins library for both compilers), libunwind,
   libc++ on libc++abi with a futex wait backend (offered upstream).
   Base builds with either compiler.
