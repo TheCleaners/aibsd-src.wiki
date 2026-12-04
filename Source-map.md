@@ -91,7 +91,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`kern/exec_elf.c`, `elf_populate_auxv()`** — built per ELF class
   (`exec_elf32.c`, `exec_elf64.c`); `ELF_AUX_ENTRIES` (17) and the
   `AT_*` tags in `sys/exec_elf.h`; `AT_HWCAP`/`AT_HWCAP2` only under
-  `__HAVE_CPU_ELF_HWCAP` and only if non-zero; `netbsd_elf_probe` sets
+  `__HAVE_CPU_ELF_HWCAP`, both or neither (`cpu_elf_hwcap()` returns
+  whether the class has words); `netbsd_elf_probe` sets
   `EXEC_FORCEAUX` (static programs get the vector too).
 - **`libexec/ld.elf_so/rtld.c`** (top of the tree), `_rtld()` (walks
   the vector, ignores unknown tags), `_dlauxinfo()`;
@@ -101,9 +102,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`arch/x86/x86/identcpu.c`, `cpu_elf_hwcap()`** — CPUID leaf 1
   `%edx`.
 - **`arch/aarch64/aarch64/cpu.c`** — `aarch64_cpu_hwcap()` (ID fields
-  with `>=`, signed FP/AdvSIMD, no SVE/SME/MTE, PAC/BTI only if
-  enabled), `aarch64_hwcap_all()` (AND over CPUs, fixed after
-  `mp_online`), `cpu_elf_hwcap()` (32-bit: none);
+  with `>=`, signed FP/AdvSIMD, no SVE/SME/MTE, PACA needs APA/API and
+  PACG GPA/GPI besides the kernel's switch, BTI only if enabled);
+  `aarch64_machdep.c`, `bti_init()` (BT field extracted), `aarch64_hwcap_all()` (AND over CPUs, fixed after
+  `mp_online`), `cpu_elf_hwcap()` (32-bit: false, no entries);
   `include/elf_machdep.h` (`HWCAP_*`); `procfs_machdep.c` (Features
   line from the same words).
 - **External packages' kept configure results** — `external/*/*/include/config.h`,

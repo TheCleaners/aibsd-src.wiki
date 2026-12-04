@@ -129,12 +129,16 @@ making every macro call a function would slow every program.  The
 headers therefore test a process-wide flag first:
 
 ```c
+/* Set once, by any thread, and never reset: a relaxed load suffices. */
+#define	__lc_thread_locales()	\
+	__atomic_load_n(&_lc_thread_locales, __ATOMIC_RELAXED)
+
 #define	_CTYPE_CUR_(tab)						\
-	(__predict_true(_lc_thread_locales == 0) ? tab : tab ## cur())
+	(__predict_true(__lc_thread_locales() == 0) ? tab : tab ## cur())
 #define	isalpha(c)	((int)((_CTYPE_CUR_(_ctype_tab_) + 1)[(c)] & _CTYPE_A))
 
 #define	MB_CUR_MAX							\
-	(__predict_true(_lc_thread_locales == 0) ? __mb_cur_max :	\
+	(__predict_true(__lc_thread_locales() == 0) ? __mb_cur_max :	\
 	    _mb_cur_max_cur())
 ```
 
@@ -148,10 +152,16 @@ headers therefore test a process-wide flag first:
   `_tolower_tab_cur()`, `_toupper_tab_cur()` and `_mb_cur_max_cur()`,
   which return the calling thread's tables, or the globals for a
   thread without one.
-- The flag only goes from 0 to 1, and the thread that sets it also
-  installs its locale; that thread sees its own store, and other
-  threads that still read 0 for a moment are using the global locale,
-  for which the globals are correct.  No barrier is needed.
+- The flag is written by one thread and read by all, so a plain
+  variable would be a data race in C11 terms even where no
+  interleaving gives a wrong answer.  `uselocale` stores it and the
+  headers load it with **relaxed atomics** (`__lc_thread_locales()`;
+  a `volatile` read for compilers without `__atomic` built-ins), which
+  compile to the same plain loads and stores.  Relaxed ordering is
+  enough because only the thread that installs a locale has one, and a
+  thread always sees its own stores in program order; other threads
+  may read 0 or 1 for a while, and both answers are right for them,
+  since they use the global locale either way.
 
 The function forms (`isalpha()` and the rest in `lib/libc/gen/isctype.c`)
 read the thread's tables directly, without the flag.

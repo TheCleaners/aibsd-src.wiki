@@ -42,7 +42,12 @@ Positive results worth keeping: the C1 clock waits
 
 ## Steps
 
-1. `<sys/stddef.h>` `max_align_t`.  Done.
+1. `<sys/stddef.h>` `max_align_t`.  Done.  The definition uses the
+   member names of the compiler in use (`__clang_max_align_nonce1/2`
+   under clang, GCC's under GCC): a C++ program in which one file
+   includes the compiler's `<stddef.h>` first and another ours then
+   sees one definition, as C++'s one-definition rule requires (LTO's
+   `-Wodr` checks it).  The alignment is the compiler's too.
 2. `dirfd()`, `secure_getenv()`, `fwrite_unlocked()` family: small libc
    additions, each with ATF tests and a manual page.  Done; libstdc++
    and libgomp now find all three.

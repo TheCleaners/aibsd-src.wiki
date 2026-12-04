@@ -37,7 +37,7 @@ after them.  The entries, in order:
 | `AT_ENTRY` | the program's own entry point (the kernel jumps to the interpreter's) |
 | `AT_STACKBASE` | the main thread's stack base |
 | `AT_EUID`, `AT_RUID`, `AT_EGID`, `AT_RGID` | the IDs, the effective ones after set-ID bits apply |
-| `AT_HWCAP`, `AT_HWCAP2` | CPU feature words, only on ports with `__HAVE_CPU_ELF_HWCAP`, and only if non-zero |
+| `AT_HWCAP`, `AT_HWCAP2` | CPU feature words: both, zero or not, on ports with `__HAVE_CPU_ELF_HWCAP` that define words for the process's class; neither otherwise |
 | `AT_SUN_EXECNAME` | pointer to the executed path, copied just after the vector |
 | `AT_NULL` | end |
 
@@ -54,9 +54,14 @@ Three rules follow from this layout:
 - **Readers must skip tags they do not know.**  Old dynamic linkers and
   libcs will meet new entries; the vector is self-describing so that
   they can.
-- **An absent entry and a zero entry mean the same** for the feature
-  words.  The kernel leaves out a zero `AT_HWCAP`, so a reader must
-  treat "not found" as "no features", never as an error.
+- **The feature words come as a pair, even when zero.**  Where the
+  port defines words for the process's class, `AT_HWCAP` and
+  `AT_HWCAP2` are both present, as on Linux and FreeBSD; ported code
+  often takes `ENOENT` to mean "this system has no auxiliary vector"
+  and falls back to slower probing, so a zero word must be passed as
+  zero, not left out.  Where no layout exists for the class (32-bit
+  processes on arm64), neither entry is passed: a zero there would
+  claim "no features", which is a different and wrong answer.
 
 The tag numbers are ABI ([Numbered ABI spaces](Numbered-ABI-spaces#auxiliary-vector-tags)).
 `AT_HWCAP` is 16 and `AT_HWCAP2` 26, numbered as on Linux, whose bit
@@ -93,8 +98,9 @@ other systems that have them build unchanged:
   entry the vector does not hold or a type it does not know.  The
   errno value is returned, not set.
 - **`getauxval(type)`**, glibc's: returns the value, or 0 with `errno`
-  set to `ENOENT`.  For the feature words 0 and "absent" are the same
-  answer, so `getauxval(AT_HWCAP) & HWCAP_ATOMICS` is a complete test.
+  set to `ENOENT`.  Where the words exist, `getauxval(AT_HWCAP) &
+  HWCAP_ATOMICS` is a complete test; where they do not, 0 is also the
+  safe answer for a feature test.
 
 Source code using either call ports; binaries do not, since FreeBSD
 numbers its tags differently (its `AT_HWCAP` is 25).
@@ -157,15 +163,16 @@ Two details of that branch are worth copying in any consumer:
   `<sys/auxv.h>` defines the same values, and would silently read the
   wrong entry on a system that numbers `AT_HWCAP` differently.
 - A caller must initialise the word it passes, or check the return
-  value: `elf_aux_info` leaves the buffer untouched on `ENOENT`, and
-  the kernel leaves a zero word out.
+  value: `elf_aux_info` leaves the buffer untouched on `ENOENT`, which
+  is the answer for a process class without words (32-bit processes on
+  arm64).
 
 ## x86: CPUID leaf 1
 
 `cpu_elf_hwcap()` in `sys/arch/x86/x86/identcpu.c` gives `AT_HWCAP` =
 `cpu_feature[0]`, the `%edx` word of CPUID leaf 1 (FPU, TSC, CMOV,
 SSE, SSE2, ...), as Linux does, for 32- and 64-bit processes alike.
-`AT_HWCAP2` is 0 and therefore absent.
+`AT_HWCAP2` is 0, and present.
 
 ## arm64: from ID registers to feature bits
 
@@ -186,10 +193,23 @@ them are the architecture's:
 - **Only what EL0 can use on this kernel.**  SVE, SME and MTE are left
   out although the hardware may report them: the kernel does not save
   and restore their state for processes, so a program using them would
-  be corrupted on a context switch.  Pointer authentication (`PACA`,
-  `PACG`) and `BTI` appear only when the kernel enabled them
-  (`aarch64_pac_enabled`, `aarch64_bti_enabled`), since only then
-  does each process get its keys and guarded pages work.
+  be corrupted on a context switch.  Pointer authentication and `BTI`
+  appear only when the kernel enabled them (`aarch64_pac_enabled`,
+  `aarch64_bti_enabled`), since only then does each process get its
+  keys and guarded pages work.
+- **Each bit needs its own field, not only the kernel's switch.**  The
+  kernel turns pointer authentication on if the CPU has *either* kind:
+  address authentication (`APA` or `API` in `ID_AA64ISAR1_EL1`:
+  `autia`, `retaa`) or generic authentication (`GPA` or `GPI`:
+  `pacga`).  So `HWCAP_PACA` is set only with `APA` or `API`, and
+  `HWCAP_PACG` only with `GPA` or `GPI`; advertising `PACA` on a CPU
+  with only generic authentication would send programs into `SIGILL`.
+- **Extract the field before comparing.**  An ID register packs many
+  4-bit fields; comparing the whole register with a field value
+  (`reg >= BT_SUPPORTED`) is true whenever *any* field is non-zero.
+  `bti_init` (`aarch64_machdep.c`) tests
+  `__SHIFTOUT(reg, ID_AA64PFR1_EL1_BT)`; a CPU with only `SSBS` set in
+  `ID_AA64PFR1_EL1` has no BTI.
 
 **All CPUs** (`aarch64_hwcap_all`).  A process may run on any CPU, and
 big.LITTLE systems mix cores of different generations, so the words are
@@ -198,8 +218,9 @@ the bitwise AND over every identified CPU.  Before all CPUs are up
 is fixed and cached.
 
 **Per process class** (`cpu_elf_hwcap`).  64-bit processes get the
-words; 32-bit processes get zero words, hence no entries, because
-AArch32 has its own bit layout that is not provided yet.
+words; for 32-bit processes the function returns false and the vector
+has neither entry, because AArch32 has its own bit layout that is not
+provided yet.
 
 The bit names are in `sys/arch/aarch64/include/elf_machdep.h`
 (`HWCAP_FP` ... `HWCAP2_BTI`), the same layout as Linux and FreeBSD, so
@@ -217,8 +238,9 @@ shows, and both follow the `>=` and "usable at EL0" rules.
   add its name to `procfs_machdep.c`'s table if Linux prints one.  Leave
   it out if the kernel would have to manage new state for it.
 - A new port: define `__HAVE_CPU_ELF_HWCAP` in its `<machine/types.h>`
-  and provide `cpu_elf_hwcap(elfsize, &hwcap, &hwcap2)`; nothing else
-  in the MI code changes.
+  and provide `bool cpu_elf_hwcap(elfsize, &hwcap, &hwcap2)`, returning
+  false for a process class it defines no words for; nothing else in
+  the MI code changes.
 - A new tag: allocate it as an ABI number, raise `ELF_AUX_ENTRIES`,
   and check that `ld.elf_so` ignores it (it ignores any tag it does not
   switch on) and that `elf_aux_info` knows its size.
@@ -235,7 +257,7 @@ main(void)
 	unsigned long hw = 0;
 
 	if (elf_aux_info(AT_HWCAP, &hw, sizeof(hw)) != 0)
-		hw = 0;			/* absent: no features */
+		hw = 0;			/* no words for this process */
 	printf("AT_HWCAP %#lx, page size %lu\n", hw, getauxval(AT_PAGESZ));
 	return 0;
 }
