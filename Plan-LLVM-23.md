@@ -1,0 +1,129 @@
+# Plan: LLVM 23 (T1)
+
+*Roadmap milestone T1, first in Phase 1; see the [Roadmap](Roadmap).
+Needs C1 (futexes) and F1 ([import machinery](Plan-Import-machinery)),
+both done.*
+
+LLVM 23 replaces the tree's LLVM 13, imported the way DRM is: pristine
+upstream source, and build files generated from upstream's own CMake
+build ([Importing upstream projects](Importing-upstream-projects)), not
+written by hand.
+
+## What it replaces
+
+| Today (LLVM 13, 2021) | Where | Role |
+|---|---|---|
+| clang, LLVM tools and libraries | `external/apache2/llvm` (`dist/`: llvm, clang, libcxx headers) | `MKLLVM`: clang next to GCC; `MKLLVMRT`: LLVM libraries for Mesa |
+| the cross clang | `tools/llvm`, `tools/llvm-lib`, `tools/llvm-clang`, `tools/llvm-tblgen`, `tools/llvm-clang-tblgen`, `tools/llvm-include` | `build.sh -c clang` |
+| libc++ on libcxxrt | `external/bsd/libc++` (libcxxrt embedded in `libc++.so.1`) | C++ library of clang builds |
+| compiler-rt builtins | `sys/external/bsd/compiler_rt/dist`, compiled into libc, libm and libkern | replaces libgcc when clang builds base |
+| sanitizers | `external/bsd/compiler_rt/lib/clang` | |
+| libunwind | `sys/lib/libunwind` (a copy of LLVM's, maintained in place) | replaces libgcc_eh when clang builds base |
+
+Around 8,000 lines of hand-written make files and a hand-run configure
+make up the old build.
+
+## Decisions
+
+- **Two projects, one upstream tag.**  `sys/external/bsd/compiler_rt`
+  imports compiler-rt, because kernels build from `sys/` alone and
+  libkern needs the builtins; `external/apache2/llvm` imports the rest
+  (llvm, clang, lld, libunwind, libcxx, libcxxabi, runtimes, cmake,
+  third-party).  Both record the same `llvmorg-23.1.x` tag; they are
+  imported and merged together.
+- **libc++ on libc++abi**, as upstream builds it, in place of
+  libcxxrt.  The exported C++ ABI changes, so the library becomes
+  `libc++.so.2`.
+- **Full strength once selected.**  `MKLLVM` stays opt-in.  With
+  `MKLLVM=yes`, everything useful and stable in LLVM is built: clang,
+  lld, the LLVM binary tools, compiler-rt with the sanitizers,
+  libunwind, libc++abi and libc++, the LLVM libraries, all stable
+  targets.  Components are coarse (`components.toml`), and the set
+  follows upstream: components and targets come in as LLVM declares
+  them stable and go as it deprecates them.
+- **The building compiler is separate from the installed toolchains.**
+  `build.sh -c clang` makes clang the compiler that builds the system;
+  it no longer turns GCC off.  Installing GCC is `MKGCC`'s choice
+  alone.  GCC's support libraries (libgcc, libstdc++) are still built
+  by their own GCC, so installing them needs that GCC in the toolchain.
+- **GCC remains the default building compiler** until clang 23 builds
+  base cleanly; then the choice is made again, with T2's GCC 16.
+
+## Configurations
+
+Each part of the build is one CMake configuration, recorded with the
+import (the cmake command line and a toolchain file for the NetBSD
+target in the project directory), configured and built once by the
+maintainer, and read by the CMake reader:
+
+- **host**: llvm-tblgen, clang-tblgen, and the cross clang, lld and
+  binary tools that `build.sh` builds as tools (emitted with `-H`);
+- **target compilers**: clang, lld, the LLVM tools and libraries for
+  the installed system;
+- **runtimes**: libunwind, libc++abi, libc++, with the
+  `runtimes/` build;
+- **compiler-rt**: the builtins (as source lists for libc, libm and
+  libkern, which compile them in) and the sanitizers.
+
+Configured files differ by target (`llvm-config.h` names the default
+triple; builtins sources differ per architecture), so the target
+configurations are made per `MACHINE_ARCH`, and the generated lists
+are per architecture where they differ, as DRM's are for amdgpu.
+x86_64 comes first, then aarch64 and i386.
+
+## Steps
+
+1. **Import.**  Both projects at the same `llvmorg-23.1.x` tag on
+   their vendor branches, with their `[paths]` and license setup
+   (Apache-2.0 WITH LLVM-exception permissive; anything else found is
+   listed).  The work happens on a branch: trunk keeps building LLVM
+   13 until the switch.
+2. **Host tools.**  The host configuration; generated host Makefiles
+   replace `tools/llvm*`.  Proof: the tools build produces a cross
+   clang 23 whose output on a corpus (the tree's own sources, as
+   assembly and objects) is identical to that of the same clang built
+   by CMake.
+3. **Runtimes.**  compiler-rt builtins for libc, libm and libkern;
+   libunwind replacing `sys/lib/libunwind`; libc++abi and
+   `libc++.so.2`; the sanitizers.  Proof as in F1 (objects, symbols,
+   code, link order against CMake's build), then upstream's suites in
+   the VM: libc++'s (over `ssh.py`), libc++abi's, libunwind's,
+   compiler-rt's.  Their failures, classified, are the core gap list:
+   fixed in libc, libpthread or the kernel, never worked around in
+   LLVM.  A probe run of libc++'s suite against the VM before C1 and
+   C2a found 81 real failures (filesystem, chrono formatting,
+   `print`, simd) and atomic waits polling with `nanosleep`; libc++'s
+   atomic wait gets a futex backend for NetBSD, offered upstream as a
+   report.
+4. **Target compilers.**  clang, lld, the binary tools and the LLVM
+   libraries, including those Mesa uses (`MKLLVMRT`), with the
+   components in `components.toml`, their set lists and man pages.
+   Proof as in step 3, and lld's and clang's suites in the VM.
+5. **Building compiler and installed toolchains apart.**  `-c clang`
+   without `MKGCC=no`; set lists and `bsd.own.mk` follow.  Proof: base
+   builds with `-c gcc` and with `-c clang`, each installing both
+   toolchains.
+6. **Base with clang 23.**  The whole tree, kernels and modules
+   included, built by clang 23 for x86_64, then aarch64 and i386; what
+   it exposes is fixed where it belongs (core first).  GCC 14 keeps
+   building it too.
+7. **Switch.**  The VM test runs (ATF, and the LLVM suites) pass as
+   before or better; LLVM 13 is removed (old directories, `tools/llvm*`,
+   set-list entries made obsolete), the branch is merged, and the
+   netboot systems get the new toolchain with the new libc.
+
+## Not in T1
+
+- lldb (T3, with the kernel debugging work), clang-tools-extra beyond
+  what the components start with, libclc (G4), OpenMP offload, MLIR
+  and Flang (pkgsrc): later components of the same import.
+- Profiling (PGO, AutoFDO, BOLT: T4) and hardening (CFI, SafeStack,
+  Scudo, GWP-ASan: T5).
+- C23 headers on compiler built-ins (`<stdbit.h>`, `<stdckdint.h>`),
+  written once for clang 23 and GCC 16, alongside T1 and T2.
+
+## Open questions
+
+- Whether lld becomes the default linker of clang builds, and when
+  (it is installed either way).
+- How long `libc++.so.1` is kept for old binaries.

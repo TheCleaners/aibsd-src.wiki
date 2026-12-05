@@ -310,7 +310,7 @@ its own plan page when it starts.
   and F1: generated glue; clang, lld, LLVM binutils,
   compiler-rt (one builtins library for both compilers), libunwind,
   libc++ on libc++abi with a futex wait backend (offered upstream).
-  Base builds with either compiler.
+  Base builds with either compiler ([plan](Plan-LLVM-23)).
 - **T2 GCC 16**, as first-class as LLVM and alongside it: import
   mechanized like the others, with the wider component set (libatomic,
   libgccjit, OpenMP offload).  GCC 15 made C23 the default and GCC 16

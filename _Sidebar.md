@@ -46,6 +46,7 @@
 **VII — Upstreams**
 - [Working with upstreams](Working-with-upstreams)
   - [Plan: Import machinery](Plan-Import-machinery)
+  - [Plan: LLVM 23](Plan-LLVM-23)
 
 **Appendices**
 - [Glossary](Glossary)
