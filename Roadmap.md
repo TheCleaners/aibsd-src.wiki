@@ -71,6 +71,8 @@ updated as milestones land.
 | Kernel: device power | suspend and resume (pmf); no runtime power management of idle devices, no D3cold, no suspend-to-idle (s0ix), no hybrid-graphics switching |
 | Mesa | 21.3.7 (2022), hand-maintained glue, no Vulkan |
 | Desktop services | no D-Bus, seat manager or session tracking; device events exist (drvctl, devpubd) |
+| Service startup | `/etc/rc` runs the rc.d scripts one at a time in `rcorder`'s order, though their PROVIDE/REQUIRE lines already form a dependency graph; no readiness signal, supervision or event-started services |
+| Build system | BSD make and `bsd.*.mk`: one directory per program or library, ordered in `SUBDIR` levels; no precompiled headers, no rebuild on changed flags (meta mode exists, unused), no `compile_commands.json` |
 
 ## Storage and networking gaps
 
@@ -274,6 +276,13 @@ The order follows from a few hard dependencies:
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
+- **Service startup** (D3): running scripts in parallel needs every
+  rc.d script's REQUIRE lines complete, which a randomized-order check
+  finds; event-started services use D1's device events and dhcpcd's
+  hooks.
+- **Editors** (T3): clangd needs `compile_commands.json` from the
+  build (F3); code-server needs Node.js's native modules, among them a
+  file watcher on kqueue that scales to a source tree.
 - **LTO** (T4) needs T1's lld or T2's GCC, and CTF made from linked
   binaries; full CFI (T5) needs LTO.
 
@@ -343,6 +352,17 @@ its own plan page when it starts.
   `-std=gnu23` build with the GCC 14 in the tree only finds the
   fallout, the fixes are to base's code (and go upstream), and nothing
   is written for GCC 14 itself.
+- **F3 Build system**, measured on T1's generated LLVM Makefiles
+  against ninja on the same tree, then fixed in make and `bsd.*.mk`
+  rather than around them in generated Makefiles (base may differ from
+  upstream here): parallelism across directories, not only within one
+  `SUBDIR` level; meta mode, so changed flags rebuild; generators that
+  leave an unchanged output alone stop the rebuild there; precompiled
+  headers and multi-output rules if they pay.  Meta mode's records
+  give `compile_commands.json` for the whole tree, kernel included, so
+  clangd and editors index it with the build's own flags; then a
+  language server for Makefiles from make's own parser (values at a
+  point, where a variable was set, lint as diagnostics).
 - **T6 Toolchain versions side by side, and alternatives**: each
   major version of LLVM or GCC in its own tree
   (`/usr/lib/llvm-23`, `/usr/lib/gcc-16`; pkgsrc's under its prefix,
@@ -424,6 +444,18 @@ its own plan page when it starts.
 - **D2 Wayland**: libinput on evdev, a compositor (sway or labwc), the
   wscons console handing over cleanly (screens independent of
   displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
+- **D3 Service startup**, keeping rc.d scripts as the interface
+  (pkgsrc ships them): boot time measured per script; a CI mode that
+  runs the scripts in random orders the declared dependencies allow,
+  to find missing REQUIRE lines; then `/etc/rc` starting each script
+  when what it requires has finished, its output buffered and shown in
+  order, scripts that cannot run alongside others marked to run alone.
+  Then a readiness signal (a descriptor the daemon writes to when it
+  serves), supervision that restarts or reports a daemon that dies,
+  and services started by events (D1's device events, dhcpcd's network
+  hooks), so that a slow network or a missing device neither holds up
+  the boot nor is skipped.  The first part needs nothing else and may
+  go earlier.
 - **P1 Device power**, the largest gap for laptops and a large one for
   desktops:
   - **Runtime power management**: a framework in pmf(9) for idle
@@ -489,7 +521,11 @@ its own plan page when it starts.
 ### Phase 3 — Developer platform and buses
 
 - **T3 Developer tools**: lldb (with the kernel debugging work it
-  needs), clangd and clang-tidy, current sanitizers.
+  needs), clangd and clang-tidy (clang-tools-extra, imported with
+  T1), current sanitizers.  Editors: code-server running fully (Node.js
+  and its native modules: the terminal, a kqueue file watcher, ripgrep,
+  clangd on F3's `compile_commands.json`), then VS Code itself, whose
+  Electron needs a Chromium port.
 - **T4 Profiling**: a perf-class profiler over tprof, DTrace and
   lockstat; then PGO, AutoFDO and BOLT.  DTrace's own gaps first: the
   pid provider (fasttrap) for user-space probes, the types of kernel
