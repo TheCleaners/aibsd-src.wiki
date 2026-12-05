@@ -265,6 +265,8 @@ The order follows from a few hard dependencies:
 - **FreeBSD disks** (I3): UFS2 needs nothing first; OpenZFS needs its
   crypto (I2's fast paths) and the kernel's taskqueue and kmem shapes
   mapped, which FreeBSD's layer shows.
+- **Linux binaries** (X1): futexes (C1, done), epoll and the event
+  interfaces as NetBSD has them; autoload after the audit.
 - **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
   first; kernel TLS and NIC offload need the common crypto interface.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
@@ -620,6 +622,18 @@ its own plan page when it starts.
   IOMMU (VFIO-style), nested paging and posted interrupts measured,
   and GPU sharing with guests (virtio-gpu with venus and native
   contexts, on G1).
+- **X1 Linux binaries**: Linux programs run unmodified through
+  `compat_linux`, measured rather than hoped for.  The syscall table
+  brought to current Linux, x86_64 and aarch64 (and i386 through
+  `compat_linux32`), each call implemented or failing as Linux does
+  where NetBSD has no equivalent; `io_uring` assessed (unimplemented
+  now).  Coverage proven with Linux's own tests run under emulation
+  (the Linux Test Project's syscall tests, glibc's and musl's suites),
+  their failures the gap list.  The module loaded when a Linux binary
+  is first run, once audited (NetBSD stopped loading it on demand
+  after past security problems in the emulation); `/emul/linux` set up
+  by one command from a chosen distribution's minimal root, kept up
+  to date, its version recorded.
 
 ### Phase 4 — Depth
 
