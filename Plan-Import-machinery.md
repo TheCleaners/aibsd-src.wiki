@@ -151,8 +151,12 @@ that matches upstream's.
    that has none, and says so, as NetBSD's existing file must be put
    in its place for a library NetBSD already ships; imported code
    builds with upstream's warnings and its choice of errors, not
-   NetBSD's `-Werror`.  Not yet handled: generated sources (compiled
-   files a command makes), which Mesa has; they come with G1.  xsrc's
+   NetBSD's `-Werror`.  Generated sources (compiled files a command
+   makes) are made at import time and compiled from the kept
+   directory; a cross build's sysroot is the destdir (its
+   `/usr/include` dropped as the compiler's default, other directories
+   `${DESTDIR}/<dir>`, its libraries system libraries).  Proof on Mesa
+   26.3 ([Plan-Mesa-26](Plan-Mesa-26) step 1).  xsrc's
    libdrm is not pristine: its `dist/` differs from upstream 2.4.134
    in 52 files, NetBSD's PCI bus code among them (which is why its
    meson build lacks `-lpci`, linked here through `c_link_args`).
