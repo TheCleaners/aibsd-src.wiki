@@ -165,7 +165,9 @@ shaders; they follow with the Vulkan drivers.
    on radeonsi on hardware.
 6. **Retire Mesa 21.3.**  `MesaLib` 21.3 and `MesaLib.old` with their
    Makefiles; obsolete entries for what is not installed any more.
-   Then `llvm23` is pushed.
+   Not before crocus and iris are built: until then most Intel
+   graphics (21.3's i965) would fall back to llvmpipe.  Then `llvm23`
+   is pushed.
 7. **Vulkan.**  The loader, lavapipe, radv, anv, venus on virtio-gpu.
 8. **Rust: OpenCL and NVK.**  rusticl with libclc and the SPIR-V
    translator; NVK where nouveau has VM_BIND.
