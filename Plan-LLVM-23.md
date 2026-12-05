@@ -96,6 +96,11 @@ x86_64 comes first, then aarch64 and i386.
    The LLVM 13 build files (the LLVM build, libc++, the sanitizers,
    Mesa's LLVM parts) stop with an error until they are replaced, so
    X11 builds on the branch need `MKLLVMRT=no`.
+   libc, libm and libkern now compile compiler-rt 23's builtins from
+   their old hand-written lists (the same subset as before; GCC's
+   libgcc supplies the rest), so their code is new but untested on
+   NetBSD until step 3 runs compiler-rt's builtins suite: branch
+   kernels and test runs are no proof of anything before then.
    Open for step 3: libc carries the profile runtime, which must match
    the system clang's instrumentation (raw profile version), so it
    moves with clang, not before it; its exports in `libc.so.12`
