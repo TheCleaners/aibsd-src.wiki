@@ -67,6 +67,11 @@ and handles). [PCI](PCI).
 kind of parent) and a driver (name, instances).
 [Devices](Devices-and-drivers).
 
+**CFI, CIE, FDE** — DWARF call frame information in `.eh_frame`: for
+each range of code (an FDE, sharing a CIE's initial rules), where the
+caller's frame is and where saved registers are, which is what an
+unwinder steps with. [Signals and unwinding](Signals-and-stack-unwinding#unwind-information).
+
 **cloning device** — a character device whose open creates a new
 descriptor with its own per-open state (`fd_clone`, returning
 `EMOVEFD`); DRM's nodes are opened this way.  See
@@ -301,6 +306,11 @@ pages on a fault; `pgo_fault` is a pager hook that handles the whole
 fault itself (entering pages into the pmap), used for device and GPU
 memory.  See [Memory and DMA](Memory-and-DMA#mapping-memory-into-a-process).
 
+**personality routine** — the language's function an unwinder calls
+for each frame during an exception (`__gxx_personality_v0` for C++);
+it reads the frame's LSDA to find `catch` clauses and cleanups.
+[Signals and unwinding](Signals-and-stack-unwinding#c-exceptions).
+
 **pfn** — page frame number: a physical address divided by the page
 size.  Linux fault handlers insert pfns into page tables
 (`vmf_insert_pfn`).
@@ -374,6 +384,11 @@ header of the same name. [DRM integration](DRM-integration#shadowing-headers).
 
 **shrinker** — a Linux callback the memory manager calls under memory
 pressure to make a subsystem free caches.  UVM has no such hook yet.
+
+**signal trampoline** (N) — libc's `__sigtramp_siginfo_2`, where a
+signal handler returns to; it calls `setcontext` on the saved context,
+and its CFI lets an unwinder step from the handler to the interrupted
+code. [Signals and unwinding](Signals-and-stack-unwinding#the-trampolines-unwind-information).
 
 **softint** (N) — a software interrupt: a handler run soon, on the CPU
 that scheduled it, at a soft IPL, in a thread it may block in only

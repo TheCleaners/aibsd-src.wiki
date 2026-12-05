@@ -156,6 +156,13 @@ pointers, to be written out.
       why an exported object's size is ABI; init and fini order;
       `atexit`, `__cxa_atexit`, `__cxa_finalize` and `dlclose`; the
       ELF notes the kernel reads, several PaX notes and `paxctl`
+- **[Signals and stack unwinding](Signals-and-stack-unwinding)** [written]
+    - how amd64 delivers a signal (`sendsig_siginfo`, the frame, the
+      trampoline, `setcontext`); DWARF CFI, CIEs, FDEs and the `S`
+      augmentation; the trampoline's and the system call stubs' unwind
+      information; libc's unwinder (LLVM libunwind); C++ exceptions'
+      two phases and the personality; sanitizers' fast and slow
+      unwinders; writing CFI in assembly
 10. **[Threads, processes and tasks](Threads-processes-and-tasks)** [written]
     - `proc`/`lwp`, specificdata, kthreads and joining, exit order;
       Linux tasks, pids, kthreads; per-LWP tasks in the compat layer

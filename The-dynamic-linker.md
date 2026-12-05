@@ -462,3 +462,8 @@ linking (`PAXCTL_FLAGS` in `share/mk/bsd.prog.mk`).
 - `usr.sbin/paxctl/paxctl.c`, `external/bsd/compiler_rt/pax_noaslr.S`.
 - Tests: `tests/libexec/ld.elf_so/` (`t_dlclose_atexit.c` and many
   more).
+
+See also [Signals and stack unwinding](Signals-and-stack-unwinding):
+how a signal handler runs on top of the code it interrupted, and how
+an unwinder finds its way back through it, using the `.eh_frame` of
+every object the dynamic linker loaded.

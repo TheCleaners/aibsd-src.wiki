@@ -26,9 +26,12 @@ that build it.
 - **The unwinder**: the `_Unwind_*` interface that walks the stack
   from `.eh_frame` data when an exception propagates.  NetBSD has two
   homes for it, chosen by `HAVE_LIBGCC_EH` (`bsd.own.mk`): GCC's
-  `libgcc_s` and `libgcc_eh`, or, in builds with LLVM and on earm,
-  libc itself, which then compiles in `sys/lib/libunwind`.  LLVM's
-  `libunwind` provides the same interface.
+  `libgcc_s` and `libgcc_eh`, or libc itself.  On x86_64 and i386, and
+  in builds with LLVM, libc carries it: LLVM's `libunwind` where the
+  architecture has its source list, NetBSD's older `sys/lib/libunwind`
+  elsewhere.  [Signals and stack
+  unwinding](Signals-and-stack-unwinding#the-unwinder) explains how it
+  works and how it crosses signal frames.
 
 The layering matters because of who calls whom.  The *compiler*
 emits calls to the ABI library: every `throw`, every `try`, every

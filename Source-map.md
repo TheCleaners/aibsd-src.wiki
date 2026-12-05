@@ -159,8 +159,11 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`share/mk/bsd.sys.mk`** — `OBJCOPYLIBFLAGS` (`-x` with
   `MKSTRIPSYM`, else `-X`), `PIE_CFLAGS`; `bsd.lib.mk` adds
   `PIE_CFLAGS` to every library object with `MKPIE`.
-- **`share/mk/bsd.own.mk`, `HAVE_LIBGCC_EH`** — `no` with LLVM and on
-  earm: libc compiles in `sys/lib/libunwind`.
+- **`share/mk/bsd.own.mk`, `HAVE_LIBGCC_EH`** — `no` with LLVM, on
+  earm, x86_64 and i386: libc carries the unwinder, LLVM's libunwind
+  where `external/apache2/llvm/libunwind/<arch>.mk` exists
+  (`lib/libc/unwind/Makefile.inc`, chosen in `lib/libc/Makefile` per
+  library architecture), `sys/lib/libunwind` elsewhere.
 - **`external/apache2/llvm/runtimes/`** (LLVM 23) — generated
   `libc++/Makefile` (`STATICSRCS` = libc++abi's sources,
   `SHLIB_LDSCRIPT_INPUTS= -lc++abi`), `libc++abi/Makefile`,
@@ -205,6 +208,32 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `kern_pax.c` `pax_aslr_elf_flags_active`: `NOASLR` wins.
   `usr.sbin/paxctl/paxctl.c`: all notes, check pass then write pass.
   `external/bsd/compiler_rt/pax_noaslr.S` in asan_static, tsan, msan.
+
+### Signals and unwinding
+
+- **`sys/arch/amd64/amd64/machdep.c`, `sendsig_siginfo`** — alt stack
+  or `%rsp`−128 (red zone); `sigframe_siginfo` = `sf_ra` (trampoline),
+  `sf_si`, `sf_uc`; XSAVE area below, FXSAVE part aliased to the
+  context's; frame at 8 mod 16; copyout failure → `SIGILL`;
+  `%rdi`/`%rsi`/`%rdx` = sig/&si/&uc, `%r15` = &uc too.
+- **`sys/kern/kern_sig.c`** — `sendsig` switches on the registered
+  trampoline version (old sigcontext frames via a compat hook);
+  `sendsig_reset` adds `sa_mask`; `sys_sig.c` adds the signal to
+  `sa_mask` unless `SA_NODEFER`.
+- **`lib/libc/arch/x86_64/sys/__sigtramp2.S`** — `.cfi_signal_frame`,
+  CFA = `%r15`, every register at `UC_GREGS_*`; FDE starts at a `nop`
+  one byte before the label (lookup of return address − 1).
+- **`lib/libc/arch/x86_64/SYS.h`, `_PSEUDO_ENTRY`** — `.cfi_startproc`
+  after `ENTRY` (after `_PROF_PROLOGUE`); stubs never move `%rsp`, so
+  the CIE's initial rules suffice.  The hand-written `sys/*.S` stubs
+  have no CFI; nor do i386's stubs.
+- **libunwind `UnwindCursor.hpp`, `setInfoBasedOnIPRegister`** —
+  always backs the IP up one byte, adds it back after an `S` frame.
+  No NetBSD sigreturn special case: the trampoline's CFI is all it
+  uses.
+- **compiler-rt `sanitizer_flags.inc`** — `fast_unwind_on_malloc`
+  true on x86_64, `fast_unwind_on_fatal` and `_on_check` false (slow =
+  `_Unwind_Backtrace`).
 
 ### UFS and FFS
 
