@@ -63,7 +63,7 @@ updated as milestones land.
 | Kernel: scheduling | 4BSD (default) or M2, chosen at compile time; knows SMT and packages, not shared caches, core ranking or hybrid cores; no balancing between busy CPUs; no `sched` probes, and no tests beyond the POSIX calls |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
 | Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6, old ZFS port |
-| File systems | ext2fs reads ext4's extents but writes none of ext4's current features, so volumes made by today's Linux installers mount read-only; no journal replay, no fscrypt, no btrfs or XFS |
+| File systems | ext2fs reads ext4's extents but writes none of ext4's current features, so volumes made by today's Linux installers mount read-only; no journal replay, no fscrypt, no btrfs or XFS; FreeBSD's UFS2 flag bits clash with NetBSD's |
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
 | Disk encryption | cgd; no LUKS format, no VAES |
 | Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no RDMA |
@@ -262,6 +262,9 @@ The order follows from a few hard dependencies:
 - **Linux disks** (I1): fscrypt needs HKDF and fast hashes (I2);
   LUKS2 under LVM needs dm(4)'s targets as they are, thin and cache
   volumes need more.
+- **FreeBSD disks** (I3): UFS2 needs nothing first; OpenZFS needs its
+  crypto (I2's fast paths) and the kernel's taskqueue and kmem shapes
+  mapped, which FreeBSD's layer shows.
 - **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
   first; kernel TLS and NIC offload need the common crypto interface.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
@@ -452,6 +455,23 @@ its own plan page when it starts.
   mirror and snapshot targets); jbd2 journal replay; then an
   assessment of btrfs and XFS, and the rest of ext4's features.
   `O_DIRECT` on ext2fs on the way.
+- **I3 FreeBSD disks**: UFS2 and ZFS volumes made by FreeBSD, read and
+  written, and handed back to FreeBSD clean.  UFS2 first: the two
+  systems gave the same superblock flag bits different meanings after
+  they split (0x100 is NetBSD's WAPBL log and FreeBSD's NFSv4 ACLs;
+  0x200 is NetBSD's in-filesystem quotas and FreeBSD's metadata
+  check-hashes, which FreeBSD's `newfs` sets on every UFS2 volume).
+  On-disk bits of deployed systems cannot be renumbered, so the mount
+  tells the meanings apart by the superblock fields each feature owns;
+  then FreeBSD's check-hashes kept up to date when NetBSD writes, and
+  FreeBSD's journaled soft updates replayed by `fsck_ffs` (FreeBSD's
+  replay code is BSD-2-Clause), so that a volume FreeBSD left
+  uncleanly comes up without FreeBSD.  Tested both ways in VMs.  Later
+  (with Phase 4's depth work), OpenZFS in place of the old illumos-era port, whose 15 pool features
+  refuse the pools current OpenZFS makes: a NetBSD layer beside
+  OpenZFS's FreeBSD one (`module/os/freebsd`, CDDL and BSD) and
+  modelled on it, NetBSD's interfaces underneath (wedges and disk(9),
+  pool_cache, workqueues, UVM), none of the Linux layer.
 - **I2 Crypto at full speed**: VAES and VPCLMULQDQ paths for AES-XTS
   and GCM (and the AVX-512 state saved for them in kernel FPU use),
   SHA-NI and the ARMv8 hash instructions chosen per CPU as AES is,
@@ -606,7 +626,7 @@ its own plan page when it starts.
   against the current one.
 - **C4 Locale data** from current CLDR.
 - **K6 User superpages**, **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
-  **K8 AMX state**, OpenZFS.
+  **K8 AMX state**, OpenZFS (I3).
 - **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;
   one crypto interface choosing per request between the CPU and an
   engine (current QuickAssist, AMD's CCP); inline TLS and IPsec on
