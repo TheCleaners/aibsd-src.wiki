@@ -150,16 +150,20 @@ x86_64 comes first, then aarch64 and i386.
    libraries, including those Mesa uses (`MKLLVMRT`), with the
    components in `components.toml`, their set lists and man pages.
    Installed as upstream installs them, for other software to build
-   on: the headers (`llvm`, `llvm-c`, `clang`, `clang-c`, `lld`), the
+   on, in a tree of its own version, `/usr/lib/llvm-23/` (`bin`,
+   `include`, `lib`, `lib/cmake`, `share`), registered as the `llvm`
+   alternative so that `/usr/bin/clang` and the other plain names
+   link into it ([Roadmap](Roadmap) T6): the headers (`llvm`, `llvm-c`, `clang`, `clang-c`, `lld`), the
    shared libraries with upstream's names and versions (`libLLVM.so`,
    the whole of LLVM, which Mesa links too; `libclang-cpp.so`; the
    stable C API `libclang.so`), the static component libraries,
    `llvm-config`, and the CMake package files (`LLVMConfig.cmake`,
    `ClangConfig.cmake`, `LLDConfig.cmake`) so that
    `find_package(LLVM)` works.  `libLLVM.so` changes its interface
-   with each LLVM release, as upstream's does: software linked with
-   it is rebuilt with the system, and older builds run in the sysroot
-   of their release.
+   with each LLVM release, as upstream's does: software built against
+   one release keeps finding it by its versioned name and tree, the
+   previous release's shared libraries stay in a compatibility set for
+   a release or two, and pkgsrc can install other versions beside it.
    Proof as in step 3, and lld's and clang's suites in the VM.
 5. **Building compiler and installed toolchains apart.**  `-c clang`
    without `MKGCC=no`; set lists and `bsd.own.mk` follow.  Proof: base

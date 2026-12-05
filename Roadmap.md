@@ -320,6 +320,28 @@ its own plan page when it starts.
   libgccjit, OpenMP offload).  GCC 15 made C23 the default and GCC 16
   C++20, so the work starts on GCC 14 with `-std=gnu23` builds of base
   that find and fix the code C23 breaks; the fixes go upstream.
+- **T6 Toolchain versions side by side, and alternatives**: each
+  major version of LLVM or GCC in its own tree
+  (`/usr/lib/llvm-23`, `/usr/lib/gcc-16`; pkgsrc's under its prefix,
+  `/usr/pkg/lib/llvm-24`), its shared libraries keeping their
+  versioned names, so programs built against one keep it when the
+  default moves.  An `alternatives(8)` in base chooses the default:
+  `/usr/bin/clang` links to `/etc/alternatives/clang`, which links into
+  the selected tree; links come in groups that move together (`llvm`:
+  clang, clang++, ld.lld, llvm-ar, llvm-config, ...; `gcc`; `cc` for
+  the plain `cc` and `c++`), providers register in a registry
+  directory with a priority, `auto` takes the highest, and a user can
+  choose for themselves through a link directory first in their
+  `PATH`.  Base registers its toolchains when installed; pkgsrc
+  packages register in their install scripts and unregister on
+  removal, through a small adaptation layer for `lang/llvm*` and
+  `lang/gcc*` until pkgsrc does this itself, and pkgsrc's own
+  `pkg_alternatives` is read or bridged rather than fought.  The
+  previous release's LLVM shared libraries stay in a compatibility set
+  for a release or two.  Which compiler builds base stays `build.sh
+  -c`'s choice, apart from all this.  The LLVM side starts in T1
+  (versioned install, registration); the tool and the GCC side with
+  T2.
 - **G1 Mesa 26, virtio first**: generated glue (from meson); GL via
   virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
   3D in the VM.
