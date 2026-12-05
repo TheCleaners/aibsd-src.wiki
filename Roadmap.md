@@ -175,6 +175,17 @@ offloads inline on a NIC (IPsec or TLS), and AMD's CCP is not
 supported.  Only IPsec and `/dev/crypto` use opencrypto; cgd and
 WireGuard call the software code.
 
+The aim is offload for every user, not two.  One kernel interface
+chooses, per request, between the CPU's instructions and an engine,
+by what is present and what measures faster for the request's size;
+cgd, WireGuard, kernel TLS, IPsec and the file systems (fscrypt-style
+encryption, checksums) call it rather than their own code.  Beside
+it, inline offload on NICs, where packets are encrypted on their way
+out and decrypted on their way in: IPsec (ESP) and TLS records, on the
+NICs that support it (Mellanox/NVIDIA ConnectX, Intel E800, Chelsio),
+with the keys handed to the driver per flow.  Current QuickAssist
+(4xxx) and AMD's CCP join the engines.
+
 **Order for networking.**  Each step builds on the one before:
 
 1. `NET_MPSAFE` on by default;
@@ -182,8 +193,9 @@ WireGuard call the software code.
 3. TSO end to end, UDP segmentation offload, per-CPU transmit queues,
    socket-buffer autotuning, per-socket pacing;
 4. zero-copy send (`sendfile` and `MSG_ZEROCOPY`-style);
-5. kernel TLS from FreeBSD, then NIC TLS offload where drivers have
-   it;
+5. kernel TLS from FreeBSD; the common crypto interface with
+   per-request choice of CPU or engine; inline NIC offload for TLS and
+   IPsec where drivers have it;
 6. a kernel QUIC transport, for SMB and NFS over QUIC;
 7. RDMA.
 
