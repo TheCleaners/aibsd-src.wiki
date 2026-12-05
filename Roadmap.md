@@ -151,13 +151,41 @@ it needs a driver with RDMA hardware support (bnxt, mlx5) to be useful.
 A software RoCE device on an ordinary NIC (Linux's rxe) is the usual
 way to develop and test RDMA without RDMA hardware.
 
+**Encrypted transport.**  TLS and QUIC run in user-space libraries
+(OpenSSL in base; ngtcp2, quiche, msquic for QUIC), and work.  What
+the kernel lacks is what makes them fast.  There is no kernel TLS
+(Linux's `TCP_ULP "tls"`, FreeBSD's KTLS): the library does the
+handshake and hands the session keys to the socket, and the kernel
+encrypts records, so `sendfile()` sends file data encrypted without
+copying it to user space, and a NIC with TLS offload encrypts it
+inline.  FreeBSD's KTLS (BSD-2-Clause, with NIC offload) is the port
+reference.  For QUIC over UDP there is `sendmmsg`/`recvmmsg`, but no UDP
+segmentation offload (Linux's `UDP_SEGMENT`: many datagrams in one
+call, QUIC's largest gain), no UDP receive coalescing, and no
+per-socket pacing.  A QUIC transport in the kernel matters for kernel
+users: SMB and NFS over QUIC, which also need the in-kernel TLS 1.3
+handshake to be delegated to user space (Linux's `tlshd` model).
+
+**Crypto offload.**  The kernel uses the CPU's AES instructions (AES-NI,
+ARMv8) directly.  Crypto engines are reached only through
+opencrypto(9): Intel QuickAssist (qat(4), the C2xxx, C3xxx, C62x and
+D15xx generations, not the current 4xxx), and older or embedded ones
+(hifn, ubsec, glxsb, VIA PadLock, Marvell CESA, Allwinner).  Nothing
+offloads inline on a NIC (IPsec or TLS), and AMD's CCP is not
+supported.  Only IPsec and `/dev/crypto` use opencrypto; cgd and
+WireGuard call the software code.
+
 **Order for networking.**  Each step builds on the one before:
 
 1. `NET_MPSAFE` on by default;
-2. software receive coalescing (LRO);
-3. TSO end to end, per-CPU transmit queues, socket-buffer autotuning;
-4. zero-copy send;
-5. RDMA.
+2. software receive coalescing (LRO), for TCP and UDP;
+3. TSO end to end, UDP segmentation offload, per-CPU transmit queues,
+   socket-buffer autotuning, per-socket pacing;
+4. zero-copy send (`sendfile` and `MSG_ZEROCOPY`-style);
+5. kernel TLS from FreeBSD, then NIC TLS offload where drivers have
+   it;
+6. a kernel QUIC transport, for SMB and NFS over QUIC;
+7. RDMA.
 
 ## Dependencies
 
