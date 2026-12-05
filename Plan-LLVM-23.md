@@ -154,6 +154,14 @@ x86_64 comes first, then aarch64 and i386.
    `print`, simd) and atomic waits polling with `nanosleep`; libc++'s
    atomic wait gets a futex backend for NetBSD, offered upstream as a
    report.
+   i386 (the 32-bit compat libraries first) waits on a core gap:
+   NetBSD/i386 userland targets the 486, which has no 8-byte
+   compare-and-swap, so libc has no 64-bit atomics outside the kernel
+   (`atomic_cas_64`, the `__atomic_*_8` and `__sync_*_8` helpers are
+   built for `_KERNEL` only), and libc++'s C++20 waits use them.  The
+   fix is in libc: the 64-bit atomics for userland with `cmpxchg8b`,
+   which every processor since the Pentium has; then i386's own
+   runtimes configuration.
 4. **Target compilers.**  clang, lld, the binary tools and the LLVM
    libraries, including those Mesa uses (`MKLLVMRT`), with the
    components in `components.toml`, their set lists and man pages.
