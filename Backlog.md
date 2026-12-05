@@ -39,6 +39,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 10 | A machine-independent DMA tag for system memory | devices with no bus (Linux's faux devices: vgem, vkms) get a per-architecture tag picked in `linux_faux.c` (x86 PCI tags, arm's generic tag); other ports cannot DMA from them |
 | 11 | Persistent panic log (Linux's pstore) | a panic that resets the machine leaves nothing behind unless a dump device works or the message buffer survives the reset (it does not on every board); APEI ERST is parsed but unused, there is no EFI-variable store, and ipmi(4) logs no panic event to the BMC |
 | 12 | Parallel CPU bring-up (x86) | application processors start one at a time (`cpu_start_secondary` in `sys/arch/x86/x86/cpu.c`): each gets an INIT IPI, a 10 ms wait and two startup IPIs, and its TSC is synchronized with the boot CPU twice; acpicpu(4) then attaches per CPU.  Boot time grows with the CPU count, by seconds on machines with hundreds of CPUs; Linux starts APs in parallel |
+| 13 | A static companion to libc, linked by every `-lc` (`/usr/lib/libc.so` as a linker script, as glibc's `libc_nonshared.a`) | clang-built programs using `__builtin_cpu_supports` or `target_clones` do not link: compiler-rt makes `__cpu_model` and `__cpu_indicator_init` hidden so each program carries its own copy, which a shared libc cannot give ([Plan-LLVM-23](Plan-LLVM-23) step 3) |
 
 ## Bridges to NetBSD subsystems
 
