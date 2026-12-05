@@ -122,12 +122,28 @@ shaders; they follow with the Vulkan drivers.
    (Linux UAPI headers, most with the syscall note, and etnaviv's
    hardware tables); the allowlist is settled on what step 3's build
    compiles.
-3. **First build: software rendering.**  libglvnd, `libgbm`, and the
-   swrast drivers (softpipe, llvmpipe on `libLLVM.so`), generated and
-   built with nbmake; set lists.  What the
-   platform lacks turns up here and is fixed in the core.  Proof:
-   `glxinfo` and `glxgears` on llvmpipe in the VM, and Mesa's own unit
-   tests (the gtest suites meson builds) on the target.
+3. **First build: software rendering** (done, x86_64).  libglvnd 1.7.0
+   provides `libGL` (NetBSD's 3.0), `libEGL` (0.0), the GLES libraries,
+   `libOpenGL`, `libGLX` and `libGLdispatch`; Mesa is the vendor behind
+   them (`libGLX_mesa.so.0`, `libEGL_mesa.so.0` with its EGL vendor
+   file), with `libgbm` and its `dri_gbm` backend, `libgallium`
+   (softpipe, llvmpipe on `libLLVM.so.23`) and the `libdril_dri` stub
+   the X server loads as `swrast_dri.so`.  Both are generated from
+   their meson builds into `external/mit/xorg/lib/{glvnd,mesa}/x86_64`.
+   LLVM builds before X11 (a `do-llvm` phase), and `HAVE_MESA_VER` is
+   26 on x86_64 with `MKLLVMRT`; the set lists hide and obsolete what
+   21.3 installed (static libraries, `libglapi`, the per-driver DRI
+   modules, `/etc/drirc`).  The licence check over every file the
+   build compiles or includes finds one GPL file, the kernel's dma-buf
+   interface header with the syscall note, allowed.
+   Proof in the VM: `glxinfo` on llvmpipe (OpenGL 4.6 core and
+   compatibility, ES 3.2, through glvnd), softpipe, `glxgears`, an EGL
+   GLES context on the surfaceless platform; Mesa's unit tests: all
+   NIR tests and the llvmpipe, core and state-tracker tests pass.
+   Found and fixed in the core: `<stdlib.h>` names the compiler's
+   `alloca` in strict modes too (Mesa builds with `-std=c11`, and the
+   call went to libc's `alloca`, which corrupted the caller's frame).
+   Mesa's `process` tests need procfs, for the executable's path.
 4. **Hardware drivers.**  radeonsi, r600, r300, nouveau, virgl, i915,
    iris and crocus (with the import-time precompilers), VDPAU and
    VA-API with the codec switch.  Proof: virgl in the VM; radeonsi on the netboot boxes from
