@@ -198,15 +198,23 @@ x86_64 comes first, then aarch64 and i386.
    `__cxa_atexit(f, NULL, NULL)`, which is how the C++ ABI defines
    atexit (3.3.6.3); libc accepts a null handle, where NetBSD's
    asserts.  asan, tsan, msan and the fuzzer on asan need ASLR off for
-   the program (`paxctl +a`), as upstream's NetBSD port does: their
-   shadow and application ranges are fixed.  ubsan, safe-stack,
-   profile and xray run with it.  The direction: the link marks
-   sanitized programs so (no manual step), then ASLR and the
-   sanitizers together where the layout allows it, at no cost to
-   other programs: tsan's mapping is the runtime's alone (instrumented
+   the program, as upstream's NetBSD port does: their shadow and
+   application ranges are fixed.  The object every such program links
+   (clang's `asan_static`, `tsan` and `msan` archives, GCC's
+   `libasan_preinit.o` and `libtsan_preinit.o`) carries a PaX note
+   asking for it, and the kernel combines a program's PaX notes (an
+   explicit disable wins), so no `paxctl +a` is needed; a program
+   linked against the shared tsan runtime alone still needs it.
+   ubsan, safe-stack, profile and xray run with ASLR.  The direction:
+   ASLR and the sanitizers together where the layout allows it, at no
+   cost to other programs: tsan's mapping is the runtime's alone (instrumented
    code calls into it), so it can choose a layout at start-up; asan can
-   place its shadow at start-up (one load per function, the offset
-   NetBSD uses already needs a register); msan's layout is compiled
+   place its shadow at start-up: instrumented code then loads the
+   shadow base once per function instead of materializing the fixed
+   offset (`0x400000000000`, too wide for an immediate) at every
+   check, and measured no slower (bzip2, sqlite and lua built with
+   `-asan-force-dynamic-shadow`: 1 to 5 % faster than the fixed
+   offset, against 1.5x to 2.9x for asan itself); msan's layout is compiled
    into the program and keeps ASLR off.  Open: CFI needs LTO, which
    clang's NetBSD driver refuses (step 4); tsan reports a joined
    thread as leaked; the 32-bit runtimes come with i386's
