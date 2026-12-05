@@ -269,6 +269,8 @@ The order follows from a few hard dependencies:
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
+- **LTO** (T4) needs T1's lld or T2's GCC, and CTF made from linked
+  binaries; full CFI (T5) needs LTO.
 
 ## Phases
 
@@ -466,7 +468,19 @@ its own plan page when it starts.
   pid provider (fasttrap) for user-space probes, the types of kernel
   globals in D (libdtrace matches `/dev/ksyms` symbols to the kernel's
   CTF by position, which the sorted symbol table breaks), and the io
-  provider's translators.  Before it, one `libctf`:
+  provider's translators.  **Link-time optimization, optional**
+  (`MKLTO`, off by default), for the kernel, modules and userland:
+  ThinLTO with lld on T1's clang, GCC's LTO through the linker plugin
+  on T2's GCC, nothing for the older compilers.  The kernel needs its
+  own care: every global symbol is module interface (NetBSD has no
+  export list), so the LTO link keeps them all, from a list made from
+  the objects; symbols reached only from assembly or the linker
+  script are marked used, as link sets already are; CTF is made from
+  the linked kernel rather than from each object, which the CTF tools
+  do quickly; modules are optimized each on its own, in their
+  relocatable link.  Measured against the plain build (speed, size,
+  fbt probe points lost to inlining) before it is offered; PGO,
+  AutoFDO and BOLT build on it.  Before it, one `libctf`:
   DTrace moves to the CTF tools' library and osnet's copy goes
   ([Backlog](Backlog#build-tooling)).
 - **K2 IOMMU** (Intel VT-d, AMD-Vi), integrated with bus_dma and a
@@ -584,7 +598,8 @@ its own plan page when it starts.
 
 ### Phase 4 — Depth
 
-- **T5 Hardening**: CFI, SafeStack, Scudo and GWP-ASan, libc++
+- **T5 Hardening**: CFI (clang's full CFI needs T4's LTO; kCFI for the
+  kernel does not), SafeStack, Scudo and GWP-ASan, libc++
   hardening; CET shadow stacks, PKU, HWASan and memory tagging with
   their kernel support.
 - **C3 Correctly rounded libm** (LLVM libc / CORE-MATH), measured
