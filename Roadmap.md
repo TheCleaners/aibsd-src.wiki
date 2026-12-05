@@ -388,7 +388,7 @@ its own plan page when it starts.
   -c`'s choice, apart from all this.  The LLVM side starts in T1
   (versioned install, registration); the tool and the GCC side with
   T2.
-- **G1 Mesa 26, virtio first**: generated glue (from meson); GL via
+- **G1 Mesa 26, virtio first** ([plan](Plan-Mesa-26)): generated glue (from meson); GL via
   virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
   3D in the VM.
 - **K1 CPU power and scheduling**
