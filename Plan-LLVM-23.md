@@ -82,7 +82,20 @@ x86_64 comes first, then aarch64 and i386.
    their vendor branches, with their `[paths]` and license setup
    (Apache-2.0 WITH LLVM-exception permissive; anything else found is
    listed).  The work happens on a branch: trunk keeps building LLVM
-   13 until the switch.
+   13 until the switch.  *Done:* `llvmorg-23.1.7`, branch `llvm23`.
+   Upstream's layout is kept (`dist/llvm`, `dist/clang`, ...,
+   `dist/compiler-rt`), and the test suites are left out with
+   `import.conf`'s `exclude`, since they run from an upstream checkout:
+   17,686 files for llvm, 1,766 for compiler-rt.  Six files are not
+   permissive, all allowlisted with reasons (`config.guess`, three
+   CC-BY community documents, two misspelt SPDX tags).  On the branch,
+   the default build (GCC, no `MKLLVM`, `MKLLVMRT` or `MKLIBCXX`) still
+   builds: libc, libm and libkern compile the new builtins, with libm's
+   and the builtins' exports unchanged.  The old LLVM 13 Makefiles now
+   point at sources they cannot build; steps 2 to 4 replace them.
+   Open for step 3: libc carries the profile runtime (its exports
+   changed with LLVM 23); upstream builds it as
+   `libclang_rt.profile.a`, linked by the clang driver.
 2. **Host tools.**  The host configuration; generated host Makefiles
    replace `tools/llvm*`.  Proof: the tools build produces a cross
    clang 23 whose output on a corpus (the tree's own sources, as
