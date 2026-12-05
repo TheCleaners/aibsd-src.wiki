@@ -118,9 +118,17 @@ x86_64 comes first, then aarch64 and i386.
    and writes `external/apache2/llvm/host`.  It builds clang, lld, the
    LLVM binary tools, the tblgen programs and clang's resource headers
    for every target, with lld as clang's default linker and zlib and
-   zstd from `tools/libz` and `tools/libzstd`.  The host checks are
-   probes compiled and run at build time on the building host, so the
-   tree holds nothing of the machine that configured it.
+   zstd from `tools/libz` and `tools/libzstd`.  What CMake learnt from
+   the configuring host is decided again on the building host: its
+   checks, and the headers LLVM sets by platform, are probes compiled
+   and run at build time; the host and native-target values come from
+   the building compiler; the configuring compiler's warning options
+   and its linker's options are not kept.  What stays as configured is
+   what does not depend on the host: options, versions, the targets.
+   Known limit: on BSD build hosts the backtrace probe finds nothing
+   (`backtrace()` is in libexecinfo there, which CMake's check on
+   Linux did not link), so the cross tools print no backtrace when
+   they crash.
    `tools/llvm` builds the tree and installs
    `${MACHINE_GNU_PLATFORM}-clang` (with `-clang++` and `-clang-cpp`),
    `${MACHINE_GNU_PLATFORM}-ld.lld`, the tblgen programs and LLVM
