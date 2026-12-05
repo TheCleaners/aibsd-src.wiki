@@ -187,6 +187,30 @@ x86_64 comes first, then aarch64 and i386.
    clang-built programs using them do not link yet.  The fix is a
    static companion to libc, linked by every `-lc` (`/usr/lib/libc.so`
    as a linker script, as glibc's `libc_nonshared.a`).
+   The sanitizer, profile, xray, fuzzer and ORC runtimes are generated
+   from compiler-rt's CMake build (`vendor cmake -c
+   sanitizers-x86_64`, into `external/bsd/compiler_rt/x86_64`), the
+   C++ parts on libc++ and libc++abi, and install as upstream installs
+   them in clang 23's resource directory,
+   `/usr/lib/llvm-23/lib/clang/23` (`lib/netbsd`, `include`,
+   `share`), where the target clang of step 4 looks beside its binary.
+   The sanitizers register their atexit handlers as
+   `__cxa_atexit(f, NULL, NULL)`, which is how the C++ ABI defines
+   atexit (3.3.6.3); libc accepts a null handle, where NetBSD's
+   asserts.  asan, tsan, msan and the fuzzer on asan need ASLR off for
+   the program (`paxctl +a`), as upstream's NetBSD port does: their
+   shadow and application ranges are fixed.  ubsan, safe-stack,
+   profile and xray run with it.  The direction: the link marks
+   sanitized programs so (no manual step), then ASLR and the
+   sanitizers together where the layout allows it, at no cost to
+   other programs: tsan's mapping is the runtime's alone (instrumented
+   code calls into it), so it can choose a layout at start-up; asan can
+   place its shadow at start-up (one load per function, the offset
+   NetBSD uses already needs a register); msan's layout is compiled
+   into the program and keeps ASLR off.  Open: CFI needs LTO, which
+   clang's NetBSD driver refuses (step 4); tsan reports a joined
+   thread as leaked; the 32-bit runtimes come with i386's
+   configuration.
    i386 (the 32-bit compat libraries first) waits on a core gap:
    NetBSD/i386 userland targets the 486, which has no 8-byte
    compare-and-swap, so libc has no 64-bit atomics outside the kernel
