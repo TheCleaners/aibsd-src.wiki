@@ -111,6 +111,10 @@ memory: range-checked copies that return `EFAULT` instead of faulting.
 then copying it for the writer; used for private file mappings and
 `fork`.
 
+**crash dump** (N) — the kernel's memory written to the dump device
+at a panic, saved by savecore(8) at the next boot and read with
+crash(8) or gdb. [Debugging](Debugging-the-kernel#crash-dumps).
+
 **cross-call (xcall)** (N) — running a function on every (or one) CPU
 and waiting for it; how pserialize and the compat RCU wait for
 readers. [Kernel basics](Kernel-programming-basics#reading-without-locks).
@@ -122,7 +126,7 @@ reads it to type probe arguments.  [CTF](CTF-type-data-for-DTrace).
 **current** (L) — the running task. [Threads](Threads-processes-and-tasks).
 
 **ddb** (N) — the in-kernel debugger, entered on a panic or from the
-console. [Debugging](Debugging-the-kernel#ddb4).
+console. [Debugging](Debugging-the-kernel#ddb-the-in-kernel-debugger).
 
 **devres, devm_\*** (L) — managed resources, released automatically
 when the driver detaches or the device goes. [Devices](Devices-and-drivers).
@@ -208,6 +212,10 @@ makefiles (`tools/import/nbimport/kbuild.py`): it evaluates them with
 GNU make and the Kconfig headers, and generates DRM's build lists.
 [DRM integration](DRM-integration#build-lists-the-kbuild-reader).
 
+**kernel history (kernhist)** (N) — an in-memory ring buffer of
+trace entries (`KERNHIST_LOG`); `UVMHIST` and `BIOHIST` are UVM's and
+the buffer cache's. [Debugging](Debugging-the-kernel#kernel-histories).
+
 **kernel lock (giant lock)** (N) — `kernel_lock`, the one global lock
 still taken around code not marked MP-safe (`D_MPSAFE`,
 `CALLOUT_MPSAFE`, `SOFTINT_MPSAFE`, ...); dropped across sleeps.
@@ -261,6 +269,10 @@ of Python generators are made at import time and kept.
 writing a value to an address the OS gave it (on x86, in the local
 APIC's range).  MSI-X keeps one address/data pair per vector in a table
 in a BAR.
+
+**NMI** — non-maskable interrupt: reaches a CPU even with interrupts
+blocked; on NetBSD an unclaimed NMI enters ddb.
+[Debugging](Debugging-the-kernel#faults-double-faults-and-nmis).
 
 **page daemon** — UVM's reclaim thread (`uvm_pageout`): keeps free
 memory above its target by paging out inactive pages; allocating threads

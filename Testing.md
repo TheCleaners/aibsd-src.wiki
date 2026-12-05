@@ -102,6 +102,10 @@ plain processes, with gdb and AddressSanitizer available.
 - **AddressSanitizer** on the host program intercepts `malloc`, which
   rump's kernel allocator ends up in, and so watches kernel memory.  It
   found a heap overflow in every `rump_init()` within a minute.
+- `RUMP_SANITIZE=address` (or `thread`) in `sys/rump/Makefile.rump`
+  builds the rump components themselves with the host's sanitizer.
+  The tools for a kernel that runs on its own (ddb, dumps, the kernel
+  sanitizers) are in [Debugging the kernel](Debugging-the-kernel).
 - It complements, not replaces, the NetBSD runs: it is a host NetBSD
   never targets, so it finds different problems — and misses some.
 

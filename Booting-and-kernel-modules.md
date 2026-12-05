@@ -234,6 +234,9 @@ removes function boundaries, which costs `fbt` probe points.
   `filesys`) and references.
 - `boot -v` from the boot prompt, then `dmesg | grep 'boot property'`.
 - `modload -s key=value <module>`; `sysctl hw.drm2`.
+- A panic inside a module names it as `module:function+offset`;
+  [Debugging the kernel](Debugging-the-kernel#from-an-address-to-a-source-line)
+  turns that into a source line with the module's own `.kmod` file.
 
 ## Source pointers
 

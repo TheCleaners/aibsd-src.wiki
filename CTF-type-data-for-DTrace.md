@@ -478,7 +478,9 @@ CTF: the version changes the encoding, not the types.
 - `ctfdump -t /netbsd | head` lists the kernel's types (`ctfdump(1)`);
   `ctfdump -h` on a module shows its header and version.
 - `dtrace -n 'fbt::uvm_fault:entry { print(*args[0]); }'` prints a
-  structure through CTF.
+  structure through CTF.  DTrace as a debugging tool, with the
+  `sdt:::set-error` and kmem probes, is in
+  [Debugging the kernel](Debugging-the-kernel#dtrace).
 - `objdump -h` on an object after `ctfconvert` shows the `.SUNW_ctf`
   section, and no `.debug_*` sections unless it ran with `-g`.
 - `CTFMERGE_ILLUMOS=1 ctfmerge ...` merges with illumos's merge, to

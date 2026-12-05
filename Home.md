@@ -117,9 +117,17 @@ pointers, to be written out.
      `pserialize(9)` and its cross-call, `psref(9)`, `localcount(9)`,
      RCU emulation; atomics and memory ordering, with worked examples
 - **[Debugging the kernel](Debugging-the-kernel)** [written]
-    - What a panic does, reading one; `DIAGNOSTIC`, `LOCKDEBUG`,
-      KASAN (shadow memory, red zones, quarantine), KCSAN, KMSAN,
-      KUBSAN; ddb; crash dumps; DTrace; finding a deadlock
+    - From a panic message to the bug: what `panic()`, fatal traps,
+      double faults and NMIs do; reading a backtrace frame by frame;
+      from an address to a source line (`netbsd.gdb`, modules)
+    - ddb: getting in, the `ddb.*` knobs, the commands that matter, a
+      serial console; crash dumps end to end (dump device, sparse
+      dumps, savecore, crash(8), gdb's kvm target)
+    - The debug options and their costs: `DIAGNOSTIC`, `LOCKDEBUG`,
+      KASAN, KCSAN, KMSAN, KUBSAN, `HEARTBEAT`; kernel histories,
+      DTrace, lockstat; VMs with a gdb stub, hardware, KGDB, rump
+    - Worked procedures: a deadlock, a lock-order inversion, a
+      use-after-free under KASAN, a hang with no panic
 - **[System calls and other numbered ABIs](Numbered-ABI-spaces)** [written]
     - `syscalls.master` and what it generates, netbsd32, modular calls,
       versioned calls and compat; sysconf names and option macros;

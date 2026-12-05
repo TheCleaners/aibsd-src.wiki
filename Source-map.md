@@ -281,6 +281,32 @@ marked **(gotcha)** caused a bug or a wasted hour.
   **`kern/subr_pool.c`**.  **`sys/lock.h`** — `SPINLOCK_SPINOUT`
   (`LOCKDEBUG` only) behind the "spinout" panic in
   **`kern/kern_mutex.c`**.
+- **`arch/amd64/amd64/trap.c`** — `trap_print()` (the "fatal ... trap"
+  lines, `cr2`, `ilevel`, `lowest kstack`), `kdb_trap()` before
+  `panic("trap")`, `doubletrap()`, `nmitrap()` (unclaimed NMI → ddb);
+  **`arch/amd64/amd64/machdep.c`** — `cpu_init_tss()` IST stacks (double
+  fault, NMI, debug exception, ddb IPI), `cpu_dumpconf()` (dump at the
+  end of the device), `sparse_dump_mark()` (`machdep.sparse_dump`: no
+  free, anonymous or pager-backed pages), `dodumpsys()` via `d_dump`.
+- **`arch/x86/x86/db_trace.c`, `db_stack_trace_print()`**;
+  **`arch/amd64/amd64/db_machdep.c`** — the `--- syscall/trap/interrupt
+  ---` boundaries; **`ddb/db_sym.c`, `db_printsym()`** —
+  `module:symbol+offset`; **`ddb/db_variables.c`** — `ddb.*` sysctls.
+- **`conf/Makefile.kern.inc`, `SYSTEM_LD_TAIL_DEBUG`** — `netbsd.gdb`,
+  `netbsd-<CONFIG>.debug`, debuglinked `netbsd`; `DEBUGLIST`;
+  **`conf/gdbinit.mk`**, **`gdbscripts/`** — gdb macros (`modload` for
+  module symbols).
+- **`kern/kern_heartbeat.c`** — `HEARTBEAT`, `kern.heartbeat.max_period`;
+  **`kern/kern_crashme.c`** — `debug.crashme.*` test crashes (every
+  kernel); **`kern/kern_history.c`** — kernhist, `kern.hist`.
+- **`kern/subr_csan.c`** — sampling: one access in `KCSAN_NACCESSES`
+  (1024) per CPU watched for `KCSAN_DELAY` (10 µs);
+  **`kern/subr_msan.c`** — checks at `copyout()`, `bwrite()`,
+  `if_transmit_lock()` (`net/if.c`); **`kern/subr_asan.c`,
+  `kasan_code_name()`** — the report kinds.
+- **`etc/rc.d/savecore`**, **`sbin/savecore`**, **`usr.sbin/crash`**,
+  **`sbin/swapctl`** (`-D`, fstab `dp`); gdb's `kvm` target is built
+  into NetBSD's gdb (`bsd-kvm.o`).
 
 ### Autoconf and device events
 

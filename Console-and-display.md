@@ -359,6 +359,9 @@ a `BTINFO_NETCONS` bootinfo record: `off`, `broadcast`, a host address,
 an OpenSSH `ssh-ed25519` public key) and `noauth`.  The first
 interface whose driver registers carries the console.
 
+Which console to rely on when the kernel stops, and what ddb prints
+there, is in [Debugging the kernel](Debugging-the-kernel#on-a-serial-console).
+
 ## The display engine: planes, blending, colour
 
 Everything above draws with the CPU into a buffer the display scans
