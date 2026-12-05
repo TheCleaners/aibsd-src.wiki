@@ -18,7 +18,7 @@ written by hand.
 | libc++ on libcxxrt | `external/bsd/libc++` (libcxxrt embedded in `libc++.so.1`) | C++ library of clang builds |
 | compiler-rt builtins | `sys/external/bsd/compiler_rt/dist`, compiled into libc, libm and libkern | replaces libgcc when clang builds base |
 | sanitizers | `external/bsd/compiler_rt/lib/clang` | |
-| libunwind | `sys/lib/libunwind` (a copy of LLVM's, maintained in place) | replaces libgcc_eh when clang builds base |
+| libunwind | `sys/lib/libunwind` (a copy of LLVM's, maintained in place) | in libc on x86_64 and i386, the one unwinder for both compilers; replaces libgcc_eh there |
 
 Around 8,000 lines of hand-written make files and a hand-run configure
 make up the old build.
@@ -165,6 +165,18 @@ x86_64 comes first, then aarch64 and i386.
    `print`, simd) and atomic waits polling with `nanosleep`; libc++'s
    atomic wait gets a futex backend for NetBSD, offered upstream as a
    report.
+   One unwinder for the system, for both compilers: LLVM's libunwind,
+   compiled into libc on x86_64 and i386 from upstream's source lists
+   (the other architectures keep `sys/lib/libunwind` until theirs are
+   written), with libgcc_eh gone there (`HAVE_LIBGCC_EH=no`), as
+   clang's NetBSD driver expects (it links no libgcc on these
+   architectures).  libgcc_s keeps every version name it defined, so
+   programs and libstdc++ built against the unwinder it carried find
+   theirs in libc (ld.elf_so binds a versioned reference to an
+   unversioned definition).  GCC on x86 passes `--eh-frame-hdr` to
+   static links too, as clang does: the unwinder finds tables through
+   `PT_GNU_EH_FRAME`, also in static programs; GCC 16's import keeps
+   that change.  libc++ and libc++abi link no libgcc_s.
    The builtins libc carries come from upstream's own list for the
    architecture (compiler-rt's CMake build, written as a fragment by
    `vendor cmake -c`), less what NetBSD's libc has no use for, each
@@ -194,7 +206,11 @@ x86_64 comes first, then aarch64 and i386.
    shared libraries with upstream's names and versions (`libLLVM.so`,
    the whole of LLVM, which Mesa links too; `libclang-cpp.so`; the
    stable C API `libclang.so`), the static component libraries,
-   `llvm-config`, and the CMake package files (`LLVMConfig.cmake`,
+   `llvm-config`, clang's runtime archives in its resource directory
+   (`libclang_rt.profile.a`, which clang links for `--coverage` and
+   `-fprofile-instr-generate`: libc no longer carries the profile
+   runtime, which upstream builds hidden into each program), and the
+   CMake package files (`LLVMConfig.cmake`,
    `ClangConfig.cmake`, `LLDConfig.cmake`) so that
    `find_package(LLVM)` works.  `libLLVM.so` changes its interface
    with each LLVM release, as upstream's does: software built against
