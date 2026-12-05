@@ -454,6 +454,13 @@ its own plan page when it starts.
   **K8 AMX state**, OpenZFS.
 - **G4 GPU compute**: a compute interface for amdgpu (as Linux's KFD),
   then OpenMP offload (liboffload) and SYCL on it.
+- **C5 Containers and application bundles**: run a plain NetBSD (or
+  older aiBSD) sysroot isolated from the host: its own file system
+  view, process and network spaces, resource limits; built on what the
+  kernel has (chroot, secmodel, npf, rlimits) and what it lacks, to be
+  measured first.  On it, self-contained application bundles in the
+  manner of Flatpak.  Old binaries whose libraries base has replaced
+  (`libc++.so.1` after T1) run in the sysroot of their release.
 - **Q1 Verified cores**: the kernel's small, central and concurrent
   algorithms proved rather than only tested, each against a written
   specification, proofs kept in the tree and rerun in CI:

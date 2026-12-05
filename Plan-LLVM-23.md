@@ -46,6 +46,11 @@ make up the old build.
   it no longer turns GCC off.  Installing GCC is `MKGCC`'s choice
   alone.  GCC's support libraries (libgcc, libstdc++) are still built
   by their own GCC, so installing them needs that GCC in the toolchain.
+- **lld is clang's default linker** (`-fuse-ld` not needed); GNU ld
+  stays the linker of GCC builds until T2.
+- **No `libc++.so.1` in base.**  Binaries linked against it run in a
+  sysroot of the release they were built for (a chroot today, a
+  container once there are containers: see the Roadmap's C5).
 - **GCC remains the default building compiler** until clang 23 builds
   base cleanly; then the choice is made again, with T2's GCC 16.
 
@@ -122,8 +127,3 @@ x86_64 comes first, then aarch64 and i386.
 - C23 headers on compiler built-ins (`<stdbit.h>`, `<stdckdint.h>`),
   written once for clang 23 and GCC 16, alongside T1 and T2.
 
-## Open questions
-
-- Whether lld becomes the default linker of clang builds, and when
-  (it is installed either way).
-- How long `libc++.so.1` is kept for old binaries.
