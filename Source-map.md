@@ -204,6 +204,84 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `workqueue_wait`/`workqueue_destroy` in detach);
   `callout_halt(&sc->sc_timeout, &sc->sc_lock)` in `rge_stop_locked`.
 
+### Kernel entry, locks, memory, debugging
+
+- **`arch/x86/x86/syscall.c`, `syscall()`** — system call number from
+  RAX into `p->p_emul->e_sysent`; `sy_invoke()`; success clears the
+  carry flag, `ERESTART` backs RIP up by `tf_err`, `EJUSTRETURN` leaves
+  the frame alone, other errors set RAX and the carry flag; then
+  `userret()`.
+- **`sys/userret.h`, `mi_userret()`** — on return to user space:
+  asserts no kernel lock held, `LOCKDEBUG_BARRIER(NULL, 0)`, no
+  preemption disable, no psrefs.
+- **`sys/errno.h`** — kernel pseudo-errors `EJUSTRETURN` (-2),
+  `ERESTART` (-3), `EPASSTHROUGH` (-4), `EDUPFD`, `EMOVEFD`.
+  **`sys/sdt.h`** — `SET_ERROR()` fires `sdt:::set-error` with
+  `KDTRACE_HOOKS`.
+- **`arch/amd64/include/param.h`** — `UPAGES_STACK` 3 (12 KiB of
+  stack), PCB and red-zone pages, extra pages for SVS and the
+  sanitizers; **`arch/x86/x86/vm_machdep.c`, `cpu_uarea_alloc()`**
+  lays them out.  **`conf/Makefile.kern.inc`** — `-ffreestanding`,
+  GCC `-Wstack-usage=3584`; **`arch/amd64/conf/Makefile.amd64`** —
+  `-mcmodel=kernel -mno-red-zone -mno-mmx -mno-sse -mno-avx`.
+- **`arch/x86/x86/fpu.c`, `fpu_kern_enter()`/`fpu_kern_leave()`**;
+  **`kern/kern_kthread.c`, `kthread_fpu_enter()`/`kthread_fpu_exit()`**
+  — FPU use in the kernel.
+- **`kern/kern_mutex.c`, `mutex_vector_enter()`** — adaptive mutexes
+  spin while `mutex_oncpu(owner)`, else block on a turnstile
+  (**`kern/kern_turnstile.c`**, `turnstile_lendpri()` lends priority).
+- **`kern/kern_lock.c`** — `_kernel_lock()`/`KERNEL_LOCK()`, the
+  recursive global spin lock; dropped in `sleepq_enter()` and taken
+  back in `sleepq_block()` (**`kern/kern_sleepq.c`**).  It wraps
+  non-MP-safe x86 interrupt handlers (`intr_biglock_wrapper()` in
+  **`arch/x86/x86/intr.c`**) and devsw entries without `D_MPSAFE`
+  (**`kern/subr_devsw.c`**).
+- **`kern/subr_lockdebug.c`** — recursion, sleep locks from
+  interrupts, `lockdebug_barrier()` at sleep points,
+  `lockdebug_mem_check()` from `kmem_free` and `pool_put`; no lock
+  order checking.  Lock-order comments: **`kern/vfs_bio.c`**,
+  **`kern/kern_event.c`**, **`kern/sys_futex.c`**, **`uvm/uvm_aobj.c`**.
+- **`kern/subr_pserialize.c`** — `pserialize_read_enter()` is
+  `splsoftserial()` plus a per-CPU depth; `pserialize_perform()` is
+  `xc_barrier(XC_HIGHPRI)`.  **`kern/subr_xcall.c`** — high-priority
+  cross-calls run in a softint at `IPL_SOFTSERIAL`, low-priority ones
+  in a bound kthread per CPU.
+- **`kern/subr_localcount.c`** — drain by `xc_broadcast` then wait;
+  used by `device_acquire()` (**`kern/subr_autoconf.c`**) and
+  `cdevsw_lookup_acquire()` (**`kern/subr_devsw.c`**).
+- **`kern/init_main.c`, `cold`**; **`sys/sleepq.h`,
+  `sleepq_dontsleep()`** — sleeps return at once while cold or after
+  a panic.
+- **`kern/subr_kmem.c`** — `kmem_cache[]` up to 1 KiB,
+  `kmem_cache_big[]` up to 16 KiB, larger from `kmem_va_arena`;
+  `KMEM_SIZE` size checks with `DIAGNOSTIC`.
+- **`arch/amd64/amd64/copy.S`** — `copyin`/`copyout` range checks
+  against `VM_MAXUSER_ADDRESS`, `SMAP_DISABLE`/`SMAP_ENABLE`,
+  `onfault_table`; **`arch/amd64/amd64/trap.c`, `onfault_handler()`**
+  resumes there with `EFAULT`.  **`kern/subr_copy.c`** —
+  `ufetch_*`/`ustore_*`.  **`kern/sys_generic.c`, `sys_ioctl()`** —
+  copies the ioctl argument in and out by its `IOC_IN`/`IOC_OUT` bits,
+  zeroing `_IOR` buffers first.
+- **`ddb/db_command.c`** — ddb's command tables; **`ddb/db_variables.c`**
+  — `DDB_ONPANIC` (default 1), `ddb.fromconsole`.
+- **`arch/amd64/conf/GENERIC`** — `DIAGNOSTIC`, `DDB`,
+  `DDB_COMMANDONENTER`, `KDTRACE_HOOKS`, `makeoptions DEBUG="-g"` on;
+  commented recipes for `LOCKDEBUG`, KASAN, KCSAN, KMSAN, KUBSAN.
+  Sanitizer runtimes: **`kern/subr_asan.c`**, **`kern/subr_csan.c`**,
+  **`kern/subr_msan.c`**, and **`common/lib/libc/misc/ubsan.c`**
+  (shared with user space).
+- **`kern/subr_prf.c`, `vpanic()`** — claims `paniccpu`, binds the
+  thread and takes CPUs offline, prints, `db_panic()`
+  (**`ddb/db_panic.c`**: trace, then ddb if `ddb.onpanic`), reboots with
+  `RB_DUMP` per `kern.dump_on_panic`.  **`lib/libkern/libkern.h`** —
+  `KASSERT` as `sizeof` without `DIAGNOSTIC`, `__KASSERTSTR`.
+- **`sys/asan.h`** — shadow scale (1:8) and shadow codes
+  (`KASAN_KMEM_REDZONE`, `KASAN_POOL_FREED`, ...); `kasan_add_redzone()`
+  and `kasan_mark()` calls in **`kern/subr_kmem.c`**; pool quarantine in
+  **`kern/subr_pool.c`**.  **`sys/lock.h`** — `SPINLOCK_SPINOUT`
+  (`LOCKDEBUG` only) behind the "spinout" panic in
+  **`kern/kern_mutex.c`**.
+
 ### Autoconf and device events
 
 - **`sys/device_impl.h`** — the real `struct device` (`dv_xname`,

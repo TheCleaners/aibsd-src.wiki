@@ -2,28 +2,157 @@
 
 *Part III of the [system development guide](Home).*
 
-The rules every kernel programmer has to know before touching a
-driver: in which context code runs and what it may do there, how to
-lock, how to read shared data without locks, how to defer work, and
-how memory ordering is spelled.  Each section gives NetBSD's way,
-Linux's way, and how the compat layer maps one onto the other.
+This chapter is for a C programmer who knows user space well and is
+new to kernels.  It explains how NetBSD's kernel is entered, in which
+context each piece of code runs and what that context allows, how to
+lock, how to read shared data without locks, how to get memory, how to
+touch user memory, how to defer work, how to tear things down and how
+memory ordering is spelled; [Debugging the kernel](Debugging-the-kernel)
+continues it with the tools for when it goes wrong.  Each
+rule comes with the reason for it, because the reasons are what let
+you judge a case the rules do not name.  Where Linux does the same job
+differently, the section says how, and how the
+[compatibility layer](Linux-compatibility-layer) maps one onto the
+other.
+
+## What is different from user space
+
+Kernel code is C, but almost every assumption a user program makes is
+gone.
+
+- **One address space, no protection inside it.**  Every driver, file
+  system and subsystem shares the kernel's address space.  A stray
+  pointer write does not crash "your" program; it corrupts someone
+  else's data structure, and the panic comes later, somewhere else.
+- **Faults are fatal.**  A user program that touches an unmapped
+  address gets `SIGSEGV`.  The kernel touching an unmapped kernel
+  address panics.  The only faults the kernel survives are the ones it
+  expected: user-memory accesses through `copyin` and friends
+  ([below](#user-memory-copyin-and-copyout)), and page faults on
+  pageable kernel memory, which drivers rarely use.
+- **No libc.**  The kernel links against itself and `libkern`
+  (`sys/lib/libkern`, `common/lib/libc`): `memcpy`, `strlcpy`,
+  `snprintf` and friends exist, `malloc`, `stdio` and `errno` do not.
+  `printf` is the kernel's own (`sys/kern/subr_prf.c`), and drivers
+  use `aprint_normal`, `aprint_error` and `device_printf` so messages
+  carry the device name and respect `boot -q`/`-v`.
+- **No floating point.**  On amd64 the kernel is compiled with
+  `-mno-sse -mno-mmx -mno-avx -mno-red-zone -mcmodel=kernel`
+  (`sys/arch/amd64/conf/Makefile.amd64`): the FPU and vector
+  registers hold the user thread's state, which entering the kernel
+  does not save, so kernel code may not touch them.  Code that must (a GPU driver's display
+  maths) brackets the use with `fpu_kern_enter()`/`fpu_kern_leave()`
+  on x86, or runs in a kthread between `kthread_fpu_enter()` and
+  `kthread_fpu_exit()`.
+- **A small, fixed stack.**  An amd64 kernel thread has three pages,
+  12 KiB, of stack (`UPAGES_STACK` in
+  `sys/arch/amd64/include/param.h`), with a red-zone page between it
+  and the thread's PCB, so an overflow faults instead of overwriting
+  the PCB.  No large arrays on the stack, no deep recursion; GCC
+  builds warn above 3,584 bytes per function (`-Wstack-usage`,
+  `sys/conf/Makefile.kern.inc`).
+- **Everything is concurrent.**  Several CPUs run kernel code at once,
+  a kernel thread can be preempted, and an interrupt can arrive
+  between any two instructions unless masked.  Every piece of shared
+  state needs a stated rule: which lock protects it, or why none is
+  needed.
+- **Errors propagate by hand.**  There are no exceptions and no
+  process to kill.  Every resource acquired has to be released on
+  every path, including the error paths that are never tested
+  ([Errors and teardown](#errors-and-teardown)).
+
+## How control enters the kernel
+
+Kernel code never "runs" on its own; something enters it.  There are
+four ways in, and each decides the context the code runs in:
+
+1. **A system call or trap from user space.**  The CPU switches to
+   the calling thread's kernel stack and jumps to a machine-dependent
+   entry, which calls C.  On x86 that is `syscall()` in
+   `sys/arch/x86/x86/syscall.c`:
+
+   ```c
+   code = X86_TF_RAX(frame) & (SYS_NSYSENT - 1);
+   callp = p->p_emul->e_sysent + code;
+   ...
+   error = sy_invoke(callp, l, args, rval, code);
+
+   if (__predict_true(error == 0)) {
+   	X86_TF_RAX(frame) = rval[0];
+   	X86_TF_RDX(frame) = rval[1];
+   	X86_TF_RFLAGS(frame) &= ~PSL_C;	/* carry bit */
+   } else {
+   	switch (error) {
+   	case ERESTART:
+   		X86_TF_RIP(frame) -= frame->tf_err;
+   		break;
+   	case EJUSTRETURN:
+   		break;
+   	default:
+   		X86_TF_RAX(frame) = error;
+   		X86_TF_RFLAGS(frame) |= PSL_C;	/* carry bit */
+   	}
+   }
+   userret(l);
+   ```
+
+   The table comes from the process's *emulation*: NetBSD's own for
+   NetBSD binaries, Linux's for [Linux binaries](Linux-binary-emulation);
+   its numbers are an ABI ([Numbered ABI spaces](Numbered-ABI-spaces)).
+   A handler is `int sys_foo(struct lwp *l, const struct sys_foo_args
+   *uap, register_t *retval)`: it gets the calling thread, its
+   arguments (read with `SCARG(uap, name)`), and a place for the
+   results, and returns 0 or a positive errno, which reaches user
+   space as the carry flag and `errno`.  Two negative values never
+   reach user space: `ERESTART` backs the program counter up so the
+   call is made again (a signal interrupted a sleep, and the signal's
+   handler asked for restart), and `EJUSTRETURN` leaves the registers
+   alone (the handler set them itself, as `sigreturn` does).
+   Page faults and other traps from user space enter the same way,
+   through `trap()`.
+
+   On the way out, `mi_userret()` (`sys/sys/userret.h`) handles
+   pending signals and rescheduling, and checks that the call left
+   nothing behind: no kernel lock, no locks at all (with `LOCKDEBUG`),
+   preemption enabled, no passive references.  Code that returns to
+   user space holding a lock is caught here.
+2. **A hardware interrupt.**  The CPU stops whatever it was running,
+   on any CPU, in user or kernel mode, and runs the handlers registered
+   for the interrupt line at its interrupt priority level.
+3. **A software interrupt** (softint(9)), scheduled by other kernel
+   code, runs on the CPU that scheduled it in a dedicated thread.
+4. **A kernel thread** (kthread(9)), created by the kernel, runs a
+   function until it calls `kthread_exit()`.  Workqueues, the page
+   daemon and the file system syncer are kernel threads.
+
+Everything else, from a callout to a driver's `attach` routine, runs
+inside one of these four.
 
 ## Style and checks
 
 - **KNF** (Kernel Normal Form, style(9)): tabs, function names at the
   start of the line, declarations at the top of blocks, `/* */`
-  comments.  Linux code in `dist/` keeps Linux style; aiBSD code
-  outside `dist/` uses KNF.
+  comments.  Linux code in `dist/` keeps Linux style; code outside
+  `dist/` uses KNF.
 - **Assertions**: `KASSERT(cond)` and `KASSERTMSG(cond, fmt, ...)` are
   checked in kernels built with `options DIAGNOSTIC` (and always in
   rump kernels, which build with it); `KDASSERT` only with `DEBUG`.
-  Variables used only in assertions need `__diagused` to avoid
-  warnings.  Warnings are errors (`-Werror`) in kernel builds.
+  `CTASSERT(cond)` is checked at compile time.  Variables used only in
+  assertions need `__diagused` to avoid warnings.  Warnings are errors
+  (`-Werror`) in kernel builds.  An assertion states an invariant the
+  code relies on; it is not error handling, since a kernel without
+  `DIAGNOSTIC` does not evaluate it.
 - **Errors**: NetBSD functions return positive errno values (`EINVAL`);
   Linux functions return negative ones (`-EINVAL`) or encode them in
   pointers (`ERR_PTR(-ENOMEM)`, `IS_ERR()`, `PTR_ERR()`).  Compat code
-  converts at the boundary (`return -error;`).  Linux-only errnos
+  converts at the boundary (`return -error;`).  NetBSD's kernel-only
+  pseudo-errors are negative (`sys/sys/errno.h`: `EJUSTRETURN`,
+  `ERESTART`, `EPASSTHROUGH` for an ioctl a layer does not handle,
+  `EDUPFD`, `EMOVEFD` for cloning devices); Linux-only errnos
   (`ERESTARTSYS`, `EPROBE_DEFER`) are defined past NetBSD's `ELAST`.
+  Writing `return SET_ERROR(EINVAL);` (`sys/sys/sdt.h`) fires the
+  DTrace probe `sdt:::set-error` in kernels with `KDTRACE_HOOKS`, so
+  the origin of an error can be found with a stack trace.
 - **Modules do not see kernel options.**  A kernel is compiled with
   `-D_KERNEL_OPT`, and headers include the generated `opt_*.h` files
   only then; a module is compiled for every kernel of its
@@ -35,34 +164,94 @@ Linux's way, and how the compat layer maps one onto the other.
   option a real function that does nothing, so the module links
   everywhere (`uao_find_swslot()` and `uao_dropswap_range()` in
   `uvm/uvm_aobj.h` are done this way).  To check what a module really
-  calls, list its undefined symbols (`nm -u module.kmod`).
+  calls, list its undefined symbols (`nm -u module.kmod`).  What a
+  module may call at all is covered in
+  [Booting and kernel modules](Booting-and-kernel-modules#what-loadable-modules-ask-of-the-kernels-symbols).
 
 ## Execution contexts
 
 Code runs in one of three kinds of context, and the kind decides what
 it may do.
 
-| Context | Examples | May sleep? | May take |
-|---|---|---|---|
-| thread | system calls, kthreads, workqueue work | yes | any lock, `KM_SLEEP` allocations |
-| soft interrupt | callouts, softint(9) handlers, network input | no | spin mutexes, `KM_NOSLEEP` |
-| hard interrupt | device interrupt handlers | no | spin mutexes at or above its IPL |
+| Context | Examples | May sleep? | May take | User memory? |
+|---|---|---|---|---|
+| thread | system calls, kthreads, workqueue work, `attach` | yes | any lock, `KM_SLEEP` | yes, in a system call (the caller's) |
+| soft interrupt | callouts, softint(9) handlers, network input | no; may block briefly on an adaptive mutex | adaptive and spin mutexes, `KM_NOSLEEP`, `pool_cache` | no |
+| hard interrupt | device interrupt handlers | no | spin mutexes at or above its IPL | no |
 
-Interrupt priority levels (IPLs, spl(9)), lowest to highest:
+**Interrupt priority levels** (IPLs, spl(9)), lowest to highest:
 `IPL_NONE`, the soft levels `IPL_SOFTCLOCK`, `IPL_SOFTBIO`,
 `IPL_SOFTNET`, `IPL_SOFTSERIAL`, then `IPL_VM` (most device
-interrupts, memory allocation), `IPL_SCHED` (clock, scheduler),
-`IPL_HIGH`.  Holding a spin mutex at some IPL blocks interrupts at that
-level and below on the CPU.
+interrupts, memory allocation; `IPL_BIO`, `IPL_NET` and `IPL_TTY` are
+historical aliases of it, `sys/sys/intr.h`), `IPL_SCHED` (clock, scheduler),
+`IPL_HIGH`.  A CPU running at some IPL takes no interrupts at that
+level or below.  Holding a spin mutex raises the CPU to the mutex's
+IPL, which is how a thread and an interrupt handler that share data
+keep the handler from running on the same CPU while the thread holds
+the lock (it would spin forever on a lock its own CPU holds).
+
+**Soft interrupts have a thread but should not use it.**  A softint
+runs in a dedicated thread bound to its CPU (`sys/kern/kern_softint.c`
+explains the design).  On ports with fast softints it borrows the CPU
+from the interrupted thread without a full context switch, and only
+becomes a real thread if it blocks.  So a softint *may* block
+briefly on an adaptive mutex, but everything else at its level waits
+meanwhile: it may not sleep on a condition variable, wait for memory,
+or do anything long.  It has no address space of its own, so it may
+not touch user memory.  Callouts run in the `IPL_SOFTCLOCK` softint.
+
+**Hard interrupts have no thread.**  A handler runs on top of
+whatever the CPU was doing.  There is no thread of its own to put to
+sleep, so it may not sleep or block, and taking an adaptive mutex
+there is a bug (`LOCKDEBUG` reports "acquiring sleep lock from
+interrupt context").
+
+**Telling which context a line runs in.**  Follow the call graph back
+to its entry: who calls this function, and who calls them, until you
+reach a system call, an interrupt handler (`pci_intr_establish_xname`,
+`intr_establish` callers), a softint or callout function, or a
+thread.  Conventions help: a function named `*_locked` or with a
+`KASSERT(mutex_owned(&sc->sc_lock))` at the top is called with that
+lock held; `*_intr` functions are interrupt handlers.  At run time,
+`cpu_intr_p()` is true in a hard interrupt and `cpu_softintr_p()` in a
+soft one, and `curlwp` is the thread whose stack is in use (in a hard
+interrupt, the interrupted one).
 
 **"May I sleep here?"**  Sleeping (waiting on a condvar, `kpause`,
 `KM_SLEEP`, taking an adaptive mutex that may be held) is allowed only
 in thread context, with no spin mutex held, preemption enabled and no
-pserialize read section open.  `ASSERT_SLEEPABLE()` checks most of this
-(not held spin mutexes; LOCKDEBUG does).  The compat layer's
-`sleepable()` (in `linux_sched.c`) tests all of it as a predicate:
-`!cpu_intr_p() && !cpu_softintr_p() && pserialize_not_in_read_section()
-&& curlwp->l_nopreempt == 0 && MUTEX_NO_SPIN_ACTIVE_P(curcpu())`.
+pserialize read section open.  `ASSERT_SLEEPABLE()`
+(`assert_sleepable()` in `sys/kern/kern_lock.c`) panics in a hard or
+soft interrupt, in the idle loop and in a pserialize read section;
+held spin mutexes are caught by `LOCKDEBUG` at the sleep itself.  The
+compat layer's `linux_can_sleep()` (`drm2/linux/linux_sched.c`) asks
+the whole question as a predicate, for Linux code that chooses its
+behaviour by context: false in a hard or soft interrupt, in a
+pserialize read section, with preemption disabled, or with a spin
+mutex held on this CPU (`MUTEX_NO_SPIN_ACTIVE_P()`); true while
+`cold`.
+
+**While the kernel is `cold`.**  Until `configure2()` starts the
+clocks (`sys/kern/init_main.c`), the global `cold` is 1, and sleeps
+return at once (`sleepq_dontsleep()` in `sys/sys/sleepq.h`): there is
+no clock to wake a sleeper.  Drivers attached at boot that must wait
+for hardware use `delay(9)`, a busy-wait, while `cold`, and
+`kpause()` or a condvar afterwards; a driver that only sleeps waits
+no time at all during boot.  The same holds after a panic.
+
+**The kernel lock.**  NetBSD was once single-threaded in the kernel,
+and one global spin lock, `kernel_lock` (`KERNEL_LOCK()`,
+`sys/kern/kern_lock.c`), still serializes code that has not declared
+itself safe without it.  It is taken for you around anything not
+marked MP-safe: an interrupt handler at `IPL_VM` registered without
+the MP-safe flag (`intr_biglock_wrapper()` in
+`sys/arch/x86/x86/intr.c`), a callout without `CALLOUT_MPSAFE`, a
+softint without `SOFTINT_MPSAFE`, a kthread without `KTHREAD_MPSAFE`,
+a workqueue without `WQ_MPSAFE`, a character device without
+`D_MPSAFE` in its `cdevsw`.  It is released while its holder sleeps
+and taken again on wakeup (`sleepq_enter()` and `sleepq_block()` in
+`sys/kern/kern_sleepq.c`), so it protects only the stretches between
+sleeps.  New code does its own locking and sets the flags.
 
 **Linux** has the same three kinds (process context, softirq/tasklet,
 hardirq) and the same rule; its code says `might_sleep()` where
@@ -72,6 +261,8 @@ context (`GFP_KERNEL` may sleep, `GFP_ATOMIC` may not).  The compat
 
 ## Locks
 
+### mutex(9)
+
 **NetBSD.**  One mutex type, mutex(9), in two kinds chosen at
 initialization by the IPL:
 
@@ -80,19 +271,122 @@ mutex_init(&sc->sc_lock, MUTEX_DEFAULT, IPL_NONE);	/* adaptive */
 mutex_init(&sc->sc_intr_lock, MUTEX_DEFAULT, IPL_VM);	/* spin */
 ```
 
-An **adaptive** mutex (`IPL_NONE` or a soft IPL) spins while its owner
-runs and sleeps otherwise; it may not be taken from hard interrupts.
-A **spin** mutex (a hardware IPL) raises the IPL and spins; while one
-is held the thread must not sleep.  Sleeping on a condition uses
-condvar(9) with a mutex (`cv_wait`, `cv_timedwait_sig`, `cv_broadcast`).
-Readers-writer locks are rwlock(9).  With `options LOCKDEBUG`, the
-kernel checks lock order and catches freeing memory that holds a live
-lock (`MUTEX_NODEBUG` opts a mutex out where that is intended).
+An **adaptive** mutex (`IPL_NONE` or a soft IPL) protects data shared
+between threads, and between threads and soft interrupts.  A thread
+that finds it held spins as long as the owner is running on another
+CPU, since the owner will likely release it soon, and sleeps on a
+turnstile otherwise (`mutex_vector_enter()` and `mutex_oncpu()` in
+`sys/kern/kern_mutex.c`, `sys/kern/kern_turnstile.c`).  The turnstile
+lends the sleeper's priority to the owner, so a low-priority owner is
+not starved by the threads waiting for it.  An adaptive mutex may not
+be taken from a hard interrupt.
+
+A **spin** mutex (`IPL_VM`, `IPL_SCHED`, `IPL_HIGH`) protects data
+shared with a hard interrupt handler.  Taking it raises the IPL to
+the mutex's level and busy-waits.  Its holder must not sleep, and so
+must not take an adaptive mutex or any other sleeping lock; hold it
+only for a few instructions.  Its IPL must be at least that of every
+interrupt handler that takes it.
+
+Rules that hold for both:
+
+- A mutex is not recursive.  Taking one you hold deadlocks
+  (`LOCKDEBUG` reports "locking against myself").
+- `mutex_owned(&m)` is for assertions only, never for locking
+  decisions.  For a spin mutex it says only that some code on this CPU
+  may hold it, so it cannot assert that a spin mutex is *not* held.
+- `mutex_init()` may sleep; initialize locks in `attach` or at module
+  load, not in interrupt context.  `mutex_destroy()` the lock before
+  freeing the memory it lives in.
+- Mutex entry and exit are acquire and release barriers
+  ([below](#atomics-and-memory-ordering)): data written under a mutex
+  is visible to the next holder.
+
+### condvar(9): waiting for a condition
+
+A thread that must wait until something becomes true sleeps on a
+condition variable, with the mutex that protects the condition as its
+*interlock*:
+
+```c
+mutex_enter(&sc->sc_lock);
+while (sc->sc_busy) {				/* always a loop */
+	error = cv_wait_sig(&sc->sc_cv, &sc->sc_lock);
+	if (error)				/* EINTR or ERESTART */
+		goto out;
+}
+sc->sc_busy = true;
+out:
+mutex_exit(&sc->sc_lock);
+
+/* the other side */
+mutex_enter(&sc->sc_lock);
+sc->sc_busy = false;
+cv_broadcast(&sc->sc_cv);
+mutex_exit(&sc->sc_lock);
+```
+
+- `cv_wait` releases the mutex only once the thread is on the sleep
+  queue, and takes it again before returning.  That closes the window
+  between testing the condition and sleeping: the waker must hold the
+  mutex to change the condition, so it cannot signal in between.
+- **Always wait in a loop.**  Wakeups can be spurious, and another
+  thread may have consumed the condition between the wakeup and the
+  return.  Re-check under the mutex.
+- `cv_wait` cannot be interrupted and must be kept short (the
+  manual says under a second).  Waits a user can be stuck in use
+  `cv_wait_sig`, which returns `EINTR`, or `ERESTART` if the signal's
+  handler asked for restart; pass that error straight back from the
+  system call, and `syscall()` restarts it.  `cv_timedwait` returns
+  `EWOULDBLOCK` on timeout.
+- `cv_signal` wakes one waiter and `cv_broadcast` all.  Change the
+  condition and signal with the mutex held, or immediately after
+  releasing it.
+
+`kpause(wmesg, intr, ticks, mtx)` sleeps for a time with no condition
+to wait for; `mtx`, if given, is released for the sleep.  The old
+`tsleep`/`wakeup` interface still exists, but new code uses condvars.
+
+### rwlock(9)
+
+Readers-writer locks let many readers in at once, or one writer:
+`rw_enter(&l, RW_READER)` or `RW_WRITER`, `rw_exit`.  They are
+sleeping locks, never usable from interrupts.  `rw_tryupgrade` turns a
+read hold into a write hold only if no one else holds it; when it
+fails, release, take the write lock, and re-check what you read,
+since it may have changed in between.  A read lock pays off only when
+reads are frequent, long and rarely overlap writes; otherwise a mutex
+is cheaper.
+
+### Lock order
+
+Two locks taken in opposite orders by two threads deadlock.  NetBSD
+does not check lock order at run time: there is no lock-order witness
+in the kernel.  The order is part of the design and lives in a "Lock order" comment
+at the top of the file (`sys/kern/vfs_bio.c`: `bufcache_lock` before
+each buffer's `b_objlock`; `kern_event.c`, `sys_futex.c` and
+`uvm_aobj.c` have longer ones), and a deadlock shows up as threads stuck in
+`tstile` or a condvar's wait message in `ps`, analysed with ddb's
+`show all locks` (with `LOCKDEBUG`) and `show lock <address>`
+([Finding a deadlock](Debugging-the-kernel#finding-a-deadlock)).  The
+practical rules: take locks in one global order (outer subsystem
+before inner object, parent before child), never call out to code
+that may take your callers' locks while holding your own, and drop
+locks before calling into another subsystem when you can.
+
+What `LOCKDEBUG` does check (`sys/kern/subr_lockdebug.c`): recursion
+("locking against myself"), sleeping locks taken from interrupts,
+locks held where the thread sleeps (`lockdebug_barrier()`: "spin
+lock held", "sleep lock held"), releasing a lock one does not own, and
+freeing memory that contains a live lock (`lockdebug_mem_check()`,
+from `kmem_free` and `pool_put`).  `MUTEX_NODEBUG` opts a mutex out
+where that is intended.  lockstat(8) measures contention.
 
 **Linux** has distinct types: `struct mutex` (sleeping), `spinlock_t`
 (spinning, with `_irq`/`_irqsave` variants that also disable
 interrupts), `rwlock_t`, `struct rw_semaphore`, `struct semaphore`,
-and wait queues for sleeping on conditions.
+and wait queues for sleeping on conditions.  Its lockdep does check
+order at run time.
 
 **Compat.**  `struct mutex` is an adaptive kmutex; `spinlock_t` a spin
 kmutex at `IPL_VM` — the level DRM interrupts are established at
@@ -103,27 +397,59 @@ ipl)` share a name, so the compat macro dispatches on the argument type
 with C11 `_Generic`.  Linux's statically initialized locks
 (`DEFINE_MUTEX`) are run through the static-initializer framework
 (see "Static initialization" in the [compat layer](Linux-compatibility-layer)
-chapter).
+chapter).  Linux wait queues are built on condvars
+([compat layer](Linux-compatibility-layer#wait-queues--linuxwaith-linux_waitc)).
 
 ## Reading without locks
 
-**NetBSD.**  pserialize(9): readers bracket a short, non-sleeping
-section with `pserialize_read_enter()`/`_exit()` (which only block
-preemption); a writer unpublishes an object and calls
-`pserialize_perform()` to wait until every CPU has passed through a
-point outside any read section, after which nobody can still see the
-object, and frees it.  psref(9) adds references that may be held
-across sleeps; localcount(9) is a sleepable reference count for
-objects like devices.
+Locks cost a shared cache line that every reader writes.  For data read
+on every packet or every system call and changed rarely (routing
+tables, interface lists, file system mounts), NetBSD has three
+mechanisms, each a different trade between how long a reader may hold
+on and what it costs to wait for readers.
 
-The wait works with **cross-calls**, xcall(9): `xc_broadcast()` runs a
-function on every CPU (in a per-CPU thread, or at high priority with
-`XC_HIGHPRI`), and `xc_wait()` waits for all of them.  A per-CPU thread
-can only run once that CPU has left any section with preemption
-disabled, so finishing the cross-call proves every CPU has.  **This is
-why a thread that never yields can stall it** — and in a rump kernel,
+**pserialize(9): short read sections.**  A reader brackets a short,
+non-sleeping section with `s = pserialize_read_enter()` and
+`pserialize_read_exit(s)`.  Entering raises the CPU to
+`IPL_SOFTSERIAL` (`sys/kern/subr_pserialize.c`), which also blocks
+preemption, and touches only CPU-local state: no shared write at all.
+A writer, under its own lock, unpublishes the object (removes it from
+the list, with a release store), then calls `pserialize_perform()`,
+which waits until every CPU has passed through a point outside any
+read section.  After that, no reader can still hold a pointer to the
+object, and the writer frees it.
+
+The wait is a **cross-call**, xcall(9): `pserialize_perform()` runs
+`xc_barrier(XC_HIGHPRI)`, which makes every CPU run an empty function
+in a softint at `IPL_SOFTSERIAL` (`sys/kern/subr_xcall.c`).  A CPU can
+run it only once its IPL drops below that level, that is, once it has
+left any read section, so the cross-call finishing proves that every
+CPU has.  Low-priority cross-calls (`xc_broadcast` without
+`XC_HIGHPRI`) run in a bound kthread per CPU instead.  **This is why a
+thread that never yields can stall it** — and in a rump kernel,
 which never preempts, a spinning thread stalls every grace period and
 every `kthread_create` (see [testing](Testing#rump-pitfalls)).
+
+**psref(9): references held across sleeps, on one CPU.**  A reader
+finds the object in a pserialize read section, takes a passive
+reference with `psref_acquire()`, leaves the section, and may then
+sleep while holding the reference.  The reference is recorded on the
+current CPU, so it is cheap, but the thread must stay on that CPU
+(`curlwp_bind()`) and may not hand the reference to another thread.
+The writer's `psref_target_destroy()` waits until all references are
+gone.  The network stack uses it for interfaces and routes.
+
+**localcount(9): references across sleeps and CPUs.**  Per-CPU
+counters, so taking and dropping a reference costs no shared write,
+and references may migrate between CPUs.  Draining is expensive (a
+cross-call plus a wait), and each object costs eight bytes per CPU, so
+it suits objects of which there are a few dozen, such as devices
+(`device_acquire()` in `subr_autoconf.c`) and device switch entries
+(`cdevsw_lookup_acquire()` in `subr_devsw.c`), not thousands.
+
+Plain atomic reference counts (`atomic_inc_uint`, `atomic_dec_uint_nv`)
+remain the right tool when references move between threads freely and
+contention is low.
 
 **Linux** uses RCU everywhere: `rcu_read_lock()`/`rcu_read_unlock()`
 around readers, `rcu_dereference()` to load a protected pointer,
@@ -137,7 +463,113 @@ collection thread that waits for a grace period and runs them.
 `rcu_dereference()` is a consume load, `rcu_assign_pointer()` a
 release store.
 
-## Deferring work
+## Memory
+
+Kernel memory is **wired**: it is never paged out, so touching it
+never faults and never sleeps.  That is what makes it usable from
+interrupt handlers and under spin locks, and also why it is scarce:
+every byte allocated is physical memory taken from user programs.
+
+**kmem(9)** is the general allocator:
+
+```c
+p = kmem_alloc(sizeof(*p), KM_SLEEP);	/* never fails */
+...
+kmem_free(p, sizeof(*p));		/* the same size, always */
+```
+
+- `KM_SLEEP` may sleep until memory is available and then cannot
+  fail: no NULL check.  `KM_NOSLEEP` may return NULL and is
+  discouraged; where sleeping is impossible because of a held lock,
+  allocate before taking the lock (kmem(9) shows the retry pattern).
+- `kmem_free` needs the size that was allocated.  Kernels with
+  `DIAGNOSTIC` check it (`KMEM_SIZE`), and a mismatch panics.
+- `kmem_alloc(0, ...)` is illegal, and so is freeing NULL.
+- Sizes up to 16 KiB come from per-size pool caches (`kmem_cache[]`
+  and `kmem_cache_big[]` in `sys/kern/subr_kmem.c`), larger ones
+  directly from the kernel's virtual memory arena.
+- From interrupt context, use `kmem_intr_alloc` or, better, a
+  pool cache.
+
+**pool_cache(9)** is for many objects of one size: network buffers,
+vnodes, per-request structures.  `pool_cache_init(size, align, ...,
+wchan, palloc, ipl, ctor, dtor, arg)` creates one; `pool_cache_get`
+and `pool_cache_put` allocate and free.  It keeps per-CPU caches of
+free objects, so most allocations touch no shared state, and it can
+run a constructor once per object rather than once per allocation
+(objects come back constructed).  The `ipl` argument is the highest
+IPL it is used from.
+
+**UVM** (`sys/uvm`) manages all of memory; the
+[virtual memory chapter](Virtual-memory) explains it.  Drivers meet it
+for large or page-granular kernel memory (`uvm_km_alloc(kernel_map,
+size, align, UVM_KMF_WIRED | UVM_KMF_ZERO)`), and for memory a device
+reads or writes, which goes through bus_dma(9), never through kernel
+virtual addresses directly ([Memory and DMA](Memory-and-DMA)).
+
+### User memory: copyin and copyout
+
+A user pointer handed to the kernel is a number the user chose.  It
+may point at nothing, at memory that is paged out, at memory another
+thread unmaps a moment later, or at the kernel itself.  So the kernel
+never dereferences one.  It copies:
+
+```c
+error = copyin(uaddr, &args, sizeof(args));	/* user -> kernel */
+if (error)
+	return error;				/* EFAULT */
+...
+error = copyout(&result, uaddr, sizeof(result));	/* kernel -> user */
+```
+
+`copyin`/`copyout` (`sys/arch/amd64/amd64/copy.S`) first check that
+the whole range lies below `VM_MAXUSER_ADDRESS`, so a user cannot make
+the kernel copy to or from kernel memory.  Then they copy with plain
+instructions.  If a page is not resident, the fault handler pages it
+in, sleeping if necessary.  If the address is invalid, `trap()`
+(`sys/arch/amd64/amd64/trap.c`) looks the faulting instruction up in
+`onfault_table`, a list of the copy routines' address ranges, and
+instead of panicking resumes at the routine's fault label with
+`EFAULT` as the return value.  On CPUs with SMAP the
+kernel cannot touch user pages at all except between the
+`SMAP_DISABLE`/`SMAP_ENABLE` (`stac`/`clac`) these functions
+execute, which turns an accidental direct dereference into a fault.
+
+Consequences:
+
+- `copyin` and `copyout` may sleep, so they are for thread context
+  only, never under a spin lock, and they only reach the *current*
+  process's memory.
+- Copy once, then validate the copy.  Reading a user value twice lets
+  another user thread change it in between (a "double fetch").
+- `copyinstr` copies a string with a length limit; `ufetch_32`,
+  `ustore_32` and their siblings (`sys/kern/subr_copy.c`) move single
+  words.  `uvm_vslock()` wires a user range for the duration of an I/O
+  that needs it resident.
+- ioctl(2) handlers get a kernel pointer: `sys_ioctl()`
+  (`sys/kern/sys_generic.c`) copies in the argument whose size the
+  command's `_IOW`/`_IOWR` encoding declares, and copies it out after
+  a successful handler for `_IOR`/`_IOWR`.  For `_IOR` alone it zeroes
+  the buffer first, so a handler that fills only part of it leaks no
+  kernel memory.  Pointers *inside* that structure are still user
+  pointers and need `copyin`.
+
+## Time and deferring work
+
+### Time
+
+- `hz` clock interrupts per second drive `hardclock()`; `getticks()`
+  counts them.  Callouts and timeouts are in ticks; `mstohz(ms)`
+  converts.
+- `getmicrouptime()`, `getbinuptime()` read the time cached at the last
+  tick (cheap, 1/`hz` resolution); `microuptime()`, `binuptime()`
+  query the timecounter (precise, slower).  *Uptime* is monotonic;
+  `microtime()` and friends give wall-clock time, which can be set
+  backwards.  Measure intervals with uptime.
+- `delay(us)` busy-waits, for short hardware waits and while `cold`;
+  `kpause()` sleeps.
+
+### Deferring work
 
 | Need | NetBSD | Linux | Compat |
 |---|---|---|---|
@@ -147,6 +579,24 @@ release store.
 | short work from interrupts | softint(9) | softirq, tasklet, `irq_work` | tasklets and irq_work on softints |
 | long-lived thread | kthread(9) | kthread | `linux_kthread.c` (see [threads](Threads-processes-and-tasks)) |
 | ordered work items | a dedicated workqueue | `kthread_worker` | an ordered Linux workqueue |
+
+- **callout(9)**: `callout_init(&c, CALLOUT_MPSAFE)`,
+  `callout_setfunc(&c, fn, arg)`, `callout_schedule(&c, ticks)`; the
+  function runs once, in softint context at `IPL_SOFTCLOCK`, and may
+  reschedule itself.  `callout_halt()` before `callout_destroy()`.
+- **softint(9)**: `sih = softint_establish(SOFTINT_NET |
+  SOFTINT_MPSAFE, fn, arg)` once; `softint_schedule(sih)` from
+  anywhere, including hard interrupts, makes `fn` run once soon on the
+  same CPU.  Scheduling twice before it runs runs it once.
+- **workqueue(9)**: `workqueue_create()` makes one or more kernel
+  threads; `workqueue_enqueue(wq, &wk, NULL)` queues a `struct work`
+  that may sleep when it runs.  A `struct work` may be queued only once
+  at a time.
+- **kthread(9)**: `kthread_create(PRI_NONE, KTHREAD_MPSAFE |
+  KTHREAD_MUSTJOIN, NULL, fn, arg, &l, "name")`.  The function must not
+  return: it ends with `kthread_exit(0)`.  With `KTHREAD_MUSTJOIN`,
+  the creator waits for it with `kthread_join(l)`, which is how a
+  detach makes sure the thread is gone before freeing what it uses.
 
 Two callout details matter when emulating Linux timers:
 `callout_stop()` does not wait and returns whether the callout had
@@ -238,19 +688,95 @@ have changed while it was released.  With `NULL`, the caller must not
 hold any lock the callout takes.  Neither form is allowed in interrupt
 context.
 
+## Devices and modules, in brief
+
+Drivers are found and attached by autoconfiguration: a bus driver
+enumerates its children and offers each to every driver that could
+attach there (`config_found()`); each driver's `match` function scores
+the device, and the best one's `attach` runs.  The tree, its
+references and detaching are the subject of
+[Devices and drivers](Devices-and-drivers); the kernel configuration
+files (`files.*`, `config(5)`) that declare drivers and attachments
+are in [Building](Building#kernel-configuration).  `drvctl(8)` detaches
+and rescans devices at run time, which is the quickest test of a
+driver's detach path.
+
+Code can be compiled into the kernel or loaded as a module.  How
+modules are found, initialized and given settings, and what the module
+loader requires of the kernel's symbols, is in
+[Booting and kernel modules](Booting-and-kernel-modules).
+
+## Errors and teardown
+
+Most kernel bugs that are not races live on error paths and in
+teardown, because those paths run rarely.  The discipline that keeps
+them right:
+
+- **Acquire in one order, release in the reverse.**  `attach` sets up
+  resources one after another; on failure it undoes exactly the ones
+  already set up, in reverse order, and `detach` undoes all of them in
+  the same reverse order.  The usual shape is a ladder of labels:
+
+  ```c
+  error = bus_space_map(...);
+  if (error)
+  	goto fail0;
+  sc->sc_ih = pci_intr_establish_xname(...);
+  if (sc->sc_ih == NULL)
+  	goto fail1;
+  error = workqueue_create(...);
+  if (error)
+  	goto fail2;
+  return;
+
+  fail2:	pci_intr_disestablish(pc, sc->sc_ih);
+  fail1:	bus_space_unmap(...);
+  fail0:	return;
+  ```
+
+  An `attach` function returns nothing: a device whose attach fails
+  part way stays in the tree, and its `detach` runs later on whatever
+  was set up.  So either attach leaves nothing behind on failure, as
+  above, or detach checks each resource before releasing it
+  (`if (sc->sc_ih != NULL)`).
+- **Stop the sources before freeing the state.**  In `detach`, first
+  make sure nothing new can start (disable the device's interrupts,
+  disestablish the handler, mark the device dying), then wait for what
+  is running (`callout_halt`, `workqueue_wait`, `kthread_join`,
+  `softint_disestablish`, `pserialize_perform`), and only then free.
+  The waits sleep, and several of them wait for code that takes your
+  locks, so detach calls them with those locks released.
+  Freeing first and stopping later is a use-after-free that happens
+  only when an interrupt or callout races the detach.
+- **Destroy what you initialize.**  `mutex_destroy`, `cv_destroy`,
+  `callout_destroy`, `workqueue_destroy` before the memory goes back;
+  `LOCKDEBUG` catches freed live locks.
+- **Every reference has an owner.**  Know which code holds each
+  reference (on a device, a vnode, a file) and where it is released.
+  A path that takes a reference and returns early without releasing it
+  leaks; one that releases twice frees early.
+- **Fail early, before side effects.**  Validate arguments and
+  allocate what may fail (with `KM_SLEEP`, nothing fails) before
+  changing shared state, so that an error leaves nothing to undo.
+
+Linux drivers often have a single teardown path that must cope with
+any partial state, and the compat layer's teardown functions accept
+that ([compat layer](Linux-compatibility-layer#what-linux-code-takes-for-granted)).
+
 ## Atomics and memory ordering
 
 Two problems hide behind "lock-free" code, and both bite.
 
 **Atomicity.**  `x++` on shared memory is a load, an add and a store;
 two CPUs can interleave them and lose an increment.  Atomic operations
-do the whole read-modify-write indivisibly: atomic_ops(9)
+do the whole read-modify-write indivisibly: atomic_ops(3)
 (`atomic_inc_uint`, `atomic_add_int_nv` returning the new value,
 `atomic_cas_uint(p, old, new)` returning what was there,
 `atomic_swap_*`).  Plain loads and stores of shared variables should
 also be marked — atomic_loadstore(9) `atomic_load_relaxed(p)` /
 `atomic_store_relaxed(p, v)` — so the compiler neither tears them nor
-caches them in a register.
+caches them in a register.  Marking them also tells KCSAN
+([Debugging the kernel](Debugging-the-kernel#checks-compiled-in)) that the race is intended.
 
 **Ordering.**  Compilers and CPUs reorder memory accesses that look
 independent.  x86 is fairly strict (stores are not reordered with
@@ -270,7 +796,7 @@ A **release** store guarantees that everything before it is visible
 before the store itself; an **acquire** load that everything after it
 happens after the load.  A release paired with an acquire that reads
 its value makes the producer's earlier writes visible to the
-consumer's later reads.  The fences membar_ops(9) `membar_release()` /
+consumer's later reads.  The fences membar_ops(3) `membar_release()` /
 `membar_acquire()` do the same around a plain or atomic operation;
 `membar_sync()` is a full fence.
 
@@ -292,15 +818,15 @@ Worked examples from this project:
   reading the error.  Without the pair, the last signaller could see
   the count reach zero yet read an error slot that another CPU's
   member had already filled — and report success.
-- **Announcing before publishing** (a test bug, `linux_sched_test.c`).
-  Two threads registered: each incremented a "ready" counter (which
-  also gave it its slot number), then stored its task pointer in that
-  slot.  The partner, seeing the count, used the slot — sometimes
-  before the pointer was there: 42 crashes in 100 runs.  Fix: take the
-  slot number from a separate counter, store the pointer, then
-  `membar_release()`, then increment "ready"; the reader loads "ready"
-  with `atomic_load_acquire`.  The rule: **publish, then announce** —
-  and the release/acquire pair makes the order hold on every CPU.
+- **Announcing before publishing** (`linux_sched_test.c`).  Two
+  threads register: each takes a slot number from one counter, stores
+  its task pointer in that slot, then `membar_release()`, then
+  increments a "ready" counter; the partner loads "ready" with
+  `atomic_load_acquire` before using the slot.  Taking the slot number
+  from the "ready" counter itself would announce the slot before the
+  pointer is in it, and the partner could read an empty slot.  The
+  rule: **publish, then announce** — and the release/acquire pair makes
+  the order hold on every CPU.
 - **Racing the hardware** (`pmap_cacheattr.c`).  Page-table entries are
   shared with the MMU, which sets the accessed and dirty bits on its
   own.  Rewriting an entry with a plain store can drop a dirty bit set
@@ -321,10 +847,26 @@ When in doubt, use a lock: mutex(9) entry and exit are acquire and
 release.  Lock-free code needs a reason, a comment saying which
 release pairs with which acquire, and a stress test.
 
+## Debugging
+
+When something goes wrong (an assertion fires, a lock is held where
+it must not be, memory is used after it was freed, the system hangs),
+the tools are the checks compiled into debug kernels, the sanitizers,
+the in-kernel debugger ddb, crash dumps and DTrace.  They have a
+chapter of their own: [Debugging the kernel](Debugging-the-kernel).
+
 ## Further reading
 
 style(9), mutex(9), condvar(9), rwlock(9), spl(9), pserialize(9),
 psref(9), localcount(9), xcall(9), callout(9), softint(9),
-workqueue(9), atomic_ops(9), atomic_loadstore(9), membar_ops(9);
-`sys/kern/kern_lock.c` (`assert_sleepable`), `sys/kern/subr_xcall.c`,
-`sys/external/bsd/common/linux/linux_rcu.c`.
+workqueue(9), kthread(9), kmem(9), pool_cache(9), uvm_km(9), copy(9), ufetch(9),
+atomic_ops(3), atomic_loadstore(9), membar_ops(3), lockstat(8);
+`sys/arch/x86/x86/syscall.c`, `sys/sys/userret.h`,
+`sys/kern/kern_mutex.c`, `sys/kern/kern_condvar.c`,
+`sys/kern/kern_lock.c` (`assert_sleepable`, the kernel lock),
+`sys/kern/kern_softint.c`, `sys/kern/subr_xcall.c`,
+`sys/kern/subr_pserialize.c`, `sys/kern/subr_lockdebug.c`,
+`sys/kern/subr_kmem.c`, `sys/arch/amd64/amd64/copy.S`,
+`sys/external/bsd/common/linux/linux_rcu.c`.  The
+[Glossary](Glossary) and the [Source map](Source-map) collect the
+terms and places.

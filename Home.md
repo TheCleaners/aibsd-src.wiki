@@ -17,6 +17,7 @@ and partly written up; **[todo]** = not yet learned.
   real piece of work, end to end
 - Part III, kernel fundamentals, NetBSD and Linux side by side:
   [Kernel programming basics](Kernel-programming-basics),
+  [Debugging the kernel](Debugging-the-kernel),
   [Threads, processes and tasks](Threads-processes-and-tasks),
   [Devices and drivers](Devices-and-drivers), [PCI](PCI),
   [Virtual memory](Virtual-memory), [Memory and DMA](Memory-and-DMA), [Firmware](Firmware),
@@ -99,14 +100,26 @@ one appear on NetBSD.  [stub] chapters hold verified facts and source
 pointers, to be written out.
 
 8. **[Kernel programming basics](Kernel-programming-basics)** [written]
-   - Execution contexts and "may I sleep here?"; KNF, `KASSERT`,
-     `DIAGNOSTIC`; NetBSD positive vs Linux negative errnos; what an
-     interrupt handler may not do, deferring to a workqueue,
-     `callout_halt` and its interlock
+   - What differs from user space (no libc, no FPU, 12 KiB stacks);
+     how control enters the kernel: the system call path, errno and
+     `ERESTART`, `userret`; execution contexts and "may I sleep
+     here?", `cold`, the kernel lock and MP-safe flags; KNF,
+     `KASSERT`, `DIAGNOSTIC`; NetBSD positive vs Linux negative errnos
+   - Memory: kmem(9), pool_cache(9), `uvm_km_alloc`; user memory
+     through `copyin`/`copyout`, `onfault`, SMAP, double fetches,
+     ioctl argument copying
+   - Time and deferral: ticks and uptime, callout, softint,
+     workqueue, kthread; what an interrupt handler may not do,
+     `callout_halt` and its interlock; errors and teardown order
 9. **Synchronization** (in [kernel basics](Kernel-programming-basics)) [written]
-   - `mutex(9)` adaptive vs spin, IPLs, `MUTEX_NODEBUG` and LOCKDEBUG;
-     `condvar(9)`; `pserialize(9)`, `psref(9)`, `localcount(9)`, RCU
-     emulation; atomics and memory ordering, with worked examples
+   - `mutex(9)` adaptive vs spin, turnstiles, IPLs; `condvar(9)`,
+     `rwlock(9)`; lock order and what LOCKDEBUG checks;
+     `pserialize(9)` and its cross-call, `psref(9)`, `localcount(9)`,
+     RCU emulation; atomics and memory ordering, with worked examples
+- **[Debugging the kernel](Debugging-the-kernel)** [written]
+    - What a panic does, reading one; `DIAGNOSTIC`, `LOCKDEBUG`,
+      KASAN (shadow memory, red zones, quarantine), KCSAN, KMSAN,
+      KUBSAN; ddb; crash dumps; DTrace; finding a deadlock
 - **[System calls and other numbered ABIs](Numbered-ABI-spaces)** [written]
     - `syscalls.master` and what it generates, netbsd32, modular calls,
       versioned calls and compat; sysconf names and option macros;

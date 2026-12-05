@@ -12,6 +12,7 @@
 
 **III — The kernel**
 - [Kernel basics](Kernel-programming-basics)
+- [Debugging the kernel](Debugging-the-kernel)
 - [Booting and kernel modules](Booting-and-kernel-modules)
 - [The boot loader](The-boot-loader)
 - [System calls and other numbered ABIs](Numbered-ABI-spaces)

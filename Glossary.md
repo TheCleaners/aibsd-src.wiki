@@ -83,6 +83,10 @@ build-time commands); `bsdmk.py` writes BSD make Makefiles from that.
 with a device long-term, mapped so that CPU and device see each other's
 writes without sync calls.
 
+**cold** (N) — the global flag that is 1 during boot until the clocks
+start; while it is set, sleeps return at once, so drivers busy-wait
+with delay(9). [Kernel basics](Kernel-programming-basics#execution-contexts).
+
 **component, preset** (a) — a component is an `MK` build switch for a
 coarse part of an imported project (`MKDRM_AMDGPU`: the amdgpu module
 and its firmware), declared with what it needs; a preset is a named set
@@ -99,6 +103,10 @@ translated on a 64-bit kernel: NetBSD in `compat/netbsd32`, Linux in
 each file's `compat_ioctl`.  See
 [Files](Files-descriptors-and-device-nodes#32-bit-processes).
 
+**copyin, copyout** (N) — the only way the kernel reads or writes user
+memory: range-checked copies that return `EFAULT` instead of faulting.
+[Kernel basics](Kernel-programming-basics#user-memory-copyin-and-copyout).
+
 **copy-on-write** — sharing a page read-only until someone writes it,
 then copying it for the writer; used for private file mappings and
 `fork`.
@@ -112,6 +120,9 @@ readers. [Kernel basics](Kernel-programming-basics#reading-without-locks).
 reads it to type probe arguments.  [CTF](CTF-type-data-for-DTrace).
 
 **current** (L) — the running task. [Threads](Threads-processes-and-tasks).
+
+**ddb** (N) — the in-kernel debugger, entered on a panic or from the
+console. [Debugging](Debugging-the-kernel#ddb4).
 
 **devres, devm_\*** (L) — managed resources, released automatically
 when the driver detaches or the device goes. [Devices](Devices-and-drivers).
@@ -197,6 +208,11 @@ makefiles (`tools/import/nbimport/kbuild.py`): it evaluates them with
 GNU make and the Kconfig headers, and generates DRM's build lists.
 [DRM integration](DRM-integration#build-lists-the-kbuild-reader).
 
+**kernel lock (giant lock)** (N) — `kernel_lock`, the one global lock
+still taken around code not marked MP-safe (`D_MPSAFE`,
+`CALLOUT_MPSAFE`, `SOFTINT_MPSAFE`, ...); dropped across sleeps.
+[Kernel basics](Kernel-programming-basics#execution-contexts).
+
 **knote, filterops** — a kqueue registration on an object, and the
 filter functions (`f_attach`, `f_detach`, `f_event`) that decide when it
 fires; `KNOTE` runs the filters of an object's knotes.
@@ -204,6 +220,11 @@ fires; `KNOTE` runs the filters of an object's knotes.
 **kobject** (L) — Linux's named, reference-counted object under every
 device; a sysfs directory on Linux, lifetime only on aiBSD.
 [Devices](Devices-and-drivers).
+
+**LOCKDEBUG** (N) — the kernel option that checks lock use at run time:
+recursion, sleeping locks in interrupts, locks held across sleeps,
+freed live locks.  It does not check lock order.
+[Kernel basics](Kernel-programming-basics#lock-order).
 
 **LinuxKPI** — FreeBSD's Linux compatibility layer (BSD-2), which aiBSD
 may port from.
@@ -306,6 +327,11 @@ appears to software as a PCI-to-PCI bridge.
 used for unit tests, including on Linux hosts.
 [Testing](Testing).
 
+**sanitizers (KASAN, KCSAN, KMSAN, KUBSAN)** (N) — compiler
+instrumentation in debug kernels that finds bad memory accesses, data
+races, uninitialized reads and undefined behaviour.
+[Debugging](Debugging-the-kernel#checks-compiled-in).
+
 **scatter-gather list** — a list of (address, length) segments
 describing a buffer that is not contiguous in memory; Linux's `struct
 scatterlist`.
@@ -318,6 +344,10 @@ header of the same name. [DRM integration](DRM-integration#shadowing-headers).
 
 **shrinker** — a Linux callback the memory manager calls under memory
 pressure to make a subsystem free caches.  UVM has no such hook yet.
+
+**softint** (N) — a software interrupt: a handler run soon, on the CPU
+that scheduled it, at a soft IPL, in a thread it may block in only
+briefly. [Kernel basics](Kernel-programming-basics#execution-contexts).
 
 **softc** (N) — a driver's per-device state. [Devices](Devices-and-drivers).
 
@@ -348,6 +378,10 @@ events, and the daemon acting on them. [State and events](Exporting-state-and-ev
 coherently with page tables; after a change, a shootdown interrupts
 the other CPUs so they invalidate (`pmap_tlb_shootdown`,
 `pmap_update`).
+
+**turnstile** (N) — the sleep queue for a held adaptive mutex or
+rwlock; it lends waiters' priority to the owner.  A thread waiting on
+one shows `tstile` in `ps`. [Kernel basics](Kernel-programming-basics#locks).
 
 **UVM** — NetBSD's virtual memory system (Charles Cranor's design).  See
 [Virtual memory](Virtual-memory).
