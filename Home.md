@@ -149,6 +149,13 @@ pointers, to be written out.
       names the ABI library; folded vs linker-script layouts;
       `STATICSRCS`, `SHLIB_LDSCRIPT_INPUTS`; how NetBSD's library build
       differs from CMake's
+- **[The dynamic linker](The-dynamic-linker)** [written]
+    - from `execve` to `main`: `PT_INTERP`, self-relocation, `_rtld`'s
+      steps; library search, symbol lookup order and interposition;
+      relocation kinds, lazy binding and the PLT; COPY relocations and
+      why an exported object's size is ABI; init and fini order;
+      `atexit`, `__cxa_atexit`, `__cxa_finalize` and `dlclose`; the
+      ELF notes the kernel reads, several PaX notes and `paxctl`
 10. **[Threads, processes and tasks](Threads-processes-and-tasks)** [written]
     - `proc`/`lwp`, specificdata, kthreads and joining, exit order;
       Linux tasks, pids, kthreads; per-LWP tasks in the compat layer

@@ -103,6 +103,13 @@ translated on a 64-bit kernel: NetBSD in `compat/netbsd32`, Linux in
 each file's `compat_ioctl`.  See
 [Files](Files-descriptors-and-device-nodes#32-bit-processes).
 
+**COPY relocation** — a relocation in a position-dependent program
+that gives a library's data object a home in the program's BSS, sized
+when the program was linked; the dynamic linker copies the object
+there and the library then uses that copy, which makes an exported
+object's size part of the library's ABI.
+[Dynamic linker](The-dynamic-linker#copy-relocations).
+
 **copyin, copyout** (N) — the only way the kernel reads or writes user
 memory: range-checked copies that return `EFAULT` instead of faulting.
 [Kernel basics](Kernel-programming-basics#user-memory-copyin-and-copyout).
@@ -174,6 +181,12 @@ of page-cache memory.
 interface (handles, mmap), TTM the memory manager for GPUs with their
 own VRAM (amdgpu, radeon, nouveau).
 
+**GOT, PLT** — global offset table and procedure linkage table: the
+table of addresses an object reaches other objects' symbols through,
+and the stubs its calls to other objects' functions go through, bound
+on first call unless `LD_BIND_NOW` or `-z now`.
+[Dynamic linker](The-dynamic-linker#lazy-binding-and-the-plt).
+
 **GPL replacement (BSD replacement)** (a) — a BSD-licensed file
 providing the API of a GPL-only Linux file, for kernels built without
 GPL code. [DRM integration](DRM-integration#shadowing-headers).
@@ -189,6 +202,11 @@ a rump kernel when it has none of its own.
 state (activate, deactivate, dequeue), recorded in `pqflags` and applied
 later in per-CPU batches.  A freed page may still be on a queue until
 its intent is applied.
+
+**interposition** — a definition earlier in the dynamic linker's
+search order (the program first) taking the place of a library's
+definition of the same name for every object in the process.
+[Dynamic linker](The-dynamic-linker#binding-symbols).
 
 **ioctl window** (a) — while a Linux ioctl runs, the range of the kernel
 buffer holding its argument, which `copy_from_user`/`copy_to_user`

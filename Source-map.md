@@ -172,6 +172,40 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`common/lib/libc/arch/i386/atomic/atomic.S`** — `atomic_cas_64`
   and `__sync_*_8` only under `_KERNEL` or `__HAVE_ATOMIC64_OPS`.
 
+### The dynamic linker
+
+- **`libexec/ld.elf_so/rtld.c`, `_rtld`** — aux vector, `_rtld_trust`
+  (no set-ID), `LD_*` honoured and kept only when trusted; program
+  first, preloads, `_rtld_load_needed_objects` (breadth-first), versions,
+  TLS, `_rtld_relocate_objects`, then `_rtld_do_copy_relocations`;
+  preinit then library initializers; returns entry with `_rtld_exit`.
+- **`rtld.c`, init/fini** — `_rtld_initlist_tsort` (dependencies
+  first, main program excluded: csu runs its arrays); init passes:
+  IFUNC, `DF_1_INITFIRST`, rest; within an object `DT_INIT` then
+  `DT_INIT_ARRAY` forwards; fini: `DT_FINI` then `DT_FINI_ARRAY`
+  forwards too (the gABI says reverse, before `DT_FINI`).
+- **`symbol.c`, `_rtld_symlook_default`** — symbolic self, startup
+  list, `RTLD_GLOBAL`, dlopened DAGs, self; `_rtld_symlook_list`: first
+  strong definition wins, a weak one is kept only until a strong one.
+- **`search.c`, `_rtld_load_library`** — `LD_LIBRARY_PATH` +
+  `ld.so.conf`, then the requester's `DT_RPATH`/`DT_RUNPATH` (alike),
+  then `/usr/lib`.
+- **`reloc.c`, `_rtld_do_copy_relocation`** — size from the program's
+  symbol; warns "relink the program" when the library's object is
+  bigger; copies only the library's `st_size` when smaller (non-zero).
+- **`arch/x86_64/mdreloc.c`, `rtld_start.S`** — self-relocation is
+  RELATIVE only (`-Bsymbolic`, no libraries); GOT[1] = object, GOT[2] =
+  `_rtld_bind_start`; lazy slots get the base added; `_rtld_bind`.
+- **`lib/libc/stdlib/atexit.c`** — one LIFO stack; `ah_cxa` decides
+  whether a handler gets its argument; `__cxa_finalize(dso)` also runs
+  null-handle handlers whose code lies in the object
+  (`dl_iterate_phdr`), never the program's.  Called from
+  `crtbegin.S`'s `__do_global_dtors_aux` via `DT_FINI`.
+- **`sys/kern/exec_elf.c`, `netbsd_elf_note`** — PaX notes ORed;
+  `kern_pax.c` `pax_aslr_elf_flags_active`: `NOASLR` wins.
+  `usr.sbin/paxctl/paxctl.c`: all notes, check pass then write pass.
+  `external/bsd/compiler_rt/pax_noaslr.S` in asan_static, tsan, msan.
+
 ### UFS and FFS
 
 - **`ufs/ffs/fs.h`** — `fs_flags` bits (`FS_DOWAPBL` `0x100`,

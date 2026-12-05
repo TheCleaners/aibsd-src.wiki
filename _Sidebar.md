@@ -20,6 +20,7 @@
 - [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
 - [Locales in libc](Locales-in-libc)
 - [C++ runtime libraries](Cxx-runtime-libraries)
+- [The dynamic linker](The-dynamic-linker)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
   - [Plan: Futex foundation](Plan-Futex-foundation)
 - [Devices and drivers](Devices-and-drivers)
