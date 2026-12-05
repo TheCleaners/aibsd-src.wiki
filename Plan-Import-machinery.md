@@ -33,12 +33,13 @@ proved on an import whose output is known.
 4. **Configuration results, kept.**  `config.h` and similar files come
    from running upstream's configure step against the target's
    sysroot, per architecture, and are committed, together with the
-   command line that made them.  Host tools (TableGen) are the
-   exception to watch: their configure step describes the machine
-   that ran it, and `build.sh` builds them on any host, so a host
-   import keeps only what holds on every supported build host and
-   selects the rest in `Makefile.inc` (decided with T1).  They are checked on the target when
-   libc changes (as in C2a, where 353 kept results were updated).
+   command line that made them.  Target results are checked on the
+   target when libc changes (as in C2a, where 353 kept results were
+   updated).  Host tools (TableGen) are the exception to watch: their
+   configure step describes the machine that ran it, and `build.sh`
+   builds them on any host, so a host import keeps only what holds on
+   every supported build host and selects the rest in `Makefile.inc`
+   (decided with T1).
 5. **Emitted BSD make files.**  From the description: `Makefile`s
    for libraries and programs using `bsd.lib.mk`/`bsd.prog.mk`,
    `files.*` lists and `srcs.mk` for kernel code, set list entries,
