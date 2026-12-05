@@ -227,6 +227,7 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 | Stand-in | Now | Full capability |
 |---|---|---|
 | Mesa 26 on x86_64 only | `HAVE_MESA_VER` is 26 only on x86_64 with `MKLLVMRT`; every other architecture, and x86_64 without `MKLLVMRT`, still builds Mesa 21.3 and its libGL without glvnd | a generated configuration per architecture that gets Mesa 26 (which ones is still to be decided), before 21.3 is retired |
+| 32-bit compat GL on Mesa 21.3 | with `MKCOMPATX11`, x86_64's 32-bit X11 libraries keep Mesa 21.3's `libGL`, `libglapi`, `libEGL` and `libgbm` (no DRI drivers, as before); the set lists name them compat-only (`takecompat=i386`) under Mesa 26 | an i386 configuration of libglvnd and Mesa (softpipe, or llvmpipe once LLVM has 32-bit libraries), needed before 21.3 is retired |
 | Mesa 26 debug set entries | the `debug` set entries for glvnd's and Mesa 26's libraries were written with the others, but no `MKDEBUG=yes` build has checked them | a `MKDEBUG=yes` distribution with `checkflist` |
 
 ## Beyond DRM
