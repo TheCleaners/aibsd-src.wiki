@@ -112,7 +112,28 @@ x86_64 comes first, then aarch64 and i386.
    replace `tools/llvm*`.  Proof: the tools build produces a cross
    clang 23 whose output on a corpus (the tree's own sources, as
    assembly and objects) is identical to that of the same clang built
-   by CMake.
+   by CMake.  *Done.*  The host configuration is `[cmake.host]` in
+   LLVM's `import.conf` (CMake arguments, targets, probe settings, the
+   libraries the tree provides); `vendor cmake -c host` configures it
+   and writes `external/apache2/llvm/host`.  It builds clang, lld, the
+   LLVM binary tools, the tblgen programs and clang's resource headers
+   for every target, with lld as clang's default linker and zlib and
+   zstd from `tools/libz` and `tools/libzstd`.  The host checks are
+   probes compiled and run at build time on the building host, so the
+   tree holds nothing of the machine that configured it.
+   `tools/llvm` builds the tree and installs
+   `${MACHINE_GNU_PLATFORM}-clang` (with `-clang++` and `-clang-cpp`),
+   `${MACHINE_GNU_PLATFORM}-ld.lld`, the tblgen programs and LLVM
+   tools under the `nb` prefix, and the resource headers under
+   `${TOOLDIR}/lib/clang/23`, where clang looks for them beside its
+   binary.  The corpus: `bin`, `sbin`, `usr.bin`, `usr.sbin`, ATF,
+   lutok and kyua, in seven target and option sets (x86_64 at three
+   levels, aarch64, i386 with `-g`, riscv64, armv7); assembly and
+   objects identical, except that `-g` output names the header
+   directory's path; programs linked by both lld builds identical.
+   Open: a build with `MKLLVMRT` only (Mesa's LLVM, no clang) or with
+   `EXTERNAL_TOOLCHAIN` builds all of it rather than only the tblgen
+   programs.
 3. **Runtimes.**  compiler-rt builtins for libc, libm and libkern;
    libunwind replacing `sys/lib/libunwind`; libc++abi and
    `libc++.so.2`; the sanitizers.  Proof as in F1 (objects, symbols,
