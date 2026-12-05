@@ -136,7 +136,16 @@ shaders; they follow with the Vulkan drivers.
    LLVM builds before X11 (a `do-llvm` phase), and `HAVE_MESA_VER` is
    26 on x86_64 with `MKLLVMRT`; the set lists hide and obsolete what
    21.3 installed (static libraries, `libglapi`, the per-driver DRI
-   modules, `/etc/drirc`).  The licence check over every file the
+   modules).  `/etc/drirc` stays, as local overrides read after
+   Mesa's defaults in `share/drirc.d`; 21.3 installed Mesa's whole
+   defaults file there, so postinstall(8)'s `drirc` item reduces an
+   old one to the administrator's settings.  It drops entries that
+   are a default NetBSD once shipped or the same as Mesa 26's,
+   removes those of drivers and options Mesa 26 no longer has,
+   renames options Mesa 26 has under another name, keeps the rest,
+   and saves the old file as `drirc.pre-mesa26`; a file it cannot
+   read is left alone and reported.  The data it compares with is
+   made from xsrc's history at import time (`mesa/drirc-upgrade`).  The licence check over every file the
    build compiles or includes finds one GPL file, the kernel's dma-buf
    interface header with the syscall note, allowed.
    Proof in the VM: `glxinfo` on llvmpipe (OpenGL 4.6 core and
