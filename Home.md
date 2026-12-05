@@ -226,8 +226,8 @@ Also in Part III (unnumbered so the numbering below stays stable):
     - Stub policy: fail cleanly, do nothing, or panic — chosen by what
       breaks
 25. **Build lists** [notes]
-    - `drm2netbsd`: evaluating Kbuild, composite objects, NetBSD
-      replacements, skipped objects and why
+    - The Kbuild reader: evaluating Kbuild, composite objects, NetBSD
+      replacements, skipped objects and why, wrapper renaming
 26. **What was removed and why** [notes]
     - Legacy DRM (`drmums`), VIA, AGP ioctls; the first-generation DRI1
       drivers and their `drm` module; AGP still works for radeon/nouveau

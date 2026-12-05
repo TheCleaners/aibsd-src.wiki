@@ -115,9 +115,6 @@ memory beyond it must be avoided or bounced.
 **DRM, KMS** (L) — Direct Rendering Manager, the GPU subsystem; kernel
 mode setting, its display half.
 
-**`drm2netbsd`** (a) — the script generating DRM's build list from
-Linux's Kbuild makefile.
-
 **drvctl, devpubd** (N) — the device-event queue and the daemon that
 runs hooks on device attach/detach.
 [State and events](Exporting-state-and-events).
@@ -175,6 +172,11 @@ generates: options on (`#define CONFIG_FOO 1`), as modules
 (`CONFIG_FOO_MODULE`) or off (undefined).  aiBSD's equivalent for DRM is
 `kconfig_netbsd.h`.  See [DRM
 integration](DRM-integration#configuration-and-warnings-building-like-kbuild).
+
+**Kbuild reader** (a) — the import machinery's reader of Linux Kbuild
+makefiles (`tools/import/nbimport/kbuild.py`): it evaluates them with
+GNU make and the Kconfig headers, and generates DRM's build lists.
+[DRM integration](DRM-integration#build-lists-the-kbuild-reader).
 
 **knote, filterops** — a kqueue registration on an object, and the
 filter functions (`f_attach`, `f_detach`, `f_event`) that decide when it

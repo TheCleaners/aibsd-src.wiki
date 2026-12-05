@@ -107,7 +107,7 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
   Linux module aliases; drivers take their "no driver" paths (nouveau:
   no external thermal sensor, no TV encoder).
 - **GPL-free builds** (`MKDRM_GPL=no`) need BSD replacements for the
-  GPL-only sources (`drm2netbsd -l`, and for amdgpu `amdgpu_vkms.c` and
+  GPL-only sources (`vendor kbuild -g`, and for amdgpu `amdgpu_vkms.c` and
   `dmub_abm_cacp.c`, which has no licence statement and is treated as
   GPL).
 

@@ -73,7 +73,7 @@ libclc; not one per library.
 
 | build system | used by | how |
 |---|---|---|
-| Kbuild | DRM | GNU make evaluates each directory's Kbuild with the Kconfig options set (today's `kbuild2netbsd`) |
+| Kbuild | DRM | GNU make evaluates each directory's Kbuild with the Kconfig options set (`nbimport/kbuild.py`) |
 | CMake | LLVM, compiler-rt, libc++ | the CMake file API (codemodel and toolchains replies) for targets, sources and flags; `ninja -t commands`/`-t graph` for custom commands such as TableGen |
 | meson | Mesa, libdrm | `meson introspect` (targets, sources, per-target arguments, custom targets) |
 | autoconf + make | GCC, binutils | configure for the config headers; the source and flag lists from upstream's makefiles evaluated with `make -n` and the object lists (the mechanism decided with T2) |
@@ -97,11 +97,12 @@ libclc; not one per library.
 Each step has its proof: the same output before and after, or a build
 that matches upstream's.
 
-1. **Vendor tools.**  `import`, `verify` and license classification in
+1. **Vendor tools** (done).  `import`, `verify` and license classification in
    the package, driven by `import.conf`.  Proof: DRM's `dist/` re-imported
    from v7.3.7 is byte-identical, and the license report equals today's.
-2. **Description and make emitter; Kbuild reader.**  `kbuild2netbsd`
-   ported onto the intermediate description.  Proof: every generated
+2. **Description and make emitter; Kbuild reader** (done).
+   `kbuild2netbsd` and `drm2netbsd` ported onto the intermediate
+   description.  Proof: every generated
    DRM list (`files.*`, `srcs.mk`, the renamed wrappers) is unchanged,
    for x86_64 and aarch64.
 3. **CMake reader.**  Proved on LLVM 23's runtimes (libunwind,

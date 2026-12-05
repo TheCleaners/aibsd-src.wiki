@@ -195,8 +195,8 @@ its own plan page when it starts.
   do not find today (`uselocale` among them), taken from those
   scripts; done before T1 and T2 so that LLVM 23 and GCC 16 configure
   with them ([plan](Plan-Toolchain-detected-functions)).
-- **F1 Import machinery**: one generator framework (DRM's `drm2netbsd`
-  is the model) with a component model — components, dependencies,
+- **F1 Import machinery**: one generator framework (DRM's Kbuild
+  generators are the model; steps 1-2 done) with a component model — components, dependencies,
   presets — used by every large import ([plan](Plan-Import-machinery)).
 - **C2 Library additions** (the rest; it continues alongside T1 and
   T2), plain C that any compiler builds: C23
