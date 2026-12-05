@@ -296,7 +296,13 @@ its own plan page when it starts.
   energy from the RAPL counters, a user-space simulator of the run
   queues, and an A/B benchmark harness
   ([plan](Plan-CPU-power-and-scheduling#the-apparatus)); each step is
-  measured and gated.  Afterwards, on the topology-aware run queues:
+  measured and gated.  The scheduler is not instrumented today: no
+  SDT probes in `kern_runq.c`, `kern_synch.c` or either policy, and
+  the policy is chosen at compile time behind `sched_*` functions, not
+  an interface a new policy can plug into; K1 starts by adding both
+  (probes, then policies as classes selected at boot), which later
+  work (trust domains, fairness policies, Q1's proofs) builds on.
+  Afterwards, on the topology-aware run queues:
   **trust domains**, Linux's core scheduling made general.  Tasks
   carry a trust cookie, and the CPUs of one exclusion unit run only
   tasks with the same cookie at once (the others idle or run the
@@ -414,6 +420,30 @@ its own plan page when it starts.
   **K8 AMX state**, OpenZFS.
 - **G4 GPU compute**: a compute interface for amdgpu (as Linux's KFD),
   then OpenMP offload (liboffload) and SYCL on it.
+- **Q1 Verified cores**: the kernel's small, central and concurrent
+  algorithms proved rather than only tested, each against a written
+  specification, proofs kept in the tree and rerun in CI:
+  - **Concurrency protocols** model-checked: pserialize, psref,
+    localcount, the run-queue migration and steal paths, sleep queues
+    and turnstiles, futex wakeups (TLA+ models of the protocol;
+    GenMC or herd7 for the code under the C11 and kernel memory
+    models, so weak-ordering bugs on aarch64 show up).
+  - **Scheduler** policies: the K1 simulator's invariants (no thread
+    lost or queued twice, affinity and processor sets respected,
+    trust-domain exclusion, a policy's fairness bound) proved for all
+    interleavings on small topologies, not only sampled.
+  - **Allocators**: pool and pool_cache, vmem, kmem, uvm's page
+    allocator; bounded model checking (CBMC, ESBMC) of the C code for
+    memory safety and their invariants (no block in two places,
+    accounting matches), deductive proof (Frama-C WP) where the code
+    is small enough.
+  - **Networking cores**: mbuf chain operations, the TCP state
+    machine and sequence arithmetic against RFC 9293, reassembly,
+    and the packet-filter evaluator (npf's bytecode) for termination
+    and memory safety.
+  - Order: the specifications and models first (they also document),
+    then code-level checking where the code is stable; a change to a
+    proved component carries its proof update.
 - **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
   to 1.9.9, GPL since 2.0, which as a separate program does not touch
   the system's licensing), platform drivers from OpenBSD's (ISC), the
