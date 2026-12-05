@@ -1,5 +1,8 @@
 # Backlog: from working to fully capable
 
+Each step's close-out checks the "revisit when" entries naming it, and
+reruns the upstream suites whose failures those entries explain.
+
 Getting DRM running means writing many pieces before the subsystems
 they connect to exist.  Each such piece is a deliberate **stand-in**:
 it either answers truthfully that something is not supported, or does
@@ -26,24 +29,24 @@ Conventions in the code:
 
 Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned).
 
-| # | Change | Without it |
-|---|---|---|
-| 1 | Per-page cache attributes (x86) | **done** (M0) |
-| 2 | Memory reclaim hooks for shrinkers | **done** |
-| 3 | userptr: MMU notifiers and page pinning in UVM | no GPU buffers on process memory (Vulkan external memory, compute) |
-| 4 | In-kernel eventfd | no syncobj eventfd signalling |
-| 6 | Runtime power management; hybrid graphics ([Roadmap P1](Roadmap#phase-2--the-desktop)) | idle GPUs stay powered; no GPU switching on dual-GPU laptops; D3cold is D3hot |
-| 7 | HDMI/DisplayPort audio bridge to hdaudio | no audio over HDMI/DP |
-| 8 | DMA bounce buffers on x86 | devices with DMA masks below the top of RAM fail to map |
-| 9 | Resizable BAR (BAR and bridge-window reassignment) | the GPU keeps the BAR size the firmware set (256 MiB unless resizable BAR is on in the firmware) |
-| 10 | A machine-independent DMA tag for system memory | devices with no bus (Linux's faux devices: vgem, vkms) get a per-architecture tag picked in `linux_faux.c` (x86 PCI tags, arm's generic tag); other ports cannot DMA from them |
-| 11 | Persistent panic log (Linux's pstore) | a panic that resets the machine leaves nothing behind unless a dump device works or the message buffer survives the reset (it does not on every board); APEI ERST is parsed but unused, there is no EFI-variable store, and ipmi(4) logs no panic event to the BMC |
-| 12 | Parallel CPU bring-up (x86) | application processors start one at a time (`cpu_start_secondary` in `sys/arch/x86/x86/cpu.c`): each gets an INIT IPI, a 10 ms wait and two startup IPIs, and its TSC is synchronized with the boot CPU twice; acpicpu(4) then attaches per CPU.  Boot time grows with the CPU count, by seconds on machines with hundreds of CPUs; Linux starts APs in parallel |
-| 13 | A static companion to libc, linked by every `-lc` (`/usr/lib/libc.so` as a linker script, as glibc's `libc_nonshared.a`) | clang-built programs using `__builtin_cpu_supports` or `target_clones` do not link: compiler-rt makes `__cpu_model` and `__cpu_indicator_init` hidden so each program carries its own copy, which a shared libc cannot give ([Plan-LLVM-23](Plan-LLVM-23) step 3) |
-| 14 | 64-bit atomics in i386 userland libc (`cmpxchg8b`) | no 32-bit compat runtimes for LLVM 23: libc++'s C++20 waits need the `__atomic_*_8` helpers, built for the kernel only because the 486 lacks the instruction ([Plan-LLVM-23](Plan-LLVM-23) step 3) |
-| 15 | Locale data with eras and alternative digits (`era`, `alt_digits`) | `strftime`'s `%E` and `%O` forms print the plain ones (no Japanese era years, no `〇` digits), so C++ `std::format` of chrono values in such locales differs from other systems |
-| 16 | NetBSD extensions libc++ uses stay visible under strict `_XOPEN_SOURCE` (reserved-name aliases of `LC_C_LOCALE` and the `_l` functions) | a C++ program compiled with `_XOPEN_SOURCE` set to 500, 600 or 700 does not compile with libc++ (FreeBSD has the same gap) |
-| 17 | Unwind information in the other architectures' system call stubs, and in x86_64's hand-written ones that move the stack | backtraces from a signal handler stop at the interrupted system call there (x86_64's generated stubs have it) |
+| # | Change | Without it | Revisit when |
+|---|---|---|---|
+| 1 | Per-page cache attributes (x86) | **done** (M0) |  |
+| 2 | Memory reclaim hooks for shrinkers | **done** |  |
+| 3 | userptr: MMU notifiers and page pinning in UVM | no GPU buffers on process memory (Vulkan external memory, compute) |  |
+| 4 | In-kernel eventfd | no syncobj eventfd signalling |  |
+| 6 | Runtime power management; hybrid graphics ([Roadmap P1](Roadmap#phase-2--the-desktop)) | idle GPUs stay powered; no GPU switching on dual-GPU laptops; D3cold is D3hot |  |
+| 7 | HDMI/DisplayPort audio bridge to hdaudio | no audio over HDMI/DP |  |
+| 8 | DMA bounce buffers on x86 | devices with DMA masks below the top of RAM fail to map |  |
+| 9 | Resizable BAR (BAR and bridge-window reassignment) | the GPU keeps the BAR size the firmware set (256 MiB unless resizable BAR is on in the firmware) |  |
+| 10 | A machine-independent DMA tag for system memory | devices with no bus (Linux's faux devices: vgem, vkms) get a per-architecture tag picked in `linux_faux.c` (x86 PCI tags, arm's generic tag); other ports cannot DMA from them |  |
+| 11 | Persistent panic log (Linux's pstore) | a panic that resets the machine leaves nothing behind unless a dump device works or the message buffer survives the reset (it does not on every board); APEI ERST is parsed but unused, there is no EFI-variable store, and ipmi(4) logs no panic event to the BMC |  |
+| 12 | Parallel CPU bring-up (x86) | application processors start one at a time (`cpu_start_secondary` in `sys/arch/x86/x86/cpu.c`): each gets an INIT IPI, a 10 ms wait and two startup IPIs, and its TSC is synchronized with the boot CPU twice; acpicpu(4) then attaches per CPU.  Boot time grows with the CPU count, by seconds on machines with hundreds of CPUs; Linux starts APs in parallel |  |
+| 13 | A static companion to libc, linked by every `-lc` (`/usr/lib/libc.so` as a linker script, as glibc's `libc_nonshared.a`) | clang-built programs using `__builtin_cpu_supports` or `target_clones` do not link: compiler-rt makes `__cpu_model` and `__cpu_indicator_init` hidden so each program carries its own copy, which a shared libc cannot give ([Plan-LLVM-23](Plan-LLVM-23) step 3) | T1 step 4 (target clang) |
+| 14 | 64-bit atomics in i386 userland libc (`cmpxchg8b`) | no 32-bit compat runtimes for LLVM 23: libc++'s C++20 waits need the `__atomic_*_8` helpers, built for the kernel only because the 486 lacks the instruction ([Plan-LLVM-23](Plan-LLVM-23) step 3) | i386 runtimes configuration (T1, after step 4) |
+| 15 | Locale data with eras and alternative digits (`era`, `alt_digits`) | `strftime`'s `%E` and `%O` forms print the plain ones (no Japanese era years, no `〇` digits), so C++ `std::format` of chrono values in such locales differs from other systems | the locale data import (C23/POSIX conformance pass) |
+| 16 | NetBSD extensions libc++ uses stay visible under strict `_XOPEN_SOURCE` (reserved-name aliases of `LC_C_LOCALE` and the `_l` functions) | a C++ program compiled with `_XOPEN_SOURCE` set to 500, 600 or 700 does not compile with libc++ (FreeBSD has the same gap) | the conformance pass that touches `<locale.h>`; rerun libc++'s `xopen_source` tests |
+| 17 | Unwind information in the other architectures' system call stubs, and in x86_64's hand-written ones that move the stack | backtraces from a signal handler stop at the interrupted system call there (x86_64's generated stubs have it) | other architectures' LLVM runtimes; rerun libunwind's suite there |
 
 ## Bridges to NetBSD subsystems
 
@@ -189,9 +192,11 @@ The CTF tools are illumos's, with a BTF-based merge
 - libc++'s atomic wait polls with `nanosleep` on NetBSD (two of its
   lost-wakeup tests hang); a futex backend is written and offered
   upstream, and comes into the tree with that answer
-  ([Plan-LLVM-23](Plan-LLVM-23) step 3).
+  ([Plan-LLVM-23](Plan-LLVM-23) step 3).  Revisit when upstream
+  answers; rerun `std/atomics` and `std/thread`.
 - clang header modules (`-fmodules`) with libc++: redefinitions in
   libc++'s `<wchar.h>` on NetBSD (113 tests of libc++'s suite).
+  Revisit when the C23 headers change `<wchar.h>`.
 - Real hardware, AMD and Intel, once amdgpu attaches (after the gates
   above).
 
