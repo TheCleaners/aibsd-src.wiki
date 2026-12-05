@@ -358,6 +358,37 @@ its own plan page when it starts.
   stays the default.  Both set the Boot Loader Interface variables
   (`LoaderInfo`, `LoaderDevicePartUUID`), and the kernel uses the
   latter to find its boot disk.
+- **B2 Boot once, and rescue**: to review first, what UEFI boot
+  selection works now (efi(8) sets `BootNext`; efiboot has no one-shot
+  entry of its own, as the Boot Loader Interface's
+  `LoaderEntryOneShot`), then a boot that tries a new kernel once and
+  falls back by itself.  A rescue environment: a small image (kernel
+  and memory disk, from the install media's tools) kept on the EFI
+  system partition, chosen from the boot menu or by `BootNext`, with
+  the network and SSH up, the disks' file systems and cgd/fscrypt
+  keys at hand, and the crash dump and panic log
+  ([Backlog](Backlog) persistent panic log) to read.
+- **B3 Secure Boot, prepared**: signed boot chains need B1's single
+  image or a signed efiboot that checks what it loads (kernel and
+  modules, by a key the system enrols in MOK or `db`), a lockdown
+  mode once booted signed (no unsigned modules, no `/dev/mem`), and
+  the measured-boot side (TPM event log) alongside.  Preparation
+  first: reproducible, signable images and the signing step in the
+  build; whether to use shim and Microsoft's CA or only the owner's
+  keys is a later decision.
+- **S1 Software bill of materials**: to research.  The import
+  machinery already records each upstream's tag, commit and the
+  licenses of the files built (F1); an SPDX or CycloneDX document per
+  set and per release, generated from the import configurations, the
+  build's metalog and the set lists, would carry that to users, with
+  the vulnerability data (VEX) for it.
+- **V1 Virtualization for hosts**: NVMM runs guests with AMD and Intel
+  hardware virtualization under QEMU; to assess against Linux's KVM
+  and plan: virtio devices served in the kernel (vhost-net,
+  vhost-vsock) instead of through QEMU, device passthrough on K2's
+  IOMMU (VFIO-style), nested paging and posted interrupts measured,
+  and GPU sharing with guests (virtio-gpu with venus and native
+  contexts, on G1).
 
 ### Phase 4 — Depth
 
