@@ -83,6 +83,13 @@ build-time commands); `bsdmk.py` writes BSD make Makefiles from that.
 with a device long-term, mapped so that CPU and device see each other's
 writes without sync calls.
 
+**component, preset** (a) — a component is an `MK` build switch for a
+coarse part of an imported project (`MKDRM_AMDGPU`: the amdgpu module
+and its firmware), declared with what it needs; a preset is a named set
+of components (`PRESET=server`) for systems lighter than the default,
+which has them all.  `bsd.own.mk` resolves them from the generated
+`bsd.components.mk`.  [Import machinery plan](Plan-Import-machinery#components-and-presets).
+
 **compat layer** (a) — `sys/external/bsd/{common,drm2}`: Linux kernel
 APIs implemented on NetBSD so Linux drivers run unedited.
 [Compat layer](Linux-compatibility-layer).

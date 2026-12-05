@@ -74,10 +74,10 @@ libclc; not one per library.
   explicit `MK` setting overrides the preset.
 - The dependency closure is computed when `bsd.own.mk` is read, from a
   generated `bsd.components.mk`: turning a component on turns on what
-  it needs; turning off something an enabled component needs is an
-  error that names both, not a silent change.
-- `make -f mkvars.mk` lists components, their state and why (default,
-  preset, explicit, needed by X).
+  it needs; turning off something it needs turns it off too, unless it
+  was itself turned on explicitly, which is an error that names both.
+- `make -f distrib/sets/mkvars.mk components` lists components, their
+  state and why (default, preset, set, needed by X, needs X).
 
 ## Readers
 
@@ -158,12 +158,28 @@ that matches upstream's.
    Imported as a project with G1, those changes move to glue outside
    `dist/`.  This
    is the base G1 starts from.
-5. **Components and presets.**  `bsd.components.mk` generation, the
-   closure in `bsd.own.mk`, the listing in `mkvars.mk`; DRM's existing
-   switches (`MKDRM_GPL`, the drivers) as the first components.  Proof:
-   the default build's set lists are unchanged; a preset that drops a
-   component removes exactly its files; turning off a needed component
-   fails with both names.
+5. **Components and presets** (done).  A project's
+   `components.toml` declares its components; `tools/import/
+   presets.toml` the presets (minimal, server, desktop);
+   `vendor components` writes `share/mk/bsd.components.mk` with each
+   component's transitive needs and dependents.  `bsd.own.mk` settles
+   them before the other `MK` defaults: explicit setting, else
+   `PRESET`, else the default; a component needing one set explicitly
+   to `no` is off with it, or an error naming both if it was set to
+   `yes`; what an enabled one needs is on.  A component's set-list
+   entries carry its keyword, and switches it lists under `follow`
+   (a driver's firmware) default to `no` with it.  DRM's components:
+   `MKDRM` (core modules, vgem), `MKDRM_AMDGPU`, `MKDRM_RADEON`,
+   `MKDRM_NOUVEAU` (each with its firmware), `MKDRM_GPL` (the GPL-only
+   modules, and the license gate it was).  Proof, on the file lists of
+   x86_64, i386 and aarch64: the defaults are unchanged but for
+   `bsd.components.mk` itself; dropping each driver, the GPL-only
+   modules, or `PRESET=server` removes exactly their modules and
+   firmware; `PRESET=desktop` changes nothing; `MKDRM=no
+   MKDRM_RADEON=yes` fails naming both.  Kernel configurations are
+   not components: amd64 `GENERIC` compiles radeon and nouveau in, so
+   a lighter build that keeps that kernel sets their firmware
+   explicitly.
 6. **Book chapter**: how an import works, for maintainers.
 
 autoconf comes with T2, where it is needed; LLVM's full component
