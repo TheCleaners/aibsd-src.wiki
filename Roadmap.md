@@ -267,7 +267,9 @@ its own plan page when it starts.
   libm probe, and a known-failures list per suite.  The harness now;
   compiler-rt's and lld's suites run with T1, GCC's with T2, never
   against the old compilers; CI images per preset (with modules) once
-  F1 defines presets.
+  F1 defines presets.  Later, a **universe** build as FreeBSD's `make
+  universe`: every project selected, with all its components, for
+  every architecture, so nothing optional rots unbuilt.
   **Conformance**: musl's libc-test (MIT) and the Open POSIX Test
   Suite (GPL, run as an external tool, not imported) against libc and
   libpthread in the VM; their failures, classified, are the measured
