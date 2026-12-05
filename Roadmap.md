@@ -283,6 +283,9 @@ The order follows from a few hard dependencies:
 - **Editors** (T3): clangd needs `compile_commands.json` from the
   build (F3); code-server needs Node.js's native modules, among them a
   file watcher on kqueue that scales to a source tree.
+- **Language runtimes** (T7) need T1 (Julia and Rust build on LLVM)
+  and the signal and unwinding fixes of T1's step 3; their test suites
+  run with F2's machinery.
 - **LTO** (T4) needs T1's lld or T2's GCC, and CTF made from linked
   binaries; full CFI (T5) needs LTO.
 
@@ -526,6 +529,19 @@ its own plan page when it starts.
   and its native modules: the terminal, a kqueue file watcher, ripgrep,
   clangd on F3's `compile_commands.json`), then VS Code itself, whose
   Electron needs a Chromium port.
+- **T7 Language runtimes**: each major runtime built from source on
+  aiBSD and its own test suite run, the failures sorted into gaps of
+  the core (fixed in the core, as C2 and T1 do), of the runtime's
+  NetBSD port (offered upstream) and of packaging.  Python, Node.js,
+  Rust and Go first, as the most used and the ones T3's editors need;
+  then Julia, which has no current pkgsrc package: it builds on its
+  own LLVM, compiles at run time under PaX MPROTECT (code mapped twice,
+  writable and executable), stops threads for its collector with a
+  guard page and signals, and its packages fetch prebuilt binaries per
+  platform from BinaryBuilder, which has no NetBSD platform yet (an
+  upstream addition, without which much of the ecosystem cannot
+  install); then the JVM, .NET, Haskell (GHC) and others as their users
+  ask.  Each runtime's results go to pkgsrc and the runtime's upstream.
 - **T4 Profiling**: a perf-class profiler over tprof, DTrace and
   lockstat; then PGO, AutoFDO and BOLT.  DTrace's own gaps first: the
   pid provider (fasttrap) for user-space probes, the types of kernel
