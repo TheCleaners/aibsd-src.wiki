@@ -148,7 +148,12 @@ that matches upstream's.
    written once from upstream's for a new library; imported code
    builds with upstream's warnings and its choice of errors, not
    NetBSD's `-Werror`.  Not yet handled: generated sources (compiled
-   files a command makes), which Mesa has; they come with G1.  This
+   files a command makes), which Mesa has; they come with G1.  xsrc's
+   libdrm is not pristine: its `dist/` differs from upstream 2.4.134
+   in 52 files, NetBSD's PCI bus code among them (which is why its
+   meson build lacks `-lpci`, linked here through `c_link_args`).
+   Imported as a project with G1, those changes move to glue outside
+   `dist/`.  This
    is the base G1 starts from.
 5. **Components and presets.**  `bsd.components.mk` generation, the
    closure in `bsd.own.mk`, the listing in `mkvars.mk`; DRM's existing
