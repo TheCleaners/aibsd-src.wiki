@@ -55,8 +55,10 @@ has that the reader does not yet handle:
 
 Drivers in the first build, x86_64: softpipe and llvmpipe, radeonsi,
 r600 and r300, nouveau, virgl, i915; the GLX, EGL and GBM frontends.
-Mesa 26 has no VDPAU frontend any more: video is VA-API's (libva), and
-the VDPAU drivers 21.3 installed go with it.  Intel's iris and crocus need Mesa's OpenCL-C compiler
+Mesa 26 has no VDPAU frontend any more: video is VA-API's (libva).
+NetBSD's 21.3 build compiled the VDPAU frontend into its gallium
+driver but installed no `lib/vdpau/libvdpau_<driver>.so` for libvdpau to
+load, so no VDPAU decoding is lost; libvdpau itself stays.  Intel's iris and crocus need Mesa's OpenCL-C compiler
 (`mesa-clc`, on clang and the SPIR-V translator) to precompile their
 shaders; they follow with the Vulkan drivers.
 
