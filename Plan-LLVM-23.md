@@ -32,8 +32,13 @@ make up the old build.
   third-party).  Both record the same `llvmorg-23.1.x` tag; they are
   imported and merged together.
 - **libc++ on libc++abi**, as upstream builds it, in place of
-  libcxxrt.  The exported C++ ABI changes, so the library becomes
-  `libc++.so.2`.
+  libcxxrt.  libc++ keeps its stable ABI 1 (`std::__1`), so the
+  library stays `libc++.so.1`, minor 1.1; the C++ ABI runtime moves to
+  `libc++abi.so.1`, which `libc++.so.1` lists as needed, so programs
+  linked against the old library still find `__cxa_*`.  libc++'s ABI 2
+  is upstream's unstable one and is not used.  What old binaries need
+  is checked against the old library's exports (symbols upstream
+  removed from ABI 1 since LLVM 13, libcxxrt-only symbols).
 - **Full strength once selected.**  `MKLLVM` stays opt-in.  With
   `MKLLVM=yes`, everything useful and stable in LLVM is built: clang,
   lld, the LLVM binary tools, compiler-rt with the sanitizers,
@@ -48,7 +53,8 @@ make up the old build.
   by their own GCC, so installing them needs that GCC in the toolchain.
 - **lld is clang's default linker** (`-fuse-ld` not needed); GNU ld
   stays the linker of GCC builds until T2.
-- **No `libc++.so.1` in base.**  Binaries linked against it run in a
+- **Old C++ binaries keep running** on the new `libc++.so.1` where
+  the export check allows; any that need what is gone run in a
   sysroot of the release they were built for (a chroot today, a
   container once there are containers: see the Roadmap's C5).
 - **GCC remains the default building compiler** until clang 23 builds
@@ -144,7 +150,7 @@ x86_64 comes first, then aarch64 and i386.
    programs.
 3. **Runtimes.**  compiler-rt builtins for libc, libm and libkern;
    libunwind replacing `sys/lib/libunwind`; libc++abi and
-   `libc++.so.2`; the sanitizers.  Proof as in F1 (objects, symbols,
+   `libc++.so.1.1`; the sanitizers.  Proof as in F1 (objects, symbols,
    code, link order against CMake's build), then upstream's suites in
    the VM: libc++'s (over `ssh.py`), libc++abi's, libunwind's,
    compiler-rt's.  Their failures, classified, are the core gap list:
