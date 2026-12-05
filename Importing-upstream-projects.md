@@ -497,7 +497,9 @@ upstream's own build of the same tag, for the same target:
 - **Objects.**  The same object files, from the same sources.
 - **Symbols.**  The same global and static symbols per object; for a
   shared library, the same exported symbols.
-- **Code.**  The same object code, compared after normalization.
+- **Code.**  The same object code: each object's disassembly with its
+  relocations (`llvm-objdump -dr`), without addresses and symbol
+  names in branch targets, which differ only by layout.
 - **Link order.**  The order of objects in each shared library and
   program equals the inputs of ninja's link edge for it.
 - **Dynamic section.**  The same `SONAME` and `NEEDED` libraries.  For
@@ -520,7 +522,8 @@ Proved this way: LLVM 23's libunwind, libc++abi, libc++ and the
 compiler-rt builtins for x86_64 (CMake reader), `llvm-tblgen` and
 `llvm-min-tblgen` as host tools (with byte-identical output), and
 libdrm 2.4.134's core, amdgpu, radeon and nouveau libraries (meson
-reader).  For Kbuild, the proof is the DRM build itself, and `vendor
+reader).  For Kbuild, the generated DRM lists were checked equal to
+the hand-kept lists they replaced, for x86_64 and aarch64, and `vendor
 generate -c` keeps the committed lists equal to what the reader makes.
 
 ## Components and presets
