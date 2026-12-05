@@ -22,7 +22,7 @@ X11 build passes.
 
 | Part | Where | Switch |
 |---|---|---|
-| Mesa sources, pristine | `xsrc/external/mit/MesaLib/dist` | |
+| Mesa sources, pristine | `xsrc/external/mit/mesa/dist` | |
 | generated build | `src/external/mit/xorg/lib/mesa` (`target/`, `kept/`) | `MKX11` |
 | its LLVM parts | the same, on `libLLVM.so` | `MKLLVMRT` |
 
@@ -71,8 +71,19 @@ shaders; they follow with the Vulkan drivers.
    builds no driver.  The generated sources are large
    (`nir_opt_algebraic.c` alone is 50 MB, all of them under 1 MB
    compressed); xsrc keeps Mesa 21.3's the same way, in `MesaLib/src`.
-2. **Import.**  Mesa 26.3 into xsrc as a vendor import, pristine, with
-   the licence check; the cross file and options in `import.conf`.
+2. **Import** (done).  Mesa 26.3.1 in xsrc as the project
+   `external/mit/mesa` (its `import.conf`, `dist/`, the branch
+   `vendor/mesa`), pristine: `vendor verify` finds `dist/` identical
+   to upstream's commit.  What the meson build reads is imported
+   (10,055 files, 266 MB); the teflon frontend's test models, the CI
+   setup and the documentation are not.  The configuration is a
+   `[meson.target]` table, which `vendor meson -c` redoes for the
+   target in the environment, writing the cross file itself.  The
+   licence check of the C and C++ files: 6,998 permissive, 530 with
+   no licence statement (generated tables, small headers), 11 GPL
+   (Linux UAPI headers, most with the syscall note, and etnaviv's
+   hardware tables); the allowlist is settled on what step 3's build
+   compiles.
 3. **First build: software rendering.**  `libGL`, `libEGL`, `libgbm`,
    and the swrast drivers (softpipe, llvmpipe on
    `libLLVM.so`), generated and built with nbmake; set lists.  What the
