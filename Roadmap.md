@@ -123,7 +123,9 @@ per-file keys (fscrypt), and public-key verification is Ed25519 only
 (libsodium's kernel subset): no RSA or ECDSA, which signed modules
 and kernels would want unless they use Ed25519.
 
-**Post-quantum cryptography.**  User space has the algorithms:
+**Post-quantum cryptography.**  Urgency rose in December 2026, with
+government advice to move to PQ algorithms at once.  User space has
+the algorithms:
 OpenSSL 3.5 in base implements ML-KEM, ML-DSA and SLH-DSA (and offers
 the hybrid X25519MLKEM768 TLS group), OpenSSH 10.6 uses the hybrid
 `mlkem768x25519` key exchange.  Still to do:
@@ -133,9 +135,18 @@ the hybrid X25519MLKEM768 TLS group), OpenSSH 10.6 uses the hybrid
   racoon (IKEv1 only, no PQ key exchange; IKEv2 with ML-KEM, RFC 9370
   multiple key exchanges, means another IKE daemon), set and package
   signatures (netpgp, pkgsrc), Unbound/DNSSEC.
-- **WireGuard**: its handshake is classical, and its pre-shared key is
-  the published hook for a PQ exchange made beside it (Rosenpass's
-  design); the kernel needs no change, a daemon renews the key.
+- **WireGuard**: its handshake is classical, and its 256-bit
+  pre-shared key is the hook its author recommends: shared offline,
+  or produced by PQ key exchanges run through the tunnel and renewed
+  by a daemon (Rosenpass's design).  wg(4) takes a pre-shared key only
+  when a peer is added (`wgconfig add peer --preshared-key`); there is
+  no way to change it on a live peer, which a renewing daemon needs:
+  a set-peer ioctl and `wgconfig set peer <name> preshared-key`, the
+  new key used from the next handshake (as Linux's `wg set`).  This is
+  the first PQ step, small and in the kernel.  A WireGuard v2 with
+  PQ primitives is being designed upstream; wg(4) is NetBSD's own
+  BSD-licensed implementation, so v2 means implementing it from the
+  published protocol when it is out.
 - **Kernel signatures** (B3, signed modules): ML-DSA and SLH-DSA
   verification in the kernel, alone or hybrid with Ed25519; SLH-DSA
   needs only the hashes, which makes SHA-2/SHA-3 acceleration above
