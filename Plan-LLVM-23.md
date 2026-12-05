@@ -273,9 +273,13 @@ x86_64 comes first, then aarch64 and i386.
    `include`, `lib`, `lib/cmake`, `share`), registered as the `llvm`
    alternative so that `/usr/bin/clang` and the other plain names
    link into it ([Roadmap](Roadmap) T6): the headers (`llvm`, `llvm-c`, `clang`, `clang-c`, `lld`), the
-   shared libraries with upstream's names and versions (`libLLVM.so`,
-   the whole of LLVM, which Mesa links too; `libclang-cpp.so`; the
-   stable C API `libclang.so`), the static component libraries,
+   shared libraries under every file name upstream installs
+   (`libLLVM.so`, the whole of LLVM, which Mesa links too;
+   `libclang-cpp.so`; the stable C API `libclang.so`), their sonames
+   by NetBSD's rule, the major version only (`libLLVM.so.23`, where
+   upstream's is `libLLVM.so.23.1`: the `.1` marks a release against
+   its development branch, and a release keeps its interface through
+   its point releases), the static component libraries,
    `llvm-config`, clang's runtime archives in its resource directory
    (`libclang_rt.profile.a`, which clang links for `--coverage` and
    `-fprofile-instr-generate`: libc no longer carries the profile
