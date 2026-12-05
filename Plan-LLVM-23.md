@@ -252,7 +252,10 @@ x86_64 comes first, then aarch64 and i386.
    offset, against 1.5x to 2.9x for asan itself); msan's layout is compiled
    into the program and keeps ASLR off.  Open: CFI needs LTO, which
    clang's NetBSD driver refuses (step 4); tsan reports a joined
-   thread as leaked; the 32-bit runtimes come with i386's
+   thread as leaked; tsan wraps a shared object's atexit handlers in
+   its own function, so they still run at exit, not at dlclose; GCC's
+   `-static-libasan` and `-static-libtsan` link no sanitizer runtime
+   at all (its driver's specs, GCC 16's import); the 32-bit runtimes come with i386's
    configuration.
    i386 (the 32-bit compat libraries first) waits on a core gap:
    NetBSD/i386 userland targets the 486, which has no 8-byte
