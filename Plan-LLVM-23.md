@@ -93,9 +93,16 @@ x86_64 comes first, then aarch64 and i386.
    builds: libc, libm and libkern compile the new builtins, with libm's
    and the builtins' exports unchanged.  The old LLVM 13 Makefiles now
    point at sources they cannot build; steps 2 to 4 replace them.
-   Open for step 3: libc carries the profile runtime (its exports
-   changed with LLVM 23); upstream builds it as
-   `libclang_rt.profile.a`, linked by the clang driver.
+   The LLVM 13 build files (the LLVM build, libc++, the sanitizers,
+   Mesa's LLVM parts) stop with an error until they are replaced, so
+   X11 builds on the branch need `MKLLVMRT=no`.
+   Open for step 3: libc carries the profile runtime, which must match
+   the system clang's instrumentation (raw profile version), so it
+   moves with clang, not before it; its exports in `libc.so.12`
+   changed with LLVM 23 (`__gcov_flush` gone, `__gcov_dump` and
+   `__gcov_reset` new).  Upstream builds it as `libclang_rt.profile.a`,
+   linked by the clang driver; whether it leaves libc, and what
+   `libc.so.12` keeps for compatibility, is decided there.
 2. **Host tools.**  The host configuration; generated host Makefiles
    replace `tools/llvm*`.  Proof: the tools build produces a cross
    clang 23 whose output on a corpus (the tree's own sources, as
