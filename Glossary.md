@@ -214,6 +214,13 @@ undefined behaviour.
 **`MKDRM_GPL`** (a) — the planned build switch for GPL-only DRM files
 (default yes).
 
+**meson reader** (a) — the import machinery's reader of meson builds
+(`tools/import/nbimport/meson.py`): from a configured and built tree's
+introspection data and ninja's graph and logs (shared with the CMake
+reader), it describes each library and program the same way; outputs
+of Python generators are made at import time and kept.
+[Import machinery plan](Plan-Import-machinery).
+
 **MSI, MSI-X** — message-signalled interrupts: the device interrupts by
 writing a value to an address the OS gave it (on x86, in the local
 APIC's range).  MSI-X keeps one address/data pair per vector in a table

@@ -85,7 +85,7 @@ libclc; not one per library.
 |---|---|---|
 | Kbuild | DRM | GNU make evaluates each directory's Kbuild with the Kconfig options set (`nbimport/kbuild.py`) |
 | CMake | LLVM, compiler-rt, libc++ | the CMake file API's codemodel reply for targets, sources and flags; ninja's graph (`-t query`) for link order and what made each build-tree file, `-t commands` for custom commands such as TableGen, `-t deps` for what each target and command read |
-| meson | Mesa, libdrm | `meson introspect` (targets, sources, per-target arguments, custom targets) |
+| meson | Mesa, libdrm | meson's introspection data (targets, sources, compile and link arguments) and ninja's graph and logs, as for CMake |
 | autoconf + make | GCC, binutils | configure for the config headers; the source and flag lists from upstream's makefiles evaluated with `make -n` and the object lists (the mechanism decided with T2) |
 
 ## Where it lives
@@ -131,9 +131,25 @@ that matches upstream's.
    NetBSD's host flags select.  Core changes: host rules for
    assembler sources, and `LIBKEEPORDER` so a library keeps upstream's
    link order.  This is the base T1 starts from.
-4. **meson reader.**  Proved on libdrm from xsrc against its meson
-   build, the same way: same objects, same symbols.  This is the base
-   G1 starts from.
+4. **meson reader** (done).  `nbimport/meson.py` reads meson's
+   introspection data for targets and compile arguments, and ninja's
+   graph and logs through `nbimport/ninjagraph.py`, shared with the
+   CMake reader: link order, each object's source from its compile
+   edge, what each compile read.  Commands `build.sh` cannot run
+   (Python generators) run at import time and their outputs are kept;
+   `both_libraries` is one library, static and shared.  Proof, on
+   libdrm 2.4.134 from xsrc for x86_64 (core, amdgpu, radeon,
+   nouveau): built through the generated Makefiles, the shared
+   libraries have the link order, object code, exported symbols,
+   soname and needed libraries of meson's build; the archives the
+   same members and global symbols.  Rules that came with it, for
+   both readers: a shared library's version is NetBSD's own, in
+   `shlib_version` (NetBSD's libdrm is `.so.3`, upstream's `.so.2`),
+   written once from upstream's for a new library; imported code
+   builds with upstream's warnings and its choice of errors, not
+   NetBSD's `-Werror`.  Not yet handled: generated sources (compiled
+   files a command makes), which Mesa has; they come with G1.  This
+   is the base G1 starts from.
 5. **Components and presets.**  `bsd.components.mk` generation, the
    closure in `bsd.own.mk`, the listing in `mkvars.mk`; DRM's existing
    switches (`MKDRM_GPL`, the drivers) as the first components.  Proof:
