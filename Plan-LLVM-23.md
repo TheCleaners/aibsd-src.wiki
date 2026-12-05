@@ -36,9 +36,14 @@ make up the old build.
   library stays `libc++.so.1`, minor 1.1; the C++ ABI runtime moves to
   `libc++abi.so.1`, which `libc++.so.1` lists as needed, so programs
   linked against the old library still find `__cxa_*`.  libc++'s ABI 2
-  is upstream's unstable one and is not used.  What old binaries need
-  is checked against the old library's exports (symbols upstream
-  removed from ABI 1 since LLVM 13, libcxxrt-only symbols).
+  is upstream's unstable one and is not used.  Checked against the
+  old library's exports (LLVM 13's ABI list; libcxxrt's names from
+  FreeBSD's version map): what is gone was internal to the library,
+  except four cases old programs could reference: debug mode
+  (`_LIBCPP_DEBUG`), the addresses of the C++03 tag objects
+  (`std::adopt_lock` and the like), LLVM 13's `std::format_error` in
+  C++20 code, and libcxxrt's `pathscale::` extensions.  Those fail at
+  load time with an undefined symbol.
 - **Full strength once selected.**  `MKLLVM` stays opt-in.  With
   `MKLLVM=yes`, everything useful and stable in LLVM is built: clang,
   lld, the LLVM binary tools, compiler-rt with the sanitizers,
