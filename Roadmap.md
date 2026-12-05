@@ -58,7 +58,7 @@ updated as milestones land.
 | libc | robust and process-shared mutexes, condition variables, rwlocks and barriers on futexes, and the POSIX 2024 clock waits (C1); `uselocale` (C2a); still missing C23 headers and functions and several common Linux names (C2) |
 | libm | mostly under 1 ulp, several 1–3 ulp; x87 `acos` loses up to 2^18 ulp near 1 (reported) |
 | Locale data | old; differs from what current software expects |
-| Kernel: CPU | AVX-512, SMAP, x2APIC, microcode; not AMX, CET, PKU, LA57, hybrid cores |
+| Kernel: CPU | AVX-512, SMAP, x2APIC, microcode; not AMX, CET, PKU (memory protection keys), LA57, hybrid cores |
 | Kernel: power | ACPI P-states, which work on current AMD processors (boost included); no AMD CPPC or Intel HWP control, idle states chosen without the next timer, periodic tick, no s0ix |
 | Kernel: scheduling | 4BSD (default) or M2, chosen at compile time; knows SMT and packages, not shared caches, core ranking or hybrid cores; no balancing between busy CPUs; no `sched` probes, and no tests beyond the POSIX calls |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
@@ -691,8 +691,20 @@ its own plan page when it starts.
 
 - **T5 Hardening**: CFI (clang's full CFI needs T4's LTO; kCFI for the
   kernel does not), SafeStack, Scudo and GWP-ASan, libc++
-  hardening; CET shadow stacks, PKU, HWASan and memory tagging with
-  their kernel support.
+  hardening; CET shadow stacks, HWASan and memory tagging with
+  their kernel support.  Memory protection keys (x86 PKU, on Intel and
+  on AMD since Zen 3; arm64's permission overlays, POE, later): the
+  kernel tags pages with a key (`pkey_alloc`, `pkey_mprotect`,
+  `pkey_free`, as Linux names them), saves each thread's rights
+  register (PKRU) with its other XSAVE state and in signal contexts,
+  and each thread then changes its own access to a key's pages with
+  one unprivileged instruction, without a system call or TLB flush.
+  The first users are JITs: code pages writable only by the thread
+  that is writing code and only while it does, executable for every
+  other thread, in place of the second, writable mapping of the code
+  that JITs use under PaX MPROTECT today (T7); then keys guarding a
+  library's secrets (keys, allocator metadata) from the rest of the
+  process.
 - **C3 Correctly rounded libm** (LLVM libc / CORE-MATH), measured
   against the current one.
 - **C4 Locale data** from current CLDR.
