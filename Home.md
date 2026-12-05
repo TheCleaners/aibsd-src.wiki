@@ -111,6 +111,10 @@ pointers, to be written out.
     - `syscalls.master` and what it generates, netbsd32, modular calls,
       versioned calls and compat; sysconf names and option macros;
       library majors, minors, `.expsym` checks and set lists
+- **[Linux binary emulation](Linux-binary-emulation)** [written]
+    - `sys/compat/linux`: Linux's system call table, the emulation root
+      `/emul/linux` and `TRYEMULROOT` lookups, how a Linux ELF is
+      recognized, why the modules are never autoloaded
 - **[The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)** [written]
     - `elf_populate_auxv`, `_dlauxinfo`, `elf_aux_info` and `getauxval`;
       `AT_HWCAP` on x86 and arm64 (ID fields, AND over CPUs, what EL0
@@ -119,6 +123,11 @@ pointers, to be written out.
     - locale objects, `_current_locale()`, `uselocale` and setlocale's
       global scope; the `<ctype.h>` and `MB_CUR_MAX` fast paths and their
       flag; why the dynamic linker stays out of locale state
+- **[C++ runtime libraries on ELF](Cxx-runtime-libraries)** [written]
+    - libc++, the ABI library and the unwinder; why every C++ link
+      names the ABI library; folded vs linker-script layouts;
+      `STATICSRCS`, `SHLIB_LDSCRIPT_INPUTS`; how NetBSD's library build
+      differs from CMake's
 10. **[Threads, processes and tasks](Threads-processes-and-tasks)** [written]
     - `proc`/`lwp`, specificdata, kthreads and joining, exit order;
       Linux tasks, pids, kthreads; per-LWP tasks in the compat layer
@@ -134,6 +143,10 @@ pointers, to be written out.
       `file_operations`, `replace_fops`; Linux files on NetBSD and
       `/dev/dri`; select/poll, kqueue, epoll, and kqueue on Linux poll
       methods
+- **[UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)** [written]
+    - one format, two lineages: the `fs_flags` bits that diverged
+      (WAPBL and quota2 vs NFSv4 ACLs and check hashes), what NetBSD's
+      mount does with them, why on-disk bits are never renumbered
 13. **[PCI](PCI)** [written]
     - how PCI Express works: topology, config space (mechanism #1,
       ECAM), enumeration, BAR sizing and windows, posted writes and

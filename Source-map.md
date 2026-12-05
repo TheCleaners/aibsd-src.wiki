@@ -132,6 +132,56 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`libexec/ld.elf_so/expand.c`**, `c_isalpha` — no libc locale state
   in the dynamic linker.
 
+### Linux binary emulation
+
+- **`compat/linux/common/linux_exec.c`** — `emul_linux` (`e_path`
+  `/emul/linux`, `e_sysent`, `e_errno`, signal and exec hooks).
+- **`compat/linux/common/linux_exec_elf32.c`** (also built for 64-bit
+  by `linux_exec_elf64.c`) — `linux_signature()` (OSABI, `Linux` at
+  `EI_ABIVERSION`, `NT_GNU_ABI_TAG` OS 0, interpreter names), the
+  per-arch signatures (`LINUX_*_SIGNATURE` in each
+  `compat/linux/arch/<arch>/linux_exec.h`), `linux_probe()`.
+- **`compat/linux/common/linux_mod.c`** — exec switch entries
+  (`EXECSW_PRIO_ANY`), `linux_enabled`, `linux_sysctl_enable()`
+  (`emul.linux.enabled`).
+- **`kern/kern_exec.c`, `exec_autoload()`** — `compat_linux{,32}`
+  under `#if 0`; **`kern/subr_emul.c`, `emul_find_interp()`**;
+  **`kern/vfs_lookup.c`** — `namei_tryemulroot()` (retry from the
+  real root), `..` at the emulation root.
+
+### C++ runtime libraries
+
+- **`share/mk/bsd.lib.mk`** — `STATICSRCS` (objects into `STOBJS`
+  only), `SHLIB_LDSCRIPT_INPUTS` (`lib${LIB}.so` as
+  `INPUT(lib${LIB}.so.${SHLIB_MAJOR} ...)`, installed as a file;
+  `LIBDIR` only); `bsd.dep.mk` (`STATICSRCS` dependency files);
+  `bsd.README`.
+- **`share/mk/bsd.sys.mk`** — `OBJCOPYLIBFLAGS` (`-x` with
+  `MKSTRIPSYM`, else `-X`), `PIE_CFLAGS`; `bsd.lib.mk` adds
+  `PIE_CFLAGS` to every library object with `MKPIE`.
+- **`share/mk/bsd.own.mk`, `HAVE_LIBGCC_EH`** — `no` with LLVM and on
+  earm: libc compiles in `sys/lib/libunwind`.
+- **`external/apache2/llvm/runtimes/`** (LLVM 23) — generated
+  `libc++/Makefile` (`STATICSRCS` = libc++abi's sources,
+  `SHLIB_LDSCRIPT_INPUTS= -lc++abi`), `libc++abi/Makefile`,
+  hand-written `Makefile.inc`; `import.conf` `[cmake.runtimes]`.
+- **`external/bsd/libc++/`** — the older libc++ (`libc++.so.1`) with
+  libcxxrt's sources compiled in.
+
+### UFS and FFS
+
+- **`ufs/ffs/fs.h`** — `fs_flags` bits (`FS_DOWAPBL` `0x100`,
+  `FS_DOQUOTA2` `0x200`, `FS_NFS4ACLS` `0x800`; comments name
+  FreeBSD's uses), `FS_KNOWN_FLAGS`, `FS_INTERNAL`/`FS_SWAPPED`.
+- **`ufs/ffs/ffs_vfsops.c`** — `ffs_mountfs()`: WAPBL replay on
+  `FS_DOWAPBL`, then the unknown-flags check, then
+  `ffs_quota2_mount()` on read-write mounts; `ffs_reload()` repeats
+  the flags check; `ffs_mount()` update path (read-only to
+  read-write: quota2, WAPBL log).
+- **`ufs/ffs/ffs_quota2.c`, `ffs_quota2_mount()`** — `fs_quota_magic`
+  must be `Q2_HEAD_MAGIC`; **`ufs/ffs/ffs_wapbl.c`,
+  `ffs_wapbl_replay_start()`**.
+
 ### "May I sleep?"
 
 - **`kern/kern_lock.c`, `assert_sleepable()`** — panics if the CPU is
@@ -176,6 +226,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`arch/i386/stand/lib/exec.c`** — `module_add()`, `module_path()`
   (cuts at the first blank), `module_args()`, `BI_MODULE_PROPS`
   records (aiBSD); `exec_multiboot{1,2}.c` skip them.
+- **`kern/subr_kobj.c`, `kobj_sym_lookup()`** — a module's undefined
+  symbols resolved by name through `ksyms_getval_unlocked()`: every
+  global kernel symbol is module interface.  **`sys/cdefs_elf.h`** —
+  link set entries (`static`, `__used`, section `link_set_<set>`).
+  **`share/mk/bsd.kmodule.mk`** — modules are `ld -r` links; CTF
+  merged over `${OBJS}`.
 - **`arch/x86/x86/x86_machdep.c`, `module_init_md()`** — primes boot
   modules; properties go to `module_prime_prop()`.
 - **`kern/kern_module.c`** — `module_prime()` (`kobj_load_mem`, onto
@@ -593,6 +649,10 @@ See [CTF](CTF-type-data-for-DTrace).
 - **`LIBKEEPORDER`** (`share/mk/bsd.lib.mk`, documented in
   `bsd.README`) — keeps a library's objects in `SRCS` order, for
   imported libraries' link order.
+- **make `.for` loops** substitute only `${var}`/`$(var)`
+  expressions; `empty(var...)` or `defined(var)` in the body tests a
+  global that does not exist.  make tracks file times, not commands:
+  flag changes leave old objects in place (`build.sh -u` keeps them).
 - **Set lists** (`distrib/sets/lists/*/mi`) are sorted by path; debug
   *directories* go in `tests/mi`.
 - **Live images** (`distrib/common/bootimage/Makefile.bootimage`) —

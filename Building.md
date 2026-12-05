@@ -175,6 +175,19 @@ module does not compile.
   a kernel worked.  `bsd.kmodule.mk` now passes it too.  Changing a
   flag does not make objects out of date: after such a change,
   `cleandir` every module.
+- **`.for` variables are not variables.**  Inside a `.for` loop,
+  make substitutes the loop variable only where it is written as an
+  expression, `${src}` or `$(src)`.  A condition that names it any
+  other way, as `empty(src:M*Profiling*)` or `defined(src)` do, looks
+  up a global variable `src`, which does not exist: `empty()` is
+  always true there and the test silently never matches.  Write the
+  test as an expression: `.if ${src:M*Profiling*} != ""`.
+- **`build.sh -u` keeps objects whose flags changed.**  make decides
+  what to rebuild from file times only; it does not record the command
+  that made a target.  After changing `CPPFLAGS`, `COPTS` or any other
+  flag, objects built before the change are up to date as far as make
+  can tell, and an update build (`-u`, which skips `cleandir`) keeps
+  them.  Clean the affected directories, or build without `-u`.
 - **Stale objects after a header change.**  A module directory built
   with plain `nbmake` (not `dependall`) has no dependency information,
   so changing a header rebuilds nothing.  After changing compat

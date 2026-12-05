@@ -189,6 +189,45 @@ the variable when it next looks.  Where that is too late (`video=`,
 read when connectors are set up), writable nodes have a handler that
 reports the write to drmkms (`drm_sysctl_changed()`), which acts on it.
 
+## What loadable modules ask of the kernel's symbols
+
+A module is not linked against the kernel.  It is a relocatable
+object: `bsd.kmodule.mk` links its objects with `ld -r` into one
+`.kmod` with its undefined references still open, and `kobj`
+(`sys/kern/subr_kobj.c`) resolves them when the module loads, by name,
+against the running kernel's symbol table (`kobj_sym_lookup()` calls
+`ksyms_getval_unlocked()`; the table is the kernel's own ELF symbol
+table, which the boot loader hands over).  Three rules follow.
+
+- **Every global symbol is interface.**  NetBSD has no export list:
+  a module may call any function or use any variable with external
+  linkage, and an unresolved name is found only at `modload` time.
+  Making a symbol `static`, renaming it, or letting the toolchain drop
+  it changes the module interface, whatever the kernel itself uses.
+- **Link sets must survive the compiler.**  A link set entry
+  (`__link_set_add_*` in `sys/sys/cdefs_elf.h`) is a `static` pointer
+  in a section named `link_set_<set>` that nothing references by name;
+  the kernel walks the section between the linker-made symbols
+  `__start_link_set_<set>` and `__stop_link_set_<set>`.  The entries
+  are marked `__used` so the compiler keeps them.
+- **CTF is made per object.**  Each object is converted
+  (`COMPILE_CTFCONVERT` in `sys/conf/Makefile.kern.inc`) and the
+  results merged over the linked kernel (`SYSTEM_CTFMERGE`) or module
+  (`bsd.kmodule.mk`); see [CTF](CTF-type-data-for-DTrace).
+
+These are the constraints link-time optimization (LTO) of the kernel
+has to keep (Roadmap T4).  LTO sees the whole kernel and removes or
+internalizes what the kernel does not reference, so it must be told
+that every global symbol is used from outside: a list of them, made
+from the objects before the LTO link.  Symbols referenced only from
+assembly or the linker script need the same marking link set entries
+already have.  After LTO, per-object CTF describes code that no longer
+exists in that shape, so CTF has to be made from the linked kernel's
+debug information instead.  Modules stay relocatable links, each
+optimized on its own; LTO across a module and the kernel is not
+possible, since they are linked at different times.  And inlining
+removes function boundaries, which costs `fbt` probe points.
+
 ## Try it
 
 - `modstat` lists modules with their source (`builtin`, `boot`,
@@ -202,6 +241,8 @@ reports the write to drmkms (`drm_sysctl_changed()`), which acts on it.
 `module_args`, property records), `sys/arch/x86/include/bootinfo.h`,
 `sys/arch/x86/x86/x86_machdep.c` (`module_init_md`),
 `sys/kern/kern_module.c` (`module_prime`, `module_prime_prop`,
-`module_do_load`, `module_init_class`), `sys/kern/init_main.c`
+`module_do_load`, `module_init_class`), `sys/kern/subr_kobj.c`
+(`kobj_sym_lookup`), `sys/kern/kern_ksyms.c`, `sys/sys/cdefs_elf.h`
+(link sets), `share/mk/bsd.kmodule.mk`, `sys/kern/init_main.c`
 (`configure`), `drm2/drm/drm_sysctl.c`, `drm2/drm/drm_module.c`;
 `boot.cfg(5)`, `boot(8)`, `modload(8)`, `module(9)`.

@@ -510,7 +510,10 @@ Some differences are expected and are not errors:
 
 - NetBSD builds static libraries position-independent when `MKPIE` is
   on, which makes some read-only data writable; static libraries are
-  compared with `MKPIE=no`.
+  compared with `MKPIE=no`, or against upstream's compile with
+  `-fPIE` added.  Library objects also have their local symbols
+  stripped, and C objects carry a CTF section
+  ([C++ runtime libraries](Cxx-runtime-libraries#netbsds-library-build-is-not-cmakes)).
 - Archives built by BSD make hold non-PIC objects where meson's hold
   PIC ones; the members and global symbols are what is compared.
 - Host tools differ in their large-file calls (`stat` against

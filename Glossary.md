@@ -137,6 +137,11 @@ runs hooks on device attach/detach.
 function, located by the ACPI MCFG table; needed for PCI Express
 extended capabilities.
 
+**emulation root** (N) — the directory (`/emul/linux`) where a
+binary emulation's own user space lives; a process of that emulation
+looks up absolute paths there first, then from the real root.
+[Linux binary emulation](Linux-binary-emulation#the-emulation-root-emullinux).
+
 **fbt** (N) — DTrace's function-boundary-tracing provider: a probe at
 the entry and return of every kernel function, with argument types from
 CTF. [CTF](CTF-type-data-for-DTrace#how-the-kernel-reads-it).
