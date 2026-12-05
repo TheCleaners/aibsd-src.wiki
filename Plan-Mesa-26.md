@@ -46,16 +46,54 @@ has that the reader does not yet handle:
   are kept (`importgen`), so build.sh needs neither Python nor Mako.
 - **Programs the build runs.**  Where a generator is a program of the
   build itself, it becomes a host tool built by the tools build.
-- **LLVM.**  meson finds LLVM through its CMake package
-  (`dependency('llvm', method : 'cmake')`) in the destdir, the same
-  `LLVMConfig.cmake` other software uses; no `llvm-config` has to run
-  on the build host.
+- **LLVM.**  Mesa asks meson for LLVM through `llvm-config`, and the
+  installed one is a target program.  `tools/import/llvm-config-sysroot`
+  answers meson's questions from the destdir's CMake package
+  (`LLVMConfig.cmake`) with the destdir's paths; `vendor meson -c`
+  names it in the cross file.  Mesa's LLVM code uses LLVM's C++
+  interface, on libc++, so Mesa is built by clang, as LLVM is.
 
 Drivers in the first build, x86_64: softpipe and llvmpipe, radeonsi,
 r600 and r300, nouveau, virgl, i915; the GLX, EGL and GBM frontends
 and VDPAU.  Intel's iris and crocus need Mesa's OpenCL-C compiler
 (`mesa-clc`, on clang and the SPIR-V translator) to precompile their
 shaders; they follow with the Vulkan drivers.
+
+## Choices
+
+- **libglvnd.**  `libGL`, `libEGL`, `libGLESv1_CM`, `libGLESv2`,
+  `libOpenGL` and `libGLX` come from libglvnd, the GL vendor
+  dispatcher; Mesa is one vendor behind it (`libGLX_mesa`,
+  `libEGL_mesa`).  The libraries keep NetBSD's majors (`libGL.so.3`).
+- **Video codecs.**  H.264, H.265 and VC-1 are built by default,
+  behind a switch; with it off, Mesa's patent-free set.
+- **Rust.**  Mesa's OpenCL (rusticl) and its NVIDIA Vulkan driver
+  (NVK, with the NAK compiler) are Rust; base userland builds Rust for
+  them.
+- **Architectures.**  A configuration per architecture
+  (`external/mit/xorg/lib/mesa/<arch>`); x86_64 first.
+
+## What full Mesa needs besides
+
+- **Programs Mesa runs while building.**  The Intel, Apple and Arm
+  drivers precompile shaders written in OpenCL C with Mesa's own
+  compilers (`mesa-clc` and the precompilers), and the Vulkan drivers
+  compile their internal shaders with `glslangValidator`.  These run
+  at import time, from a native build of the same Mesa, and their
+  outputs are kept like the other generated sources; build.sh needs
+  no clang-based host tools.
+- **Imports.**  Vulkan-Headers, Vulkan-Loader and vulkan-tools;
+  SPIRV-Headers, SPIRV-Tools and glslang; SPIRV-LLVM-Translator and
+  LLVM's libclc (OpenCL C to SPIR-V, at build and at run time);
+  OpenCL-Headers and the OpenCL ICD loader; libva; wayland and
+  wayland-protocols.
+- **Rust in the meson reader**, with the crates Mesa takes as meson
+  subprojects, and bindgen's output made at import time.
+- **The kernel and libc.**  What Mesa's configuration checks find
+  missing compared with Linux; nouveau's VM_BIND interface and GSP
+  firmware (NVK), the xe driver (newer Intel), virtio-gpu with 3D
+  contexts and blob memory (virgl, venus), timeline syncobjs and the
+  dma-buf sync-file calls (Vulkan).
 
 ## Steps
 
@@ -84,14 +122,15 @@ shaders; they follow with the Vulkan drivers.
    (Linux UAPI headers, most with the syscall note, and etnaviv's
    hardware tables); the allowlist is settled on what step 3's build
    compiles.
-3. **First build: software rendering.**  `libGL`, `libEGL`, `libgbm`,
-   and the swrast drivers (softpipe, llvmpipe on
-   `libLLVM.so`), generated and built with nbmake; set lists.  What the
+3. **First build: software rendering.**  libglvnd, `libgbm`, and the
+   swrast drivers (softpipe, llvmpipe on `libLLVM.so`), generated and
+   built with nbmake; set lists.  What the
    platform lacks turns up here and is fixed in the core.  Proof:
    `glxinfo` and `glxgears` on llvmpipe in the VM, and Mesa's own unit
    tests (the gtest suites meson builds) on the target.
 4. **Hardware drivers.**  radeonsi, r600, r300, nouveau, virgl, i915,
-   VDPAU.  Proof: virgl in the VM; radeonsi on the netboot boxes from
+   iris and crocus (with the import-time precompilers), VDPAU and
+   VA-API with the codec switch.  Proof: virgl in the VM; radeonsi on the netboot boxes from
    clean boots.
 5. **X server.**  The X server's GLX and glamor against Mesa 26's DRI
    and GBM interfaces.  Proof: an X session on llvmpipe in the VM and
@@ -99,5 +138,7 @@ shaders; they follow with the Vulkan drivers.
 6. **Retire Mesa 21.3.**  `MesaLib` 21.3 and `MesaLib.old` with their
    Makefiles; obsolete entries for what is not installed any more.
    Then `llvm23` is pushed.
-7. **Vulkan.**  The loader, lavapipe, radv, venus on virtio-gpu, and
-   the Intel drivers with `mesa-clc`.
+7. **Vulkan.**  The loader, lavapipe, radv, anv, venus on virtio-gpu.
+8. **Rust: OpenCL and NVK.**  rusticl with libclc and the SPIR-V
+   translator; NVK where nouveau has VM_BIND.
+9. **Wayland** for Vulkan's and EGL's window systems.
