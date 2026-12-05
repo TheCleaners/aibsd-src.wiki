@@ -296,13 +296,19 @@ its own plan page when it starts.
   energy from the RAPL counters, a user-space simulator of the run
   queues, and an A/B benchmark harness
   ([plan](Plan-CPU-power-and-scheduling#the-apparatus)); each step is
-  measured and gated.  Afterwards, on the SMT-aware run queues: **core
-  scheduling** (Linux's), where tasks carry a trust cookie and the
-  hardware threads of one core run only tasks with the same cookie at
-  once (the others idle), so a process or VM shares a core's caches
-  and buffers only with tasks it trusts: a defence against SMT
-  side channels that keeps SMT on, set per process, process group or
-  NVMM guest.
+  measured and gated.  Afterwards, on the topology-aware run queues:
+  **trust domains**, Linux's core scheduling made general.  Tasks
+  carry a trust cookie, and the CPUs of one exclusion unit run only
+  tasks with the same cookie at once (the others idle or run the
+  idle loop), so a process or VM shares that unit's caches and
+  buffers only with tasks it trusts.  The unit is a level of the
+  topology the run queues already know, chosen per cookie: the
+  hardware threads of a core (SMT side channels, the Linux case), a
+  cluster sharing an L2 (Intel's four-E-core modules, Arm clusters),
+  or the CPUs sharing an L3 (an AMD CCX), each wider unit trading
+  more idle CPUs for less shared state.  Set per process, process
+  group, jail-like container or NVMM guest; the scheduler places
+  same-cookie work to fill units and measures the idle it costs.
 - **K3 evdev**, after FreeBSD's.
 
 ### Phase 2 — The desktop
