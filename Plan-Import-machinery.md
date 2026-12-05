@@ -139,13 +139,16 @@ that matches upstream's.
    (Python generators) run at import time and their outputs are kept;
    `both_libraries` is one library, static and shared.  Proof, on
    libdrm 2.4.134 from xsrc for x86_64 (core, amdgpu, radeon,
-   nouveau): built through the generated Makefiles, the shared
-   libraries have the link order, object code, exported symbols,
-   soname and needed libraries of meson's build; the archives the
-   same members and global symbols.  Rules that came with it, for
-   both readers: a shared library's version is NetBSD's own, in
-   `shlib_version` (NetBSD's libdrm is `.so.3`, upstream's `.so.2`),
-   written once from upstream's for a new library; imported code
+   nouveau): built through the generated Makefiles (with
+   `shlib_version` files started from upstream's versions, so the
+   sonames are comparable), the shared libraries have the link order,
+   object code, exported symbols, soname and needed libraries of
+   meson's build; the archives the same members and global symbols.
+   For both readers, a shared library's version is NetBSD's own, in
+   `shlib_version` (NetBSD's libdrm is `.so.3`, upstream's `.so.2`):
+   `vendor` starts one from upstream's version only for a library
+   that has none, and says so, as NetBSD's existing file must be put
+   in its place for a library NetBSD already ships; imported code
    builds with upstream's warnings and its choice of errors, not
    NetBSD's `-Werror`.  Not yet handled: generated sources (compiled
    files a command makes), which Mesa has; they come with G1.  xsrc's
