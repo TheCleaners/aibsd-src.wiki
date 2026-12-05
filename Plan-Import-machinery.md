@@ -171,15 +171,19 @@ that matches upstream's.
    (a driver's firmware) default to `no` with it.  DRM's components:
    `MKDRM` (core modules, vgem), `MKDRM_AMDGPU`, `MKDRM_RADEON`,
    `MKDRM_NOUVEAU` (each with its firmware), `MKDRM_GPL` (the GPL-only
-   modules, and the license gate it was).  Proof, on the file lists of
-   x86_64, i386 and aarch64: the defaults are unchanged but for
-   `bsd.components.mk` itself; dropping each driver, the GPL-only
-   modules, or `PRESET=server` removes exactly their modules and
-   firmware; `PRESET=desktop` changes nothing; `MKDRM=no
-   MKDRM_RADEON=yes` fails naming both.  Kernel configurations are
-   not components: amd64 `GENERIC` compiles radeon and nouveau in, so
-   a lighter build that keeps that kernel sets their firmware
-   explicitly.
+   modules, and the license gate it was).  Kernel configurations are
+   not components, and the standard kernels compile some drivers in
+   (radeon and nouveau in amd64 `GENERIC`): the generator reads
+   `GENERIC` and `GENERIC64`, and a driver's firmware does not follow
+   its component where that kernel has the driver, which would
+   otherwise fail to start.  Proof, on the file lists of x86_64, i386
+   and aarch64: the defaults are unchanged but for `bsd.components.mk`
+   itself; on x86_64, dropping amdgpu removes its module and firmware,
+   dropping radeon or nouveau only the module, `PRESET=server` all
+   DRM modules and the amdgpu firmware (with the other two firmware
+   switches off as well, all 1408 DRM files), and nothing else;
+   `PRESET=desktop` and an empty `PRESET` change nothing; `MKDRM=no
+   MKDRM_RADEON=yes` fails naming both.
 6. **Book chapter**: how an import works, for maintainers.
 
 autoconf comes with T2, where it is needed; LLVM's full component
