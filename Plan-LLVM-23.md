@@ -165,6 +165,16 @@ x86_64 comes first, then aarch64 and i386.
    `print`, simd) and atomic waits polling with `nanosleep`; libc++'s
    atomic wait gets a futex backend for NetBSD, offered upstream as a
    report.
+   The builtins libc carries come from upstream's own list for the
+   architecture (compiler-rt's CMake build, written as a fragment by
+   `vendor cmake -c`), less what NetBSD's libc has no use for, each
+   reason in libc's Makefile.  One core gap stays open, by decision:
+   `__builtin_cpu_supports` and `target_clones` need `__cpu_model`
+   and `__cpu_indicator_init`, which upstream makes hidden so that each
+   program carries its own copy; a shared libc cannot give that, so
+   clang-built programs using them do not link yet.  The fix is a
+   static companion to libc, linked by every `-lc` (`/usr/lib/libc.so`
+   as a linker script, as glibc's `libc_nonshared.a`).
    i386 (the 32-bit compat libraries first) waits on a core gap:
    NetBSD/i386 userland targets the 486, which has no 8-byte
    compare-and-swap, so libc has no 64-bit atomics outside the kernel
