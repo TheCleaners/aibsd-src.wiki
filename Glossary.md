@@ -72,6 +72,13 @@ descriptor with its own per-open state (`fd_clone`, returning
 `EMOVEFD`); DRM's nodes are opened this way.  See
 [Files, descriptors and device nodes](Files-descriptors-and-device-nodes#cloning-devices).
 
+**CMake reader** (a) — the import machinery's reader of CMake builds
+(`tools/import/nbimport/cmake.py`): from a configured and built tree's
+file-API reply and ninja's graph and logs, it describes each library
+and program (sources in link order, flag sets, configured files kept,
+build-time commands); `bsdmk.py` writes BSD make Makefiles from that.
+[Import machinery plan](Plan-Import-machinery).
+
 **coherent (consistent) DMA memory** — memory allocated to be shared
 with a device long-term, mapped so that CPU and device see each other's
 writes without sync calls.

@@ -105,11 +105,21 @@ that matches upstream's.
    description.  Proof: every generated
    DRM list (`files.*`, `srcs.mk`, the renamed wrappers) is unchanged,
    for x86_64 and aarch64.
-3. **CMake reader.**  Proved on LLVM 23's runtimes (libunwind,
-   libc++abi, libc++, compiler-rt builtins) and on `llvm-tblgen`:
-   built through the generated makefiles, each library has the same
-   object list and exported symbols as the CMake build of the same
-   tag.  This is the base T1 starts from.
+3. **CMake reader** (done).  `nbimport/cmake.py` reads a configured
+   and built tree through CMake's file API and ninja's graph and logs;
+   `nbimport/bsdmk.py` writes `bsd.lib.mk`/`bsd.prog.mk` Makefiles
+   (host variants for host tools); `vendor cmake` drives them.  Proof,
+   on LLVM 23.1.6 for x86_64: libunwind, libc++abi, libc++ and the
+   compiler-rt builtins, built through the generated Makefiles, have
+   the objects, static and exported symbols, shared-library link order
+   and object code of the CMake build of the same tag (with
+   `MKPIE=no`: NetBSD's PIE static libraries make some read-only data
+   writable); `llvm-tblgen` and `llvm-min-tblgen`, built as host
+   tools, have the same symbols and byte-identical output, their
+   libraries the same code but for the large-file calls NetBSD's host
+   flags select.  Two core gaps filled on the way: host rules for
+   assembler sources, and `LIBKEEPORDER` so a library keeps upstream's
+   link order.  This is the base T1 starts from.
 4. **meson reader.**  Proved on libdrm from xsrc against its meson
    build, the same way: same objects, same symbols.  This is the base
    G1 starts from.

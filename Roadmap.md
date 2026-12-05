@@ -105,6 +105,24 @@ reached only through opencrypto(9), so cgd cannot use them; and the AES
 code has no VAES (vector AES on AVX-512 or AVX2) implementation, the
 fastest path on current x86 CPUs.
 
+**No squashfs.**  There is no squashfs file system, so Linux live and
+installer media, AppImages, snaps, container image layers and the
+read-only images of embedded systems cannot be mounted; squashfuse
+through puffs is the only way, and a slow one.  A read-only kernel
+driver is a moderate job: the format is documented, and its
+decompressors are mostly in the kernel already (zlib, xz; zstd and lz4
+with ZFS).  Linux's driver is GPL; squashfuse (BSD-2-Clause) is a
+reference.  Creating images (mksquashfs) is GPL userland.
+
+**Hashes and signatures.**  The kernel's hashes (SHA-1, SHA-2, SHA-3,
+BLAKE2s, in `common/lib/libc/hash`) are C only: no SHA-NI or ARMv8 SHA
+instructions, and no implementation chosen per CPU as AES and ChaCha
+have.  GCM's GHASH has no carry-less-multiply (PCLMUL) path.  There is
+no BLAKE3, xxHash or accelerated CRC32C for file systems, no HKDF for
+per-file keys (fscrypt), and public-key verification is Ed25519 only
+(libsodium's kernel subset): no RSA or ECDSA, which signed modules
+and kernels would want unless they use Ed25519.
+
 **The packet path and the kernel lock.**  `NET_MPSAFE` (a `defflag`
 in `sys/conf/files`) is off in GENERIC, so much of the packet path
 still runs under the kernel lock.  Drivers that already spread work
@@ -251,7 +269,10 @@ its own plan page when it starts.
   display-firmware (DMCUB) errors on one integrated GPU, PCIe Resizable
   BAR and error reporting (**K4**) alongside.
 - **D1 Desktop services**: D-Bus, a seat manager, session tracking,
-  udev-style events over devpubd (libudev-bsd's device-change).
+  udev-style events over devpubd (libudev-bsd's device-change); a pty
+  broker that holds a session's terminal so a client can detach and
+  attach again (container and VM consoles; screens independent of
+  displays).
 - **D2 Wayland**: libinput on evdev, a compositor (sway or labwc), the
   wscons console handing over cleanly (screens independent of
   displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
@@ -290,6 +311,13 @@ its own plan page when it starts.
 - **K2 IOMMU** (Intel VT-d, AMD-Vi), integrated with bus_dma and a
   machine-independent DMA tag.
 - **K5 USB4, Thunderbolt, Type-C (UCSI)**, on K2.
+- **B1 EFI boot**: an opt-in kernel that is its own EFI program (a
+  PE/COFF header and a stub doing efiboot's work, from efiboot's code,
+  not Linux's GPL stub), for firmware or another boot manager to start
+  and for one signed image (kernel, command line, modules); efiboot
+  stays the default.  Both set the Boot Loader Interface variables
+  (`LoaderInfo`, `LoaderDevicePartUUID`), and the kernel uses the
+  latter to find its boot disk.
 
 ### Phase 4 — Depth
 
@@ -301,6 +329,13 @@ its own plan page when it starts.
 - **C4 Locale data** from current CLDR.
 - **K6 User superpages**, **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
   **K8 AMX state**, OpenZFS.
+- **G4 GPU compute**: a compute interface for amdgpu (as Linux's KFD),
+  then OpenMP offload (liboffload) and SYCL on it.
+- **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
+  to 1.9.9, GPL since 2.0, which as a separate program does not touch
+  the system's licensing), platform drivers from OpenBSD's (ISC), the
+  GPU from Asahi's Rust DRM driver behind `MKDRM_GPL`; HWASan uses the
+  CPUs' top-byte-ignore.
 
 ## Open questions
 
