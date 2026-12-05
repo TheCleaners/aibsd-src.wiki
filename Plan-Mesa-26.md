@@ -26,8 +26,8 @@ X11 build passes.
 | generated build | `src/external/mit/xorg/lib/mesa` (`target/`, `kept/`) | `MKX11` |
 | its LLVM parts | the same, on `libLLVM.so` | `MKLLVMRT` |
 
-X11 programs keep what they link: `libGL` (GLX), `libEGL`, `libgbm`,
-the DRI drivers the X server loads, and the VDPAU backend; where Mesa
+X11 programs keep what they link: `libGL` (GLX), `libEGL`, `libgbm`
+and the DRI drivers the X server loads; where Mesa
 26 installs them differently (its drivers in one `libgallium`
 library), the set lists follow upstream.
 
@@ -54,8 +54,9 @@ has that the reader does not yet handle:
   interface, on libc++, so Mesa is built by clang, as LLVM is.
 
 Drivers in the first build, x86_64: softpipe and llvmpipe, radeonsi,
-r600 and r300, nouveau, virgl, i915; the GLX, EGL and GBM frontends
-and VDPAU.  Intel's iris and crocus need Mesa's OpenCL-C compiler
+r600 and r300, nouveau, virgl, i915; the GLX, EGL and GBM frontends.
+Mesa 26 has no VDPAU frontend any more: video is VA-API's (libva), and
+the VDPAU drivers 21.3 installed go with it.  Intel's iris and crocus need Mesa's OpenCL-C compiler
 (`mesa-clc`, on clang and the SPIR-V translator) to precompile their
 shaders; they follow with the Vulkan drivers.
 
@@ -145,8 +146,8 @@ shaders; they follow with the Vulkan drivers.
    call went to libc's `alloca`, which corrupted the caller's frame).
    Mesa's `process` tests need procfs, for the executable's path.
 4. **Hardware drivers.**  radeonsi, r600, r300, nouveau, virgl, i915,
-   iris and crocus (with the import-time precompilers), VDPAU and
-   VA-API with the codec switch.  Proof: virgl in the VM; radeonsi on the netboot boxes from
+   iris and crocus (with the import-time precompilers), and VA-API
+   (libva imported) with the codec switch.  Proof: virgl in the VM; radeonsi on the netboot boxes from
    clean boots.
 5. **X server.**  The X server's GLX and glamor against Mesa 26's DRI
    and GBM interfaces.  Proof: an X session on llvmpipe in the VM and
