@@ -188,6 +188,16 @@ module does not compile.
   flag, objects built before the change are up to date as far as make
   can tell, and an update build (`-u`, which skips `cleandir`) keeps
   them.  Clean the affected directories, or build without `-u`.
+- **Update builds and new directories in the mtree.**  The top-level
+  `Makefile`'s `BUILDTARGETS` run `clean_METALOG` before
+  `do-distrib-dirs`.  In an unprivileged update build
+  (`build.sh -U -u`), `clean_METALOG` (`distrib/sets/Makefile`) runs
+  `mtree -C` over the previous build's `METALOG`, before the
+  directories of `etc/mtree/NetBSD.dist.base` are made and registered.
+  So after a directory is added to `NetBSD.dist.base`, an update build
+  can stop there with "missing directory in specification".  Run
+  `make distrib-dirs` in `etc/mtree` with `MKUNPRIVED=yes` and the
+  same `DESTDIR` and `METALOG` first, or do a build without `-u`.
 - **Stale objects after a header change.**  A module directory built
   with plain `nbmake` (not `dependall`) has no dependency information,
   so changing a header rebuilds nothing.  After changing compat

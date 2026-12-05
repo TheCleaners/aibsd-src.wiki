@@ -53,19 +53,19 @@ the ABI library.  So `-lc++` alone must bring the ABI library in.
 ## Three layouts
 
 **ABI library folded into libc++.**  One library holds both: NetBSD's
-older libc++ copied libcxxrt's sources into its own build and shipped
-`libc++.so.1`.  `-lc++` links everything; there is no separate ABI
-library on the system.  The cost shows when software (or another
-toolchain) links `-lc++abi` or `-lcxxrt` explicitly: there is no such
-library to find, and if one is added, a process can end up with two
-copies of the ABI library.
+older libc++ (LLVM 13, `external/bsd/libc++`) compiled libcxxrt's
+sources into its own build and shipped `libc++.so.1.0`.  `-lc++`
+links everything; there is no separate ABI library on the system.
+The cost shows when software (or another toolchain) links `-lc++abi`
+or `-lcxxrt` explicitly: there is no such library to find, and if one
+is added, a process can end up with two copies of the ABI library.
 
 **Separate ABI library, `libc++.so` a linker script.**  `libc++.so`,
 the name `-lc++` finds, is not a symbolic link but a small text file
 the linker reads as a script:
 
 ```
-INPUT(libc++.so.2 -lc++abi)
+INPUT(libc++.so.1 -lc++abi)
 ```
 
 so `-lc++` links the real library and the ABI library both.  This is
@@ -78,9 +78,11 @@ FreeBSD does the same with libcxxrt: its `libc++.so` is
 (`external/apache2/llvm/runtimes`, [plan](Plan-LLVM-23)) use the
 second layout for shared linking and the first for static linking:
 
-- `libc++abi.so.1` is its own shared library;
-- `libc++.so.2` needs it (`DT_NEEDED`), and `libc++.so` is the
-  linker script `INPUT(libc++.so.2 -lc++abi)`;
+- `libc++abi.so.1` (LLVM's C++ ABI library) is its own shared
+  library;
+- `libc++.so.1.1` lists it in its `DT_NEEDED` entries, and
+  `/usr/lib/libc++.so` is the linker script
+  `INPUT(libc++.so.1 -lc++abi)`;
 - `libc++.a` carries libc++abi's objects, so a static C++ link with
   the `-lc++` the driver adds is complete
   (`LIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY`).
@@ -95,12 +97,44 @@ With one shared `libc++abi.so.1` every component of a process uses
 the same one.  **Third-party links**: software that links `-lc++abi`
 itself, as upstream documents, finds a real library.
 
-The library is `libc++.so.2`, with `_LIBCPP_ABI_VERSION` 2 (the
-inline namespace `std::__2`), where the older libc++ was
-`libc++.so.1` on ABI version 1: the C++ ABI library underneath
-changed, so programs built against the old one keep the old library.
-How library majors are chosen is in
-[Numbered ABI spaces](Numbered-ABI-spaces#shared-library-versions).
+## Keeping the library's ABI
+
+libc++ has two ABIs, selected by `_LIBCPP_ABI_VERSION` in the
+generated `__config_site`: version 1 (the inline namespace
+`std::__1`) is upstream's stable ABI, and version 2 (`std::__2`) its
+unstable one, whose class layouts may change from one release to the
+next.  A system library has to be stable, so the runtimes build
+version 1, upstream's default, as NetBSD's libc++ always did.
+
+The library therefore keeps its major: it is `libc++.so.1`, and the
+minor goes from 1.0 to 1.1 (same ABI, more interfaces; see
+[Numbered ABI spaces](Numbered-ABI-spaces#shared-library-versions)).
+The C++ ABI runtime moving out does not break old programs: they
+were linked against `libc++.so.1` and resolve their `__cxa_*`
+references through it, and the dynamic linker finds those in
+`libc++abi.so.1`, which `libc++.so.1.1` needs.
+
+ABI 1 is stable for what programs may use, not for every exported
+name.  Upstream has removed symbols from it since LLVM 13
+(`libcxx/lib/abi/CHANGELOG.TXT` lists them and calls them internal).
+An old program that used one fails at load time with an undefined
+symbol; it cannot run with a silently changed layout.
+
+Two installed things change with the import.  The headers move from
+`/usr/include/c++/` to `/usr/include/c++/v1/`, where clang looks for
+libc++'s headers (`Generic_GCC::addLibCxxIncludePaths()`: `c++/v1`
+under the driver's `../include`, then the sysroot's `usr/include`);
+there is no compatibility link at the old place.  And there is no
+profiled `libc++_p.a`: the generated Makefiles set `MKPROFILE=no`, as
+upstream builds no profiling libraries.
+
+The runtimes are built for x86_64.  Their i386 compatibility
+libraries need 64-bit atomics in userland: libc++ 23's C++20 waits use
+`__atomic_*_8`, and NetBSD/i386's libc, which targets the 486, has
+`atomic_cas_64` and its relatives only in the kernel
+(`common/lib/libc/arch/i386/atomic/atomic.S`, under `_KERNEL` or
+`__HAVE_ATOMIC64_OPS`).  The fix, `cmpxchg8b` in userland libc, is
+step 3 of the [LLVM 23 plan](Plan-LLVM-23).
 
 ## How the linker finds what a script names
 
@@ -110,7 +144,7 @@ it as a linker script.  Inside, `INPUT(file)` with a bare name is
 searched for along the same library path (`-L` directories, then the
 sysroot's library directories), and `-lname` inside `INPUT` is looked
 up as `-lname` on the command line would be.  So the script names
-`libc++.so.2` by its bare name and works both installed in
+`libc++.so.1` by its bare name and works both installed in
 `/usr/lib` and in a cross build's sysroot.
 
 ## The share/mk mechanisms

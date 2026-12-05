@@ -165,8 +165,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `libc++/Makefile` (`STATICSRCS` = libc++abi's sources,
   `SHLIB_LDSCRIPT_INPUTS= -lc++abi`), `libc++abi/Makefile`,
   hand-written `Makefile.inc`; `import.conf` `[cmake.runtimes]`.
-- **`external/bsd/libc++/`** — the older libc++ (`libc++.so.1`) with
-  libcxxrt's sources compiled in.
+- **`external/bsd/libc++/`** — the older libc++ (LLVM 13,
+  `libc++.so.1.0`) with libcxxrt's sources compiled in.  The LLVM 23
+  runtimes keep `libc++.so.1` (ABI 1, minor 1.1;
+  `runtimes/libc++/shlib_version`, `kept/include/c++/v1/__config_site`).
+- **`common/lib/libc/arch/i386/atomic/atomic.S`** — `atomic_cas_64`
+  and `__sync_*_8` only under `_KERNEL` or `__HAVE_ATOMIC64_OPS`.
 
 ### UFS and FFS
 
