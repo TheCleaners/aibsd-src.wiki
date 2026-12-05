@@ -296,7 +296,13 @@ its own plan page when it starts.
   energy from the RAPL counters, a user-space simulator of the run
   queues, and an A/B benchmark harness
   ([plan](Plan-CPU-power-and-scheduling#the-apparatus)); each step is
-  measured and gated.
+  measured and gated.  Afterwards, on the SMT-aware run queues: **core
+  scheduling** (Linux's), where tasks carry a trust cookie and the
+  hardware threads of one core run only tasks with the same cookie at
+  once (the others idle), so a process or VM shares a core's caches
+  and buffers only with tasks it trusts: a defence against SMT
+  side channels that keeps SMT on, set per process, process group or
+  NVMM guest.
 - **K3 evdev**, after FreeBSD's.
 
 ### Phase 2 — The desktop

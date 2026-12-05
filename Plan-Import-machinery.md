@@ -33,17 +33,26 @@ proved on an import whose output is known.
 4. **Configuration results, kept.**  `config.h` and similar files come
    from running upstream's configure step against the target's
    sysroot, per architecture, and are committed, together with the
-   command line that made them.  They are checked on the target when
+   command line that made them.  Host tools (TableGen) are the
+   exception to watch: their configure step describes the machine
+   that ran it, and `build.sh` builds them on any host, so a host
+   import keeps only what holds on every supported build host and
+   selects the rest in `Makefile.inc` (decided with T1).  They are checked on the target when
    libc changes (as in C2a, where 353 kept results were updated).
 5. **Emitted BSD make files.**  From the description: `Makefile`s
    for libraries and programs using `bsd.lib.mk`/`bsd.prog.mk`,
    `files.*` lists and `srcs.mk` for kernel code, set list entries,
    and mtree entries.  Generated files carry a header naming the
-   generator and the upstream tag; they are never edited by hand.
+   generator and the target (the import configuration records the
+   upstream tag); they are never edited by hand, and hold no path of
+   the machine that generated them (the readers refuse such flags).
 6. **A regeneration check.**  `verify` re-imports and regenerates and
    fails on any difference: pristine `dist/`, committed generated
    files equal to what the generators produce now.  It is a
-   maintainer and CI step; `build.sh` never runs a generator.
+   maintainer and CI step; `build.sh` never runs a generator.  For
+   CMake projects it means configuring and building upstream first:
+   the reader takes custom commands' inputs and the files each target
+   reads from ninja's logs.
 
 ## Components and presets
 
@@ -74,7 +83,7 @@ libclc; not one per library.
 | build system | used by | how |
 |---|---|---|
 | Kbuild | DRM | GNU make evaluates each directory's Kbuild with the Kconfig options set (`nbimport/kbuild.py`) |
-| CMake | LLVM, compiler-rt, libc++ | the CMake file API (codemodel and toolchains replies) for targets, sources and flags; `ninja -t commands`/`-t graph` for custom commands such as TableGen |
+| CMake | LLVM, compiler-rt, libc++ | the CMake file API's codemodel reply for targets, sources and flags; ninja's graph (`-t query`) for link order and what made each build-tree file, `-t commands` for custom commands such as TableGen, `-t deps` for what each target and command read |
 | meson | Mesa, libdrm | `meson introspect` (targets, sources, per-target arguments, custom targets) |
 | autoconf + make | GCC, binutils | configure for the config headers; the source and flag lists from upstream's makefiles evaluated with `make -n` and the object lists (the mechanism decided with T2) |
 
@@ -111,13 +120,14 @@ that matches upstream's.
    (host variants for host tools); `vendor cmake` drives them.  Proof,
    on LLVM 23.1.6 for x86_64: libunwind, libc++abi, libc++ and the
    compiler-rt builtins, built through the generated Makefiles, have
-   the objects, static and exported symbols, shared-library link order
-   and object code of the CMake build of the same tag (with
+   the objects, static and exported symbols, object code, and
+   shared-library link order (that of ninja's link edge) of the CMake
+   build of the same tag (with
    `MKPIE=no`: NetBSD's PIE static libraries make some read-only data
    writable); `llvm-tblgen` and `llvm-min-tblgen`, built as host
-   tools, have the same symbols and byte-identical output, their
-   libraries the same code but for the large-file calls NetBSD's host
-   flags select.  Two core gaps filled on the way: host rules for
+   tools, have ninja's link order, the same symbols and byte-identical
+   output, their libraries the same code but for the large-file calls
+   NetBSD's host flags select.  Core changes: host rules for
    assembler sources, and `LIBKEEPORDER` so a library keeps upstream's
    link order.  This is the base T1 starts from.
 4. **meson reader.**  Proved on libdrm from xsrc against its meson
