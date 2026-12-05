@@ -123,6 +123,27 @@ per-file keys (fscrypt), and public-key verification is Ed25519 only
 (libsodium's kernel subset): no RSA or ECDSA, which signed modules
 and kernels would want unless they use Ed25519.
 
+**Post-quantum cryptography.**  User space has the algorithms:
+OpenSSL 3.5 in base implements ML-KEM, ML-DSA and SLH-DSA (and offers
+the hybrid X25519MLKEM768 TLS group), OpenSSH 10.6 uses the hybrid
+`mlkem768x25519` key exchange.  Still to do:
+
+- **An inventory** of what negotiates or signs with classical
+  algorithms only: base programs linking OpenSSL with older defaults,
+  racoon (IKEv1 only, no PQ key exchange; IKEv2 with ML-KEM, RFC 9370
+  multiple key exchanges, means another IKE daemon), set and package
+  signatures (netpgp, pkgsrc), Unbound/DNSSEC.
+- **WireGuard**: its handshake is classical, and its pre-shared key is
+  the published hook for a PQ exchange made beside it (Rosenpass's
+  design); the kernel needs no change, a daemon renews the key.
+- **Kernel signatures** (B3, signed modules): ML-DSA and SLH-DSA
+  verification in the kernel, alone or hybrid with Ed25519; SLH-DSA
+  needs only the hashes, which makes SHA-2/SHA-3 acceleration above
+  matter for boot time.
+- **Symmetric** (cgd, fscrypt, IPsec ESP, kernel TLS records) stays as
+  it is with 256-bit keys; the key exchanges that set them are the
+  part that changes.
+
 **The packet path and the kernel lock.**  `NET_MPSAFE` (a `defflag`
 in `sys/conf/files`) is off in GENERIC, so much of the packet path
 still runs under the kernel lock.  Drivers that already spread work
