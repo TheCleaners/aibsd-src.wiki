@@ -462,8 +462,13 @@ its own plan page when it starts.
   0x200 is NetBSD's in-filesystem quotas and FreeBSD's metadata
   check-hashes, which FreeBSD's `newfs` sets on every UFS2 volume).
   On-disk bits of deployed systems cannot be renumbered, so the mount
-  tells the meanings apart by the superblock fields each feature owns;
-  then FreeBSD's check-hashes kept up to date when NetBSD writes, and
+  decides which system's meanings apply, from evidence rather than a
+  guess: FreeBSD's superblock check-hash (`newfs` has set it since
+  FreeBSD 12), which verifies only on a FreeBSD volume; NetBSD's quota
+  header magic and WAPBL journal fields.  A mount option
+  (`-o ufs=freebsd` or `netbsd`) overrides it, and where the evidence
+  is missing or conflicts the volume mounts read-only until the option
+  is given; `dumpfs` and `tunefs` show and set the variant.  Then FreeBSD's check-hashes kept up to date when NetBSD writes, and
   FreeBSD's journaled soft updates replayed by `fsck_ffs` (FreeBSD's
   replay code is BSD-2-Clause), so that a volume FreeBSD left
   uncleanly comes up without FreeBSD.  Tested both ways in VMs.  Later
