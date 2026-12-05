@@ -149,6 +149,17 @@ x86_64 comes first, then aarch64 and i386.
 4. **Target compilers.**  clang, lld, the binary tools and the LLVM
    libraries, including those Mesa uses (`MKLLVMRT`), with the
    components in `components.toml`, their set lists and man pages.
+   Installed as upstream installs them, for other software to build
+   on: the headers (`llvm`, `llvm-c`, `clang`, `clang-c`, `lld`), the
+   shared libraries with upstream's names and versions (`libLLVM.so`,
+   the whole of LLVM, which Mesa links too; `libclang-cpp.so`; the
+   stable C API `libclang.so`), the static component libraries,
+   `llvm-config`, and the CMake package files (`LLVMConfig.cmake`,
+   `ClangConfig.cmake`, `LLDConfig.cmake`) so that
+   `find_package(LLVM)` works.  `libLLVM.so` changes its interface
+   with each LLVM release, as upstream's does: software linked with
+   it is rebuilt with the system, and older builds run in the sysroot
+   of their release.
    Proof as in step 3, and lld's and clang's suites in the VM.
 5. **Building compiler and installed toolchains apart.**  `-c clang`
    without `MKGCC=no`; set lists and `bsd.own.mk` follow.  Proof: base
