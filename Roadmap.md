@@ -250,6 +250,10 @@ The order follows from a few hard dependencies:
   counters, latency and idle residency.  K1 and device power (P1)
   share that measurement and the idle path, and deep idle pays off
   only with **tickless** timekeeping.
+- **Hardware error recovery** (K10) needs page retirement in UVM and
+  a persistent record of fatal errors (the panic log); the memory
+  decoding is per memory controller, so it follows the platforms the
+  workstation targets.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
@@ -403,6 +407,57 @@ its own plan page when it starts.
 - **K2 IOMMU** (Intel VT-d, AMD-Vi), integrated with bus_dma and a
   machine-independent DMA tag.
 - **K5 USB4, Thunderbolt, Type-C (UCSI)**, on K2.
+- **K10 Hardware errors**: memory and processor errors handled by the
+  kernel, on every architecture, so that an uncorrected error costs a
+  process or a page rather than the machine, a fatal one leaves a
+  record, and a failing part shows itself before it fails.  NetBSD
+  today has `apei(4)` on x86 only (it prints the firmware's error
+  records and panics on fatal ones) and nothing that reads the
+  processors' own error registers.
+  - **x86 machine checks**: CR4.MCE and the error banks set up at
+    attach (`MCG_CAP`, each bank's `MCi_CTL`), a `#MC` handler on its
+    own stack that reads `MCi_STATUS`, `ADDR` and `MISC` (and AMD's
+    scalable-MCA `IPID` and `SYND`, which name the unit and DIMM),
+    decides by the status bits whether the processor context survived,
+    and recovers where it did; corrected errors collected by polling
+    and by the CMCI (Intel) and threshold and deferred-error (AMD)
+    interrupts, with per-bank counts and thresholds.
+  - **Recovery**: a poisoned page consumed in user space kills that
+    process (`SIGBUS`, as Linux's memory-failure) and the page leaves
+    use; a clean page-cache page is dropped and reread; a deferred
+    error (poison not yet consumed) retires its page before anything
+    touches it; repeated corrected errors in one page retire it
+    preemptively.  Retired pages are remembered across boots (with the
+    bad-memory list below).
+  - **Decoding**: physical address to channel, rank and DIMM through
+    the memory controller's registers (AMD UMC, Intel's iMC), so a
+    report names the module to replace; counts exported through
+    envsys and a `sysctl` tree, events through devpubd for a daemon
+    to log or alert on.
+  - **APEI on every ACPI architecture**: `apei(4)` in the arm64 and
+    riscv kernels, with Arm's notification paths it lacks
+    (synchronous external abort, SError, and SDEI, the firmware's
+    event interface, new to NetBSD) alongside the polled, SCI and NMI
+    ones; firmware-first and kernel-first coordinated by the `_OSC`
+    and HEST flags, so one side owns each error source.
+  - **Arm RAS extension**: the Armv8.2 error records (status, address
+    and syndrome per node, through system registers or memory-mapped
+    nodes described by ACPI's AEST), their fault-handling and
+    error-recovery interrupts, and the same recovery as on x86.
+  - **RISC-V**: the RAS error-record interface (RERI) as hardware
+    with it appears; the server platform's APEI through the common
+    code.
+  - **Memory test and bad memory**: a boot-loader memory test (in the
+    manner of memtest86+, from a permissively licensed base) and a
+    bad-page list the loader passes to the kernel (as Linux's
+    `memmap=` and `badram`), fed by the test and by retired pages.
+  - **Records**: fatal errors written where they survive the reset,
+    through the persistent panic log ([Backlog](Backlog) item 11:
+    ERST, an EFI variable, the BMC's event log), and BERT's record of
+    the previous boot's fatal error read and reported at attach.
+  - Testing: APEI's EINJ error injection where firmware offers it,
+    the banks' injection registers on AMD, and QEMU's `mce` monitor
+    command for the handler paths in the VM.
 - **B1 EFI boot**: an opt-in kernel that is its own EFI program (a
   PE/COFF header and a stub doing efiboot's work, from efiboot's code,
   not Linux's GPL stub), for firmware or another boot manager to start
