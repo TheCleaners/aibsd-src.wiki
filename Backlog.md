@@ -40,6 +40,10 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 11 | Persistent panic log (Linux's pstore) | a panic that resets the machine leaves nothing behind unless a dump device works or the message buffer survives the reset (it does not on every board); APEI ERST is parsed but unused, there is no EFI-variable store, and ipmi(4) logs no panic event to the BMC |
 | 12 | Parallel CPU bring-up (x86) | application processors start one at a time (`cpu_start_secondary` in `sys/arch/x86/x86/cpu.c`): each gets an INIT IPI, a 10 ms wait and two startup IPIs, and its TSC is synchronized with the boot CPU twice; acpicpu(4) then attaches per CPU.  Boot time grows with the CPU count, by seconds on machines with hundreds of CPUs; Linux starts APs in parallel |
 | 13 | A static companion to libc, linked by every `-lc` (`/usr/lib/libc.so` as a linker script, as glibc's `libc_nonshared.a`) | clang-built programs using `__builtin_cpu_supports` or `target_clones` do not link: compiler-rt makes `__cpu_model` and `__cpu_indicator_init` hidden so each program carries its own copy, which a shared libc cannot give ([Plan-LLVM-23](Plan-LLVM-23) step 3) |
+| 14 | 64-bit atomics in i386 userland libc (`cmpxchg8b`) | no 32-bit compat runtimes for LLVM 23: libc++'s C++20 waits need the `__atomic_*_8` helpers, built for the kernel only because the 486 lacks the instruction ([Plan-LLVM-23](Plan-LLVM-23) step 3) |
+| 15 | Locale data with eras and alternative digits (`era`, `alt_digits`) | `strftime`'s `%E` and `%O` forms print the plain ones (no Japanese era years, no `〇` digits), so C++ `std::format` of chrono values in such locales differs from other systems |
+| 16 | NetBSD extensions libc++ uses stay visible under strict `_XOPEN_SOURCE` (reserved-name aliases of `LC_C_LOCALE` and the `_l` functions) | a C++ program compiled with `_XOPEN_SOURCE` set to 500, 600 or 700 does not compile with libc++ (FreeBSD has the same gap) |
+| 17 | Unwind information in the other architectures' system call stubs, and in x86_64's hand-written ones that move the stack | backtraces from a signal handler stop at the interrupted system call there (x86_64's generated stubs have it) |
 
 ## Bridges to NetBSD subsystems
 
@@ -182,6 +186,12 @@ The CTF tools are illumos's, with a BTF-based merge
   work ([Testing](Testing#device-tests)).
 - 32-bit processes: an ATF test running i386 DRM programs (checked by hand: query, dumb buffers, mmap, modeset through `drm_compat_ioctl` work); needs a DRM device in the test VM.
 - The full `/usr/tests` run in the test VM with the DRM kernel.
+- libc++'s atomic wait polls with `nanosleep` on NetBSD (two of its
+  lost-wakeup tests hang); a futex backend is written and offered
+  upstream, and comes into the tree with that answer
+  ([Plan-LLVM-23](Plan-LLVM-23) step 3).
+- clang header modules (`-fmodules`) with libc++: redefinitions in
+  libc++'s `<wchar.h>` on NetBSD (113 tests of libc++'s suite).
 - Real hardware, AMD and Intel, once amdgpu attaches (after the gates
   above).
 

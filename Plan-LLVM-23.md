@@ -109,9 +109,8 @@ x86_64 comes first, then aarch64 and i386.
    X11 builds on the branch need `MKLLVMRT=no`.
    libc, libm and libkern now compile compiler-rt 23's builtins from
    their old hand-written lists (the same subset as before; GCC's
-   libgcc supplies the rest), so their code is new but untested on
-   NetBSD until step 3 runs compiler-rt's builtins suite: branch
-   kernels and test runs are no proof of anything before then.
+   libgcc supplies the rest); compiler-rt's builtins suite, run in
+   step 3, passes on NetBSD/x86_64.
    Open for step 3: libc carries the profile runtime, which must match
    the system clang's instrumentation (raw profile version), so it
    moves with clang, not before it; its exports in `libc.so.12`
@@ -160,11 +159,46 @@ x86_64 comes first, then aarch64 and i386.
    the VM: libc++'s (over `ssh.py`), libc++abi's, libunwind's,
    compiler-rt's.  Their failures, classified, are the core gap list:
    fixed in libc, libpthread or the kernel, never worked around in
-   LLVM.  A probe run of libc++'s suite against the VM before C1 and
-   C2a found 81 real failures (filesystem, chrono formatting,
-   `print`, simd) and atomic waits polling with `nanosleep`; libc++'s
-   atomic wait gets a futex backend for NetBSD, offered upstream as a
-   report.
+   LLVM.  Results on x86_64: compiler-rt's builtins suite passes (184
+   tests; the rest do not apply to x86_64); libc++abi's suite passes;
+   libunwind's passes; of libc++'s 11,481 tests 9,955 pass.  The
+   sanitizers' own suites compile and run each test on the target, so
+   they run in step 4, with the target clang.  Core gaps the suites
+   exposed, fixed: libc's system call stubs carry unwind information,
+   so that a backtrace taken in a signal handler gets past the system
+   call the signal interrupted; `<stdint.h>`'s `INT32_C` and the rest
+   paste the compiler's suffix directly, instead of expanding a
+   program's own macro named `U` or `L`; `open` with `O_NOFOLLOW` on a
+   symbolic link fails with `ELOOP`, as POSIX requires, where NetBSD
+   returned `EFTYPE` (libc++'s `remove_all` of a link to a directory
+   relies on it).  Remaining, by cause: clang header modules
+   (`-fmodules`, 113 tests: redefinitions in libc++'s `<wchar.h>`;
+   C++20's `import std` works); strict `_XOPEN_SOURCE` modes hide the
+   NetBSD extensions libc++ uses (`LC_C_LOCALE`, the `_l` functions),
+   as on FreeBSD (64 tests); locale data (about 40 tests): no eras or
+   alternative digits (`%EC`, `%Od` in `ja_JP`), other abbreviations
+   than glibc's (`fr_FR`), byte-order collation; and libc++ bugs and
+   test assumptions, offered upstream as reports (`std::print`
+   reports `ferror()`'s result as an errno; `<cuchar>` lacks
+   `c8rtomb`, which NetBSD's libc has; RLIMIT_NPROC does not limit
+   threads; the C locale's codeset is called `646`).  Tests that check
+   permissions run as an unprivileged user (as root they fail).
+   libc++'s atomic wait polls with `nanosleep` on NetBSD, and two of
+   its lost-wakeup tests hang; with a futex backend (NetBSD's
+   `__futex`) all of `std/atomics` and `std/thread` pass and a wake
+   takes tens of microseconds instead of milliseconds.  It is offered
+   upstream as a report, and comes into the tree with that answer.
+   `import std;` and `import std.compat;` work: the modules' sources
+   install in `/usr/share/libc++/v1` and `libc++.modules.json` beside
+   the library, as upstream installs them.  Programs built against the
+   previous `libc++.so.1` (LLVM 13's libc++ on libcxxrt) run against
+   the new one: every symbol they import resolves, and of 4,670 such
+   programs (libc++'s own tests) the same ones pass, except two
+   `random_device` tests (it now draws from `arc4random` and accepts
+   any token) and programs linked without PIE that copy libcxxrt's
+   `type_info` vtables (72 bytes; libc++abi's are 80), which crash
+   matching exceptions; ld.elf_so now names such short copies, and
+   relinking fixes them.
    One unwinder for the system, for both compilers: LLVM's libunwind,
    compiled into libc on x86_64 and i386 from upstream's source lists
    (the other architectures keep `sys/lib/libunwind` until theirs are
