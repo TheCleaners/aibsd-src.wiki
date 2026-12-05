@@ -90,17 +90,18 @@ libclc; not one per library.
 
 ## Where it lives
 
-- `external/import/`: the shared Python 3 package (paths, import,
+- `tools/import/` (`nbimport/`, driven by `vendor`): the shared Python 3 package (paths, import,
   verify, license classification, the intermediate description, the
   emitters, the component closure) and one reader per build system.
   Python is needed only by the maintainer at import time; the build
   never runs it.
 - Per project, next to its `dist/`: `import.conf` (upstream repository,
-  tag, paths), `components`, the license allowlist, and any per-project
+  tag, paths), `components.toml`, the license allowlist, and any per-project
   hooks (the DRM wrapper renaming, LLVM's TableGen rules).
-- Today's per-project tools (`tools/import`, `verify-dist`,
-  `license-check`, `kbuild2netbsd` under DRM; `firmware.sh`) become
-  thin calls into the package and are then removed.
+- DRM's former per-project tools (`tools/import`, `verify-dist`,
+  `license-check`, `kbuild2netbsd`, `drm2netbsd`) are gone, replaced
+  by the package; `external/linux-firmware/firmware.sh` is still its
+  own tool.
 
 ## Steps
 
@@ -184,7 +185,9 @@ that matches upstream's.
    switches off as well, all 1408 DRM files), and nothing else;
    `PRESET=desktop` and an empty `PRESET` change nothing; `MKDRM=no
    MKDRM_RADEON=yes` fails naming both.
-6. **Book chapter**: how an import works, for maintainers.
+6. **Book chapter** (done):
+   [Importing upstream projects](Importing-upstream-projects), how an
+   import works, for maintainers.
 
 autoconf comes with T2, where it is needed; LLVM's full component
 list comes with T1.

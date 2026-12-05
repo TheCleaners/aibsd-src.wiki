@@ -53,7 +53,7 @@ them and linked relatively.
 3. **Licensing** [notes]
    - NetBSD's no-GPL-in-the-kernel rule and how aiBSD differs
    - Reading SPDX expressions (`GPL-2.0 OR MIT` vs `GPL-2.0 AND MIT`)
-   - GPL-only DRM files: build switch, allowlist, `tools/license-check`
+   - GPL-only DRM files: build switch, `vendor license`, `vendor kbuild -g`
    - CDDL (ZFS, DTrace) next to GPL code
    - Clean-room rule for compat code: write from documented behaviour,
      never translate GPL sources
@@ -81,6 +81,10 @@ them and linked relatively.
    - `distrib/sets/lists/*`, marking removed files obsolete
    - `etc/mtree/NetBSD.dist.*`
    - Debug sets
+- **[Importing upstream projects](Importing-upstream-projects)** [written]
+    - Pristine `dist/` on a vendor branch, license classification, the
+      build description; the Kbuild, CMake and meson readers; the kernel
+      and BSD make emitters; proving an import; components and presets
 7. **Images and VMs** [notes]
    - The amd64 live image (GPT, EFI, `resize_gpt`/`resize_root`)
    - The test VMs: q35, UEFI without secure boot, NVMe,
@@ -219,8 +223,8 @@ Also in Part III (unnumbered so the numbering below stays stable):
 24. **The pristine-`dist/` model** [notes]
     - Rules: never edit `dist/`; compat first, glue second, replacement
       files last; generated renames; generated files outside `dist/`
-    - `tools/import`, `tools/verify-dist`, `tools/paths`
-    - Importing a new Linux release step by step
+    - `tools/import/vendor` `import`, `verify`, `import.conf` `[paths]`
+    - [Importing a new Linux release step by step](Importing-upstream-projects#a-new-linux-drm-release)
     - Shadowing headers: finding them, MIT → upstream, GPL → BSD
       replacement with the same API, deriving an API cleanly
     - Stub policy: fail cleanly, do nothing, or panic — chosen by what

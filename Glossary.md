@@ -77,7 +77,7 @@ descriptor with its own per-open state (`fd_clone`, returning
 file-API reply and ninja's graph and logs, it describes each library
 and program (sources in link order, flag sets, configured files kept,
 build-time commands); `bsdmk.py` writes BSD make Makefiles from that.
-[Import machinery plan](Plan-Import-machinery).
+[Importing upstream projects](Importing-upstream-projects#cmake-the-file-api-and-ninja).
 
 **coherent (consistent) DMA memory** — memory allocated to be shared
 with a device long-term, mapped so that CPU and device see each other's
@@ -88,7 +88,7 @@ coarse part of an imported project (`MKDRM_AMDGPU`: the amdgpu module
 and its firmware), declared with what it needs; a preset is a named set
 of components (`PRESET=server`) for systems lighter than the default,
 which has them all.  `bsd.own.mk` resolves them from the generated
-`bsd.components.mk`.  [Import machinery plan](Plan-Import-machinery#components-and-presets).
+`bsd.components.mk`.  [Importing upstream projects](Importing-upstream-projects#components-and-presets).
 
 **compat layer** (a) — `sys/external/bsd/{common,drm2}`: Linux kernel
 APIs implemented on NetBSD so Linux drivers run unedited.
@@ -218,15 +218,18 @@ WC, UC, UC-.  MTRRs assign types to physical ranges, PAT to individual
 mappings.  Two mappings of one page with different types are
 undefined behaviour.
 
-**`MKDRM_GPL`** (a) — the planned build switch for GPL-only DRM files
-(default yes).
+**`MKDRM_GPL`** (a) — the build switch for GPL-only DRM code (default
+yes): with `no`, the DRM modules use GPL-free fallbacks and the
+GPL-only drivers are not built; also a
+[component](Importing-upstream-projects#components-and-presets).
+Kernels use `options DRM_NO_GPL`.
 
 **meson reader** (a) — the import machinery's reader of meson builds
 (`tools/import/nbimport/meson.py`): from a configured and built tree's
 introspection data and ninja's graph and logs (shared with the CMake
 reader), it describes each library and program the same way; outputs
 of Python generators are made at import time and kept.
-[Import machinery plan](Plan-Import-machinery).
+[Importing upstream projects](Importing-upstream-projects#meson-introspection-and-ninja).
 
 **MSI, MSI-X** — message-signalled interrupts: the device interrupts by
 writing a value to an address the OS gave it (on x86, in the local

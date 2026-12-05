@@ -8,6 +8,7 @@
 **II — Building**
 - [Building](Building)
   - [CTF: type data for DTrace](CTF-type-data-for-DTrace)
+- [Importing upstream projects](Importing-upstream-projects)
 
 **III — The kernel**
 - [Kernel basics](Kernel-programming-basics)

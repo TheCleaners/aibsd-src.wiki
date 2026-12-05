@@ -101,6 +101,9 @@ Signed-off-by from the tool, and say what the tool did.
 ## Local changes to imported code
 
 Imported code (`dist/` directories) is kept pristine where possible.
+How an import is made, and how its build files are generated from
+upstream's build system, is in
+[Importing upstream projects](Importing-upstream-projects).
 Where it must change, the change is made in place and written as the
 code it would be upstream, so NetBSD or the original project could take
 it unchanged:

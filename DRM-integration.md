@@ -57,8 +57,8 @@ requirements* — what NetBSD had to solve — not as patches to carry.
 ## The model: pristine `dist/`
 
 1. **`dist/` is byte-identical to an upstream Linux tag.**  It is never
-   edited.  `tools/verify-dist` checks it (including that no extra
-   files crept in).
+   edited.  `tools/import/vendor verify` checks it (including that no
+   extra files crept in).
 2. **Adaptations go, in order of preference:**
    1. into the **Linux compatibility layer**
       (`sys/external/bsd/common/include/linux`,
@@ -167,8 +167,9 @@ Every stub says why in a comment, and the compat layer's
 
 ## What is imported
 
-The mapping from upstream paths to `dist/` lives in `tools/paths`, read
-by both `tools/import` and `tools/verify-dist`:
+The mapping from upstream paths to `dist/` is the `[paths]` table of
+`import.conf`, read by `vendor import` and `vendor verify`; the main
+entries:
 
 | Upstream | `dist/` |
 |---|---|
@@ -204,19 +205,18 @@ repository, not Linus's tree:
 git -C $LINUX fetch --no-tags \
     https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git tag vX.Y.Z
 
-git switch vendor/linux-drm
-cd sys/external/bsd/drm2
-tools/import $LINUX vX.Y.Z
-tools/verify-dist $LINUX vX.Y.Z
-git add -A dist
-git commit -m 'Import drm from Linux vX.Y.Z (commit <id>) as pristine source.'
-git tag linux-drm-vX.Y.Z
-git switch <working branch>
+tools/import/vendor import -s $LINUX sys/external/bsd/drm2 vX.Y.Z
 git merge --no-ff linux-drm-vX.Y.Z
+git commit --amend -- sys/external/bsd/drm2/import.conf
+tools/import/vendor generate sys/external/bsd/drm2
 ```
 
-Then regenerate the build lists, fix the compat layer and glue, and
-update the `Current import` line in `drm2/README`.
+`vendor import` writes the import commit and its tag without touching
+the work tree, and records the new tag in `import.conf`.  Then fix the
+compat layer and glue, check with `vendor verify` and `vendor generate
+-c`, and update the `Current import` line in `drm2/README`.  The whole
+procedure, and what each tool does, is in
+[Importing upstream projects](Importing-upstream-projects#a-new-linux-drm-release).
 
 ## Build lists: the Kbuild reader
 
@@ -332,18 +332,22 @@ NetBSD's 5.6 import already contained a few GPL-tagged files, mostly
 never compiled (selftests, ast, r128, i810).  Two were built:
 `intel_acpi.c` and `drm_agpsupport.h`.
 
-aiBSD's policy: GPL-only files may be built, but deliberately — listed
-in an allowlist checked by `tools/license-check`, and kept behind a
-build switch so GPL-free kernels can be built without them.  BSD
+aiBSD's policy: GPL-only files may be built, but deliberately — the
+generated build lists mark each one, behind a build switch
+(`MKDRM_GPL`, `options DRM_NO_GPL`) so GPL-free kernels can be built
+without them.  BSD
 replacements, written from documented behaviour, are preferred over
 time (`drm_managed` first).  GPL obligations attach to whoever
 distributes binaries; mixing GPL modules with CDDL code (ZFS, DTrace)
 is a grey area to keep in mind.
 
 ```sh
-find dist -name '*.[ch]' | tools/license-check -s      # survey
-tools/license-check -a allowlist $(compiled files)      # enforce
+find dist -name '*.[ch]' | tools/import/vendor license -s .   # survey
+tools/import/vendor kbuild -g . drmkms       # GPL-only sources, fallbacks
 ```
+
+How files are classified is in
+[Importing upstream projects](Importing-upstream-projects#licenses).
 
 ## Rust drivers
 
