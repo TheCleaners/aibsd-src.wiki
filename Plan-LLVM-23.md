@@ -197,7 +197,8 @@ x86_64 comes first, then aarch64 and i386.
    The sanitizers register their atexit handlers as
    `__cxa_atexit(f, NULL, NULL)`, which is how the C++ ABI defines
    atexit (3.3.6.3); libc accepts a null handle, where NetBSD's
-   asserts.  asan, tsan, msan and the fuzzer on asan need ASLR off for
+   asserts, and runs such a handler when the object it lies in is
+   unloaded (as FreeBSD does), not at exit in unmapped code.  asan, tsan, msan and the fuzzer on asan need ASLR off for
    the program, as upstream's NetBSD port does: their shadow and
    application ranges are fixed.  The object every such program links
    (clang's `asan_static`, `tsan` and `msan` archives, GCC's
