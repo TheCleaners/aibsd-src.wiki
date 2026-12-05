@@ -1,6 +1,6 @@
 # Roadmap
 
-**Draft for review.**  The plan of record for aiBSD as a whole: what
+The plan of record for aiBSD as a whole: what
 to build, in what order, and why that order.  Per-area plans (such as
 [Plan: files, mmap, memory, attach](Plan-files-mmap-memory-and-attach))
 sit under it and detail one milestone each.
@@ -47,14 +47,15 @@ them too.
 
 ## Where things stand
 
-From a source survey and test runs on NetBSD-current (amd64), late 2026.
+From a source survey and test runs on NetBSD-current (amd64), late 2026,
+updated as milestones land.
 
 | Area | State |
 |---|---|
 | GNU toolchain | GCC 14.4 (16.x current), binutils 2.46, gdb 17.1: maintained, partly mechanized (`mknative-gcc`) |
-| LLVM | a 2021 snapshot (13), hand-maintained glue; compiler-rt from 2016/2019; no lld, lldb, libunwind, libc++abi, clang tools |
+| LLVM | 13 (a 2021 snapshot) on trunk, hand-maintained glue; no lld, lldb, libunwind, libc++abi, clang tools.  LLVM 23 under way (T1): imported pristine, host tools built from generated Makefiles |
 | Userland imports | current (OpenSSL 3, OpenSSH 10, SQLite, xz, zstd, libarchive, unbound, ACPICA) |
-| libc | no futex use, so no robust or process-shared mutexes, and libc++'s `atomic::wait` loses wakeups; missing POSIX 2024 clock waits, C23 headers and functions, `uselocale`, several common Linux names |
+| libc | robust and process-shared mutexes, condition variables, rwlocks and barriers on futexes, and the POSIX 2024 clock waits (C1); `uselocale` (C2a); still missing C23 headers and functions and several common Linux names (C2) |
 | libm | mostly under 1 ulp, several 1–3 ulp; x87 `acos` loses up to 2^18 ulp near 1 (reported) |
 | Locale data | old; differs from what current software expects |
 | Kernel: CPU | AVX-512, SMAP, x2APIC, microcode; not AMX, CET, PKU, LA57, hybrid cores |
@@ -62,6 +63,7 @@ From a source survey and test runs on NetBSD-current (amd64), late 2026.
 | Kernel: scheduling | 4BSD (default) or M2, chosen at compile time; knows SMT and packages, not shared caches, core ranking or hybrid cores; no balancing between busy CPUs; no `sched` probes, and no tests beyond the POSIX calls |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
 | Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6, old ZFS port |
+| File systems | ext2fs reads ext4's extents but writes none of ext4's current features, so volumes made by today's Linux installers mount read-only; no journal replay, no fscrypt, no btrfs or XFS |
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
 | Disk encryption | cgd; no LUKS format, no VAES |
 | Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no RDMA |
@@ -254,6 +256,16 @@ The order follows from a few hard dependencies:
   a persistent record of fatal errors (the panic log); the memory
   decoding is per memory controller, so it follows the platforms the
   workstation targets.
+- **Toolchain alternatives** (T6) need the versioned installs of T1
+  and T2; the compatibility set for the previous LLVM's libraries
+  starts with the first LLVM update after 23.
+- **Linux disks** (I1): fscrypt needs HKDF and fast hashes (I2);
+  LUKS2 under LVM needs dm(4)'s targets as they are, thin and cache
+  volumes need more.
+- **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
+  first; kernel TLS and NIC offload need the common crypto interface.
+- **Recovery** (H1) needs the panic log, CTF for every kernel object,
+  and netcons (done).
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
@@ -267,7 +279,8 @@ its own plan page when it starts.
 
 ### Phase 0 — Foundations
 
-- **F2 Test machinery**: upstream test suites against the VM, the
+- **F2 Test machinery** (harness done; the conformance run is one bulk
+  item, still open): upstream test suites against the VM, the
   libm probe, and a known-failures list per suite.  The harness now;
   compiler-rt's and lld's suites run with T1, GCC's with T2, never
   against the old compilers; CI images per preset (with modules) once
@@ -282,18 +295,19 @@ its own plan page when it starts.
   libc-test's style (offered back to libc-test), and ATF tests per new
   function from the standard's text, with FreeBSD's tests where the
   code comes from FreeBSD.
-- **C1 Futex foundation**: libc wrappers for the kernel's existing
+- **C1 Futex foundation** (done): libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
   clock-selectable waits ([plan](Plan-Futex-foundation)).
-- **C2a What the toolchains detect**: the libc functions the
+- **C2a What the toolchains detect** (done): the libc functions the
   configure scripts of libc++, libstdc++ and compiler-rt look for and
   do not find today (`uselocale` among them), taken from those
   scripts; done before T1 and T2 so that LLVM 23 and GCC 16 configure
   with them ([plan](Plan-Toolchain-detected-functions)).
-- **F1 Import machinery**: one generator framework (DRM's Kbuild
-  generators are the model; steps 1-2 done) with a component model — components, dependencies,
-  presets — used by every large import ([plan](Plan-Import-machinery)).
+- **F1 Import machinery** (done): one generator framework (readers for
+  Kbuild, CMake and meson, one make emitter) with a component model —
+  components, dependencies, presets — used by every large import
+  ([plan](Plan-Import-machinery)).
 - **C2 Library additions** (the rest; it continues alongside T1 and
   T2), plain C that any compiler builds: C23
   (`strfrom*`, `free_sized`, missing libm functions from FreeBSD's
@@ -318,8 +332,10 @@ its own plan page when it starts.
 - **T2 GCC 16**, as first-class as LLVM and alongside it: import
   mechanized like the others, with the wider component set (libatomic,
   libgccjit, OpenMP offload).  GCC 15 made C23 the default and GCC 16
-  C++20, so the work starts on GCC 14 with `-std=gnu23` builds of base
-  that find and fix the code C23 breaks; the fixes go upstream.
+  C++20, so the work starts by making base's own code C23-clean: a
+  `-std=gnu23` build with the GCC 14 in the tree only finds the
+  fallout, the fixes are to base's code (and go upstream), and nothing
+  is written for GCC 14 itself.
 - **T6 Toolchain versions side by side, and alternatives**: each
   major version of LLVM or GCC in its own tree
   (`/usr/lib/llvm-23`, `/usr/lib/gcc-16`; pkgsrc's under its prefix,
@@ -376,6 +392,13 @@ its own plan page when it starts.
   group, jail-like container or NVMM guest; the scheduler places
   same-cookie work to fill units and measures the idle it costs.
 - **K3 evdev**, after FreeBSD's.
+- **W1 Post-quantum, first steps** (urgent since the December 2026
+  advice; small): wg(4)'s pre-shared key changeable on a live peer
+  (a set-peer ioctl and `wgconfig set peer ... preshared-key`), so a
+  daemon can renew it from PQ key exchanges; the inventory of what in
+  base still negotiates or signs classically
+  ([above](#storage-and-networking-gaps)).  Kernel signatures with
+  ML-DSA and SLH-DSA come with B3.
 
 ### Phase 2 — The desktop
 
@@ -417,13 +440,33 @@ its own plan page when it starts.
 - **K9 Tickless timekeeping**: no periodic tick on idle CPUs, timers
   programmed one-shot to the next event, so that CPUs reach and stay
   in deep idle states; with P1, which needs long idle for s0ix.
+- **I1 Linux disks**: the disks a workstation shares with Linux, in
+  the order installers make them.  ext4 read-write (FreeBSD's ext2fs
+  feature code: extents, `metadata_csum`, `meta_bg`, ported into
+  NetBSD's, which shares its lineage); fscrypt in the kernel (v2
+  policies, the key ioctls, HKDF-SHA512) with the metadata of the
+  common fscrypt tool and a PAM module that unlocks at login; LUKS2 in
+  cgdconfig, and LUKS2 under LVM under ext4 (dm(4) has linear, stripe,
+  mirror and snapshot targets); jbd2 journal replay; then an
+  assessment of btrfs and XFS, and the rest of ext4's features.
+  `O_DIRECT` on ext2fs on the way.
+- **I2 Crypto at full speed**: VAES and VPCLMULQDQ paths for AES-XTS
+  and GCM (and the AVX-512 state saved for them in kernel FPU use),
+  SHA-NI and the ARMv8 hash instructions chosen per CPU as AES is,
+  alongside I1, whose cgd and fscrypt use them; then a per-I/O crypto
+  service shared by cgd and fscrypt, open to inline-encryption
+  hardware.
 
 ### Phase 3 — Developer platform and buses
 
 - **T3 Developer tools**: lldb (with the kernel debugging work it
   needs), clangd and clang-tidy, current sanitizers.
 - **T4 Profiling**: a perf-class profiler over tprof, DTrace and
-  lockstat; then PGO, AutoFDO and BOLT.  Before it, one `libctf`:
+  lockstat; then PGO, AutoFDO and BOLT.  DTrace's own gaps first: the
+  pid provider (fasttrap) for user-space probes, the types of kernel
+  globals in D (libdtrace matches `/dev/ksyms` symbols to the kernel's
+  CTF by position, which the sorted symbol table breaks), and the io
+  provider's translators.  Before it, one `libctf`:
   DTrace moves to the CTF tools' library and osnet's copy goes
   ([Backlog](Backlog#build-tooling)).
 - **K2 IOMMU** (Intel VT-d, AMD-Vi), integrated with bus_dma and a
@@ -477,9 +520,29 @@ its own plan page when it starts.
     through the persistent panic log ([Backlog](Backlog) item 11:
     ERST, an EFI variable, the BMC's event log), and BERT's record of
     the previous boot's fatal error read and reported at attach.
+  - **PCIe AER** (K4) reports through the same path: errors counted
+    per device, a device reset on fatal ones, the driver told.
   - Testing: APEI's EINJ error injection where firmware offers it,
     the banks' injection registers on AMD, and QEMU's `mce` monitor
     command for the handler paths in the VM.
+- **N1 Network throughput**, in the order of the
+  [gaps above](#storage-and-networking-gaps): `NET_MPSAFE` on by
+  default and what breaks fixed; software receive coalescing; TSO end
+  to end, UDP segmentation offload, per-CPU transmit queues,
+  socket-buffer autotuning and pacing; zero-copy send.  With it, the
+  bnxt(4) driver from OpenBSD's, for 25–200 Gb/s adapters.
+- **H1 Recovery**: the system mending what it can and telling what it
+  cannot.  Reflexes in the kernel first: drivers that reinitialize
+  after a hardware fault (as rge(4) does), failed attaches that clean
+  up so that a reload or rescan can try again, watchdogs.  Then a
+  structured ddb (machine-readable output, structures printed by
+  their CTF types) driven from another machine over netcons, which
+  helps crash triage on the test machines and can start earlier.
+  Later stages (a crash kernel in reserved memory that reads the dead
+  kernel's memory by type; a statically partitioned supervisor beside
+  the system, with an agent that can freeze, inspect and reset) are
+  Phase 4.  Needs the persistent panic log, CTF throughout (T4's
+  `libctf`) and K10's records.
 - **B1 EFI boot**: an opt-in kernel that is its own EFI program (a
   PE/COFF header and a stub doing efiboot's work, from efiboot's code,
   not Linux's GPL stub), for firmware or another boot manager to start
@@ -529,6 +592,16 @@ its own plan page when it starts.
 - **C4 Locale data** from current CLDR.
 - **K6 User superpages**, **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
   **K8 AMX state**, OpenZFS.
+- **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;
+  one crypto interface choosing per request between the CPU and an
+  engine (current QuickAssist, AMD's CCP); inline TLS and IPsec on
+  NICs that have it; a kernel QUIC transport for SMB and NFS over
+  QUIC.  **N3 RDMA**: verbs, `rdma_cm`, a software RoCE device for
+  testing, and the bnxt and mlx5 RDMA sides.
+- **G5 GPU drivers beyond amdgpu**: radeon on older AMD GPUs, nouveau
+  (and watching whether NVIDIA's newest GPUs need nova, which is
+  Rust), Intel's i915 and xe, and the Arm GPU drivers on evbarm; each
+  on the DRM port's interfaces, with its own real-hardware testing.
 - **G4 GPU compute**: a compute interface for amdgpu (as Linux's KFD),
   then OpenMP offload (liboffload) and SYCL on it.
 - **C5 Containers and application bundles**: run a plain NetBSD (or
@@ -565,8 +638,9 @@ its own plan page when it starts.
 - **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
   to 1.9.9, GPL since 2.0, which as a separate program does not touch
   the system's licensing), platform drivers from OpenBSD's (ISC), the
-  GPU from Asahi's Rust DRM driver behind `MKDRM_GPL`; HWASan uses the
-  CPUs' top-byte-ignore.
+  GPU from Asahi's Rust DRM driver behind `MKDRM_GPL`, which brings
+  kernel Rust support (opt-in, `MKRUST`, amd64 and aarch64 only); HWASan
+  uses the CPUs' top-byte-ignore.
 
 ## Open questions
 
@@ -575,8 +649,10 @@ its own plan page when it starts.
   ([plan, item 13](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
 - Whether D-Bus and the Wayland stack live in base or in pkgsrc, and
   likewise for Flang, MLIR and GCC's other front ends.
-- How far to follow upstream LLVM and GCC: each stable series (23.x,
-  16.x), or each release as it lands.
+- How far to follow upstream LLVM and GCC: each point release of the
+  current series is followed (LLVM 23.x); open is when to move to the
+  next major (on its first release, or on its first point release),
+  and the same for GCC 16.x.
 - Whether the scheduler needs a fairness-based policy (EEVDF, from
   the published algorithm) beside 4BSD: decided by the K1 baseline of
   latency under load and missed frames, measured against Linux on the
