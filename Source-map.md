@@ -762,8 +762,8 @@ See [CTF](CTF-type-data-for-DTrace).
   stop at the kernel's reserve, which can lie above the page daemon's
   minimum (`uvmexp.freemin`); a test that must push free memory below
   it has to use the reserve.
-- **trunk `drm2/ttm/ttm_bo_vm.c`** (`git show trunk:...`) — the 5.6
-  port's TTM `pgo_fault`: reserve the buffer (dropping all locks and
+- **The 5.6 port's `drm2/ttm/ttm_bo_vm.c`** (removed; in the history
+  before the Linux 7.3 port) — its TTM `pgo_fault`: reserve the buffer (dropping all locks and
   returning `ERESTART` if it must sleep), `pmap_enter` each page,
   `pmap_update`, unlock.  A worked example of the contract above.
 - **Linux 7.3 `drm_drv.c`, `drm_stub_open()`; `drm_file.c`,
@@ -986,8 +986,9 @@ See [CTF](CTF-type-data-for-DTrace).
   interlock/wait-queue arguments.
 - **`drm2/include/drm/drm_wait_netbsd.h`** — `DRM_SPIN_WAIT_*` macros
   used by NetBSD-side code.
-- **`drm2/pci/drm_pci.c`** — establishes PCI interrupts for drivers at
-  `IPL_DRM` (= `IPL_VM`, `drm_irq_netbsd.h`).
+- **`drm2/linux/linux_irq.c`** — `request_irq` establishes PCI
+  interrupts at `IPL_VM` (`pci_intr_establish_xname`); `IPL_DRM` in
+  `drm_irq_netbsd.h` is the same level.
 - **`drm2/linux/linux_pci.c`, `pci_iomap()`** — memory BARs only,
   `bus_space_map(LINEAR | flags)` and `bus_space_vaddr()`.
 - **`drm2/linux/linux_firmware.c`** — firmware directory = NetBSD

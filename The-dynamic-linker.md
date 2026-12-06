@@ -43,7 +43,7 @@ is set up: no library is mapped, and the dynamic linker has not even
 relocated itself.
 
 The kernel reads ELF *notes* while it loads the program (see [ELF
-notes](#elf-notes-the-kernel-reads-them)); the dynamic linker reads
+notes](#elf-notes-the-kernel-reads)); the dynamic linker reads
 none.  It reads the program headers that matter at run time:
 `PT_DYNAMIC`, `PT_TLS`, `PT_GNU_RELRO`, `PT_PHDR` and `PT_INTERP`
 (`_rtld_digest_phdr` in `headers.c`).

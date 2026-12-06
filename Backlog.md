@@ -31,8 +31,6 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 
 | # | Change | Without it | Revisit when |
 |---|---|---|---|
-| 1 | Per-page cache attributes (x86) | **done** (M0) |  |
-| 2 | Memory reclaim hooks for shrinkers | **done** |  |
 | 3 | userptr: MMU notifiers and page pinning in UVM | no GPU buffers on process memory (Vulkan external memory, compute) |  |
 | 4 | In-kernel eventfd | no syncobj eventfd signalling |  |
 | 6 | Runtime power management; hybrid graphics ([Roadmap P1](Roadmap#phase-2--the-desktop)) | idle GPUs stay powered; no GPU switching on dual-GPU laptops; D3cold is D3hot |  |
