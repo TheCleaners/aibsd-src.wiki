@@ -111,6 +111,17 @@ directory that gets compat files therefore needs a `compatx11dir`
 entry of its own, or its files land under the wrong prefix.  Entries
 with `takecompat=<abi>` exist only in the compat ABI.
 
+The prefix must also be in the **same set**.  When the tarballs are
+made, `distrib/sets/maketars` runs `makeflist` for each set on its
+own, and the expansion sees only that set's compat directories.  So
+every set that holds compat files names the directory they hang
+under as `compatx11dir` (`compatdir`), even when another set already
+lists it: `xdebug/mi` and `xserver/mi` each list `./usr/X11R7/lib`,
+and `debug/shl.mi` lists `./usr/libdata/debug/usr/lib/llvm-23/lib`.
+A set without it gets no prefix match, and its entries come out as
+`i386/./usr/...`.  `checkflist` does not catch this, because it
+expands all lists together; `makeflist` run for the one set does.
+
 The compat directories themselves are in
 `etc/mtree/NetBSD.dist.xcompat.in` (`@ARCH_SUBDIR@` is replaced by
 the ABI), including the debug-file tree under `/usr/libdata/debug`.
@@ -138,11 +149,19 @@ therefore built with `-Dsse2=false`; the compat build gets SSE2 from
 compiled with `-msse2 -mfpmath=sse -mstackrealign` regardless, which
 is safe because every processor those GPUs come with has SSE2.
 
-**The stack: 4-byte alignment only.**  The i386 ABI as NetBSD runs it
-keeps the stack aligned to 4 bytes, not 16: ld.elf_so's entry, signal
-delivery, new threads and `makecontext` all hand code a stack aligned
-to 4.  SSE spills use `movaps`, which faults on an address not
-aligned to 16.  The compilers differ:
+**The stack: 4-byte alignment only.**  NetBSD's i386 ABI guarantees
+a stack aligned to 4 bytes, not 16, and the kernel and loader keep
+exactly that: signal frames are aligned to `STACK_ALIGNBYTES32`
+(`sys/arch/amd64/amd64/netbsd32_machdep.c`, `STACK_ALIGNBYTES` on
+i386 itself), and ld.elf_so's `.rtld_start` passes the stack on as
+the kernel gave it.  Aligning these entry points to 16 would not
+help: 16 holds only if every function between the entry and the SSE
+code keeps it, and clang-built code (clang assumes 4 on
+NetBSD/i386), objects built for the 486, new threads and
+`makecontext` do not.  So code built with SSE realigns its own
+frame.  SSE spills use `movaps`, which faults on an address not
+aligned to 16, and the compilers differ in whether they realign
+unasked:
 
 - **clang** knows that NetBSD/i386's stack is aligned to 4, and a
   function that keeps SSE values on the stack realigns its own frame.
