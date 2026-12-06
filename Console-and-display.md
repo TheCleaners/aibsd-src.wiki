@@ -329,6 +329,61 @@ both paths.  The driver also offers every received frame to
 `netcons_input` before the stack sees it and calls `netcons_intr` at
 the end of its interrupt handler, with no locks held.
 
+**On USB Ethernet** (`sys/dev/usb/usbnet.c`).  The hooks live in
+usbnet, the framework under ure, axen, cdce and the other USB
+Ethernet drivers, so all of them carry the console.  A USB adapter is
+not a ring of descriptors the CPU can fill: a frame goes out as a
+transfer on the device's bulk TX pipe, completed by the host
+controller's interrupt, and frames come in as completions of transfers
+queued on the RX pipe.  That changes each part of the contract:
+
+- **Transfers of its own.**  usbnet allocates eight transfers on the
+  TX pipe for the console when the interface comes up, beside the
+  interface's own transmit chain, with a busy bit each.  A frame is
+  copied into one mbuf kept for the purpose and prepared by the
+  driver's `uno_tx_prepare`, exactly as an ordinary frame, so every
+  driver's framing (headers, padding) applies unchanged.
+- **Two ways of sending.**  Normally (`netcons_forcing()` false) a
+  frame is queued like any other transfer, which takes adaptive locks
+  in the USB stack.  So a send from interrupt context, from under a
+  spin lock (printf holds one), or while the TX or bus lock is held
+  returns `EBUSY`, and the text goes out a moment later from netcons'
+  retry callout.  In ddb and after a panic the other CPUs are stopped
+  and interrupts cannot be relied on, so the send *polls*: it switches
+  the bus to polling (`usbd_set_polling`), queues the transfer, and
+  calls `usbd_dopoll` until the transfer completes, for at most 200 ms.
+  `nco_poll` does the same without sending, which is how received
+  frames reach netcons while ddb waits for input.
+- **Polling without the TX lock.**  Polling runs every completion the
+  controller has, the interface's own transmit completions included,
+  and their handler (`usbnet_txeof`) takes the TX lock.  A forcing send
+  therefore does not take that lock itself, or it would deadlock with
+  its own poll whenever ddb was entered while the interface was
+  sending.  `usbnet_txeof` in turn only tries for the lock while
+  forcing and goes on without it: its owner may be a thread that ddb's
+  entry preempted and that cannot run again until ddb returns, and
+  nothing else runs meanwhile.
+- **The bus lock after a panic.**  Outside ddb, switching to polling
+  takes the bus lock.  After a panic that lock may belong to a stopped
+  CPU or to the interrupted USB code itself, so the send first tries
+  it and gives up (`EBUSY`) if it is held, rather than hang the panic.
+- **Stuck transfers.**  No transfer timeout runs while polling, so a
+  polled transfer not seen complete in time would keep its slot for
+  good.  It is marked stuck; the next normal send, with the locks
+  available again, aborts it and so gets the slot back.
+- **Input from a soft interrupt.**  usbnet offers every received frame
+  to `netcons_input` first (in `usbnet_enqueue` and `usbnet_input`,
+  called from the receive transfer's callback).  The command it may
+  carry (`ddb`, `reset`) cannot be acted on there: the RX pipe starts
+  its next transfer only after the callback returns, so ddb entered
+  inside the callback would never receive another frame, and its
+  console would take no input.  So usbnet schedules a soft interrupt
+  of its own that calls `netcons_intr` with no locks held, after the
+  callback has returned.  Inside ddb, netcons' input routine calls
+  `netcons_intr` itself.  The same limit applies to any break or panic
+  that happens inside a receive callback: its input path is the
+  stopped pipe, and ddb then needs another console's keyboard.
+
 **Commands.**  netcons accepts commands in UDP datagrams to port 6666,
 handled in the driver's interrupt handler, so they work while soft
 interrupts, the network stack or the scheduler are stuck: `ping`,

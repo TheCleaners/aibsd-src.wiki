@@ -228,13 +228,16 @@ Also in Part III (unnumbered so the numbering below stays stable):
   - libsa; network boot that adapts (RFC 6298 retransmission timeout,
     Karn's rule, AIMD read sizes, IP reassembly); compressed kernels
     without rereading; efiboot sharing the network with the firmware
-    (TPLs, timer events, TSC clock); the UEFI text console
+    (TPLs, timer events, TSC clock); which interface the kernel boots
+    from (bus address, then MAC address for USB adapters); the UEFI
+    text console and its accent colour; reading boot.cfg
 - **[The console: wscons, vcons, genfb and DRM](Console-and-display)** [written]
   - the layers, tty window size and `SIGWINCH`, resizing in place,
     drmfb and the DRM console client; at boot, from the firmware's
     framebuffer to DRM (early console, match priorities, probe after
     root, takeover and give-back); the network console (output as
-    UDP from the printing context, signed commands)
+    UDP from the printing context, signed commands, polled USB
+    Ethernet in ddb)
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 

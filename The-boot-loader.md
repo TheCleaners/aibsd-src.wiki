@@ -156,9 +156,47 @@ against the firmware's `Stall()` (20 ms); `getmsecs()` derives
 milliseconds from the same count.  That clock is what lets libsa use
 `LIBSA_NET_MSEC`.
 
-**The network interface for the kernel.**  efiboot reports to the
-kernel which interface it booted from, by its PCI location
-(`btinfo_netif`), so the kernel can mount its root over the same one.
+## Which interface the kernel boots from
+
+A kernel booted over the network mounts its root over the network,
+and it has to pick the interface: the one the loader used, which is
+the one the firmware's DHCP answer came in on.  efiboot reports it in
+a `btinfo_netif` bootinfo record (`sys/arch/x86/include/bootinfo.h`,
+filled in `efinet.c`), and the kernel looks for it twice:
+
+- **By bus address, as devices attach.**  The record carries the PCI
+  bus, device and function from the firmware's device path for the
+  interface, in the BIOS's packed form.  `device_register` hands each
+  network device (and each virtio transport) to `device_pci_register`
+  (`sys/arch/x86/pci/pci_machdep.c`), which compares its PCI tag (and, booted
+  from UEFI, the tag of a PCI bridge right above it, which the firmware's
+  path may name instead) and marks a match as the boot device.  Bus addresses are known at attach time, before the
+  driver has done anything, and do not depend on which driver claims
+  the device.
+- **By MAC address, when the root is chosen.**  A USB network adapter
+  has no PCI address of its own: the firmware's device path runs
+  through the PCI host controller, then the USB ports, so the tag in
+  the record is the controller's, and no network device matches it.
+  So the record also carries the interface's link address
+  (`hwaddr`, with `hwaddr_valid`), and when no device matched by bus
+  address, `findroot` (`sys/arch/x86/x86/x86_autoconf.c`) compares it
+  with the link address of each attached network interface (`ifunit`,
+  `if_sadl`).  By then the drivers have read their addresses from the
+  hardware.
+
+Which MAC address to pass matters.  The Simple Network Protocol offers
+two: the *permanent* address, the hardware's own, and the *current*
+one, which firmware may have changed, as a dock does when it passes
+the laptop's address through to its own adapter.  A kernel driver
+reads the permanent one from the device, so efiboot passes that, and
+the current one only when the firmware leaves the permanent address
+empty.
+
+The record grew a field, so either side may be the older one.  The
+new field is appended, and the kernel reads it only if the record's
+length (`common.len`) covers it; an older kernel reads the fields it
+knows and ignores the rest.  This is the general rule for bootinfo
+records: append, and check the length.
 
 ## The UEFI text console
 
@@ -189,6 +227,29 @@ drawing into the GOP framebuffer.
   cells are not where assumed and the firmware's colour stays.  On a
   serial console the accent is an ANSI 24-bit colour sequence.
 
+  The split between libsa and the console follows libsa's usual
+  pattern of hooks.  libsa owns *what* is accented: the welcome text
+  (`bootcfg.c`) draws its flag between `sa_accent(1)` and
+  `sa_accent(0)`, and `twiddle()` its spinner character.  The console
+  code owns *how*: it sets the `sa_accent` pointer (`stand.h`) if it
+  can colour text at all, and a console that does not leaves it null,
+  so nothing changes there.  `accent=` takes a 24-bit `rrggbb` value,
+  `orange` (the default, `f26711`), one of the firmware's sixteen
+  colour names, or `off`.  A named colour is used as the firmware draws
+  it, with no repainting.
+
+## Reading boot.cfg
+
+`perform_bootcfg` (`sys/lib/libsa/bootcfg.c`) reads the whole file in
+one allocation of its size plus one, and parses it as `key=value`
+lines.  The size comes from `fstat`, whatever the file system put
+there, so the function checks it before trusting it: a file larger
+than the caller's maximum is refused with `EFBIG`, and so is a
+negative size, which a file system that leaves the attribute
+undefined can produce and which would otherwise become a huge
+allocation.  A loader that cannot read boot.cfg goes on with its
+built-in defaults.
+
 ## Try it
 
 - Boot over the network and watch the spinner: steady steps mean
@@ -202,7 +263,11 @@ drawing into the GOP framebuffer.
 (`readip`, reassembly), `nfs.c` (`nfs_readdata`, `nfs_rsize_adapt`),
 `cread.c` (history ring), `loadfile_elf32.c`, `twiddle.c`;
 `sys/arch/i386/stand/efiboot/`: `efinet.c` (SNP, TPL, timer events),
-`efigetsecs.c` (`getsecs`, `getmsecs`), `eficons.c`,
+`efigetsecs.c` (`getsecs`, `getmsecs`), `eficons.c` (accent),
+`sys/lib/libsa/bootcfg.c` (`perform_bootcfg`, the banner),
+`sys/arch/x86/include/bootinfo.h` (`btinfo_netif`),
+`sys/arch/x86/pci/pci_machdep.c` (`device_pci_register`),
+`sys/arch/x86/x86/x86_autoconf.c` (`findroot`),
 `Makefile.efiboot` (`LIBSA_NET_MSEC`, `NFSREAD_SIZE`);
 `share/man/man5/boot.cfg.5`.  RFC 6298 (TCP's retransmission timer);
 the UEFI specification (TPLs, `EFI_SIMPLE_NETWORK_PROTOCOL`,

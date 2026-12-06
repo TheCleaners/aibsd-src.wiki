@@ -432,7 +432,23 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `arch/i386/stand/efiboot/efinet.c` (shared SNP open,
   `RaiseTPL(TPL_CALLBACK)` around a request, `EVT_TIMER` waits),
   `efigetsecs.c` (RTC once + TSC calibrated with `Stall`),
-  `eficons.c` (backspace as `SetCursorPosition`; accent via GOP `Blt`).
+  `eficons.c` (backspace as `SetCursorPosition`; accent via GOP `Blt`:
+  `efi_brown_learn` takes the commonest non-black pixel of the first
+  inked cell, a grey gives up; cells 8×19, text area centred;
+  `efi_cons_set_accent`: `rrggbb`, `orange` = `f26711` default, the 16
+  names, `off`; serial: `\033[38;2;r;g;bm`).
+- **libsa accent hook** — `stand.h`/`twiddle.c` `sa_accent` (null:
+  no colour); `bootcfg.c` `banner_flag` wraps the flag;
+  `perform_bootcfg` refuses `st_size < 0` or above the maximum
+  (`EFBIG`; callers go on with defaults).
+- **Boot interface** — `x86/include/bootinfo.h` `btinfo_netif`
+  (`addr.tag` in BIOS form; appended `hwaddr[6]`, `hwaddr_valid`: check
+  `common.len`); `efinet.c` fills `PermanentAddress`, else
+  `CurrentAddress`; `x86/pci/pci_machdep.c` `device_pci_register`
+  matches the tag (or a ppb grandparent's under UEFI);
+  `x86/x86/x86_autoconf.c` `findroot` falls back to `if_sadl` of each
+  `DV_IFNET` device.  `nfs/nfs_boot.c` `nfs_boot_ifupdown`: fixed 3 s
+  for the link.
 
 ### Console
 
@@ -485,6 +501,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`dev/pci/if_rge.c`** — `rge_netcons_send` (own DMA buffers,
   `txq_ncbuf`, `sc_nc_busy`), `rge_netcons_poll`; ring indices under
   `sc_lock` in `rge_start`.
+- **`dev/usb/usbnet.c`, netcons** — `unp_nc_chain[8]` on the TX pipe,
+  `unp_nc_busy`/`unp_nc_stuck` bits; `usbnet_nc_send`: not forcing →
+  `EBUSY` in interrupt, under a spin lock or with TX/bus lock held;
+  forcing → no TX lock, `usbnet_nc_poll_enter` (bus lock tried unless
+  `db_active`), `usbd_dopoll` ≤ 200 ms, unfinished → stuck, aborted by
+  the next normal send; `usbnet_txeof` tries the TX lock when forcing;
+  `netcons_input` in `usbnet_enqueue`/`usbnet_input`, `netcons_intr`
+  from softint `unp_nc_si`.
 - **`arch/i386/stand/lib/exec.c`, `netcons_set()`; `bootmenu.c`;
   `efiboot/boot.c`** — the boot loader's `netcons` command and boot.cfg
   line, passed on as `struct btinfo_netcons` (`x86/include/bootinfo.h`).
@@ -857,6 +881,12 @@ See [CTF](CTF-type-data-for-DTrace).
   `libdtrace`'s ([Backlog](Backlog#build-tooling)).
 
 ## DRM compat layer (`sys/external/bsd/{common,drm2}`)
+
+- **`linux/linux_ww_mutex.c`, `ww_acquire_done_check`** — a lock
+  after `ww_acquire_done` by a context not already holding it:
+  `WARN_ONCE`, then acquired (Linux: `DEBUG_LOCKS_WARN_ON` in debug
+  kernels only).  amdgpu's dma-buf `move_notify` locks importers'
+  reservations with a done `drm_exec` context.
 
 - **amdgpu (Linux 7.3, MIT), memory as the CPU sees it** —
   `gmc_v10_0.c`, `gmc_v10_0_mc_init()` (`aper_base` = BAR 0, or the

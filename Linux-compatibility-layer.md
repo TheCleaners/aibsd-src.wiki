@@ -716,6 +716,18 @@ link speed) come with it.
   do not keep finding dying fences in the current list.
 - **`ww_mutex_trylock(lock, ctx)`**: since Linux 5.16 a successful
   trylock with a context joins it, as `ww_mutex_lock` would.
+- **`ww_acquire_done(ctx)`** ends a context's acquire phase: from
+  then on the caller says it only uses the locks it holds.  Linux
+  checks a later lock only in debug kernels, with a warning, and takes
+  the lock anyway, and drivers rely on that.  A buffer shared through
+  dma-buf (PRIME) is the case: during a command submission, after
+  `drm_exec` has marked its context done, amdgpu validates a buffer
+  another device has imported, which moves it, and its `move_notify`
+  callback locks each importer's reservation with the submission's
+  context, to tell that importer its mapping is stale.  So the compat layer warns once (`WARN_ONCE` in
+  `ww_acquire_done_check`, `linux_ww_mutex.c`) instead of asserting,
+  and acquires; an assertion there panicked on the first frame of
+  render offload (one GPU renders, another scans out).
 - **`raw_spinlock_t`**: NetBSD spin mutexes always spin, so it is
   `spinlock_t` under another name.
 - **`iosys_map`**: a buffer pointer that is either system memory or
