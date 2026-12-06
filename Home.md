@@ -302,9 +302,11 @@ Also in Part III (unnumbered so the numbering below stays stable):
 
 ## Part VI — Testing
 
-28. **Compile testing** [notes]
+28. **[Compile testing](Testing#compile-testing-while-code-does-not-build-yet)** [notes]
     - The syntax probe (`tools/probe`, temporary) and reading its output
-    - Cross-port kernel builds **[todo]**
+    - [Cross-port kernel builds](Testing#cross-port-kernel-builds)
+      [written]: single objects with another port's tools; sizes,
+      direct maps, headers; stale build directories
 29. **Unit tests** [notes]
     - ATF; rump kernels; private rump libraries and `rumpns_` symbols
       (`tests/dev/usb/t_hid`, `tests/dev/drm`)
@@ -312,10 +314,17 @@ Also in Part III (unnumbered so the numbering below stays stable):
     - Rump pitfalls: 2 vCPUs, no preemption, cached `curlwp`, implicit lwps
     - Writing stress tests that catch things
     - Host-side randomized harnesses
-30. **System tests** [notes]
-    - Booting a built image in the VM; running tests unattended;
-      collecting results over the serial console
-    - The dev VM: install once, copy and run tests over ssh
+30. **[System tests](System-tests)** [written]
+    - The automated run; the dev VM: install once, copy kernels,
+      modules and tests over ssh, clean reboots, a chroot for newer
+      userland
+    - Consoles for evidence: serial, netcons (boot loader settings,
+      per-machine logs, signed commands, ddb over netcons), QEMU's
+      monitor for a silent guest
+    - The image under test must match the tree: a check per piece
+    - Stress tests that exercise their path; event counters
+    - Real hardware booted diskless: shared system, per-machine
+      overlays, SSH first, clean boots
 31. **What each kind of test finds** [written]
     - Contracts, locking, randomized models, postconditions, stress
       loops, a second kernel, pmap stress, module loading

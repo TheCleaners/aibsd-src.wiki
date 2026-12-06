@@ -1,0 +1,235 @@
+# System tests
+
+*Part VI of the [system development guide](Home).  Compile and unit
+testing are in [Testing](Testing).*
+
+A system test runs the built system: a kernel booted on a virtual or
+real machine, with its modules, libraries and test programs installed,
+and the results read back from outside.  It finds what the other
+layers cannot.  That includes module linkage and loading, the boot
+loader's hand-over to the kernel, device attachment on real buses,
+and timing that a rump kernel's two virtual CPUs never produce.  It
+is also the slowest loop.  Most of this chapter is about two things:
+keeping that loop short, and making sure a result describes the build
+under test.
+
+## The automated run
+
+The check before pushing is a fully automated run.  A script builds
+the distribution, the test kernel and a live image.  The image's
+`rc.local` runs the requested test directories when a trigger file
+exists.  It prints the results between marker lines on the serial
+console and powers the machine off.  The script writes the image over
+the disk of a **dedicated, disposable** VM and boots it.  It then cuts
+the results out of the serial log.  It refuses any VM that is not
+marked disposable, so a VM used for interactive work is never wiped.
+A run takes about a minute after the build.  The VM itself is
+described in [Building](Building#the-test-vm).
+
+## The dev VM: install once, then copy
+
+Between full runs, a persistent VM keeps its installation, and only
+the pieces under test change.  It is installed once from an image
+built from the tree, with sshd and a root key.  After that:
+
+- **A kernel** goes in under a new name (`/netbsd.test`) with a
+  boot.cfg(5) menu entry of its own (`menu=...:boot netbsd.test`).
+  The previous kernel stays as `/netbsd.prev` with its own entry.  A
+  kernel that does not boot then costs one menu choice, not a
+  reinstall.
+- **Modules** go to `/stand/<machine>/<osrelease>/modules/<name>/`,
+  over the old ones; keep the old file next to it if it may be needed.
+- **Test programs and libraries** are copied with `scp` and run over
+  `ssh`.  `atf-run | atf-report` runs a whole directory (the image has
+  no kyua), and `./t_prog case` runs one case.  The results come back
+  as text on the host, so a script can check them without anyone
+  watching a console.
+
+Each install is followed by a **clean reboot** (`shutdown -r now`).
+A module loaded before the install stays in memory until it is
+unloaded or the machine reboots.  A library already mapped by a
+running daemon also stays the old one.  Only a fresh boot runs
+exactly what is on the disk.
+
+A **chroot** holds a newer userland without reinstalling the base,
+for example a Mesa or libdrm build with its programs.  Unpack it into
+a directory and give it device nodes (`mount -t null /dev
+<dir>/dev`).  Then run the programs inside with `chroot <dir>`.  The
+chroot shares the running kernel, so it tests the new userland
+against the kernel installed in the VM.  It suits userland that is
+ahead of the base system's, but not a userland that needs a different
+kernel interface.
+
+Long runs are started detached (`nohup ... > log 2>&1 &`), and the
+log is collected later.  A dropped ssh session then does not kill the
+test, and the host is not blocked waiting for it.
+
+## Consoles: collecting evidence
+
+When the system under test hangs or resets, whatever it printed last
+is the evidence.  Logs copied by a user-space process stop at the
+first hang.  The console has to get the text out by itself.
+
+- **Serial.**  A UART is polled, works with interrupts off, and the
+  other end logs everything.  A VM's serial port goes to a log file on
+  the host.  On a real machine it needs a port and a cable.  For the
+  boot setting and what ddb prints there, see
+  [Debugging the kernel](Debugging-the-kernel#on-a-serial-console).
+- **netcons(4), the network console.**  It sends each console line in
+  a UDP datagram from the printing context, without the network
+  stack, so its output survives hangs that stop everything else.
+  Its mechanism is described in
+  [The console](Console-and-display#the-network-console-output-that-survives-a-hang).
+  For testing, three of its properties matter:
+  - *Configuration comes from the boot loader.*  A `netcons` line in
+    boot.cfg goes to the kernel unchanged in a `BTINFO_NETCONS`
+    bootinfo record: the receiving host, its Ethernet address and the
+    public key that signs commands.  Without the record the kernel
+    broadcasts and refuses every command.  A loader too old to pass
+    the record produces exactly that, whatever boot.cfg says.
+  - *The receiver keeps one log per machine.*  Every datagram starts
+    with the sender's Ethernet address, a sequence number and a nonce
+    that is new each boot.  A small receiver on the host appends the
+    text to a file named after the address.  It writes a marker line
+    when the sequence number starts over (a new boot), and notes gaps
+    in the sequence (lost datagrams).  One file then holds a machine's
+    boots in order, and each boot is easy to find.
+  - *Commands are signed.*  `ping`, `ddb`, `input <text>` and `reset`
+    arrive in datagrams signed with a private key the host keeps.
+    Each command names the current boot's nonce, taken from the log,
+    and a sequence number larger than the last one accepted.  The
+    kernel handles them in the network driver's interrupt handler, so
+    they work while the scheduler or the network stack is stuck.
+
+### Looking at a hang through netcons
+
+A machine that stops printing but still takes interrupts can be
+examined without touching it.  `ddb` enters the kernel debugger, and
+`input <text>` types a ddb command.  Its output comes back through
+netcons, which polls the interface itself while ddb runs.  The
+commands to start with are the ones in
+[Debugging the kernel](Debugging-the-kernel#the-commands-that-matter):
+
+- `ps /l`, the LWPs with their state and CPU;
+- `show all tstiles`, who waits for which lock, and the holder;
+- `bt/a <lwp>` for the stuck threads;
+- `machine cpu <n>` and `bt`, for what each CPU was doing.
+
+`input sync` then writes a crash dump for a closer look, and `reset`
+restarts the machine if ddb itself is stuck.
+
+### When a VM's guest is silent
+
+A guest that prints nothing and answers nothing can still be read from
+the host.  QEMU's monitor (`virsh qemu-monitor-command <vm> --hmp
+'<command>'` under libvirt) shows the virtual CPUs' state:
+
+- `info registers -a` prints every vCPU's registers.  Repeated a few
+  times, a RIP that stays inside one small range is a CPU spinning
+  there.  Look the address up in the kernel's symbol table with
+  `nm -n netbsd.gdb`, or turn it into a source line with `addr2line`
+  ([Debugging the kernel](Debugging-the-kernel#from-an-address-to-a-source-line)).
+- `x /16i <addr>` disassembles guest memory at an address, for a quick
+  look at the loop.
+- `virsh inject-nmi <vm>` delivers an NMI.  If no NMI handler claims
+  it, the kernel enters ddb ([NMIs](Debugging-the-kernel#faults-double-faults-and-nmis)),
+  and the serial console or netcons shows it.
+
+## The image under test must match the tree
+
+A system test reports on whatever is installed, and every installed
+piece comes from its own build: the boot loader, the kernel, each
+module, each library, each program.  If one piece is stale, a bug the
+tree has already fixed still shows up, and the test reports it as a
+live bug.  Mismatches of this kind are common:
+
+- a DTrace module (fbt) built before the CTF format version the
+  kernel's data now uses.  It rejects every type with "invalid CTF
+  kind", and DTrace's type data looks broken;
+- a boot loader older than its netcons support.  It does not pass the
+  `BTINFO_NETCONS` record, so the kernel broadcasts and refuses
+  commands, and the netcons settings look ignored;
+- a userland library (libdtrace) older than a lexer fix.  Probe
+  argument types show as "(unknown)", and the kernel's type data is
+  blamed.
+
+The rule: **before trusting a system test result, check that each
+piece the result depends on comes from the tree being tested.**  The
+check differs by piece:
+
+| Piece | How to identify it |
+|---|---|
+| Kernel | `sysctl -n kern.version` gives the configuration, the build number and the date.  Compare them with `version` and `vers.c` in the kernel build directory. |
+| Boot loader | its banner prints its revision and build date (`sys/conf/newvers_stand.sh`).  Compare the installed loader file (on the EFI system partition, or the TFTP server for a network boot) with the build output by checksum. |
+| Modules, libraries, programs | they carry no build stamp.  Compare checksums: `cksum -a sha256 <installed>` against the file in the object directory. |
+| Loaded modules | `modstat` lists what is loaded.  A module loaded before the new file was installed stays the old one until the next boot. |
+
+When a message looks wrong, search the tree for it.  A message the
+tree no longer prints proves that the binary printing it is older
+than the tree.  Install scripts can also record each piece's checksum
+on the machine under test, so the check becomes one comparison.
+
+## Stress tests that exercise their path
+
+A stress test proves something only if the load goes through the
+code it claims to test.  Two traps:
+
+- **Output from a program is not console output.**  A program writing
+  to `/dev/console` goes through the console's tty and its device
+  driver.  A kernel `printf` goes through `cnputc`, which is the only
+  path that feeds netcons (`cn_tap`).  A transmit stress test for
+  netcons that writes from user space therefore never touches
+  netcons.  The real test sends signed `ping` commands while a bulk
+  transfer loads the interface.  Each `ping` is answered by a kernel
+  `printf` ("netcons: pong"), so every answer has crossed the
+  transmit path under load, and a missing answer is a lost one.
+- **A path that never runs passes every test.**  Event counters
+  (`evcnt(9)`, read with `vmstat -e`) show whether a path ran at all
+  and how often.  A new allocation or fallback path should come with
+  counters (the compat layer's kmalloc counts its fast path and its
+  fallback, for example).  A test then checks that the counters moved,
+  not only that nothing failed.
+
+## Real hardware over the network
+
+Real machines boot diskless from the build host with PXE.  The
+firmware fetches the boot loader over TFTP.  The loader reads
+boot.cfg and the kernel over NFS, and the kernel mounts its root over
+NFS ([The boot loader](The-boot-loader#which-interface-the-kernel-boots-from)).
+A machine then needs no disk, and a new kernel or userland is a copy
+on the host, not an install on each machine.
+
+- **A shared system with per-machine overlays.**  The host keeps one
+  system tree.  Each machine's root is an overlay: the shared tree
+  underneath, and a per-machine upper layer for its own `fstab`,
+  `rc.conf`, boot.cfg and module settings.  A file a machine has
+  changed lives in its upper layer and hides later updates of the
+  shared copy.  So updates are written through every machine's
+  merged root, by atomic rename, not into the shared tree alone.
+- **`/dev` at boot.**  The shared root holds no prepared device
+  nodes.  When `/dev/console` is missing, init runs `MAKEDEV -MM init`
+  (`mfs_dev()` in `sbin/init/init.c`), which mounts a memory file
+  system on `/dev` and creates the nodes there.
+- **SSH before anything risky.**  A GPU driver takes over the console
+  and may fail with the screen dark.  So the machine boots to a login
+  over the network first, and the GPU driver is loaded after that.
+  netcons and ssh stay usable when the screen is gone.
+- **Short boot menus.**  The default entry is the current kernel with
+  netcons.  The other entries are the current kernel without netcons,
+  single user (nothing extra loads), the previous kernel, and the
+  prompt.  Entries for experiments go once their work is in the tree.
+- **Test from clean boots.**  After a failed driver attach, the
+  machine is in a state no user reaches the same way.  Unloading and
+  reloading the driver there tests the failure, not the fix.  The
+  machine is rebooted clean, and the new build is loaded once.
+  Several fixes can share one boot when each has passed its own test
+  first.
+
+## See also
+
+- [Testing](Testing): compile coverage, unit tests in rump kernels,
+  the dev VM loop for unit tests, and what each kind of test finds.
+- [Debugging the kernel](Debugging-the-kernel): reading panics, ddb,
+  crash dumps.
+- [The console](Console-and-display#the-network-console-output-that-survives-a-hang):
+  netcons in full.

@@ -36,6 +36,51 @@ Also compile every compat-layer source after changing compat headers
 (`tools/probe -l` with the `file` lines of `linux/files.drmkms_linux`):
 header changes made for new code can break code that already worked.
 
+## Cross-port kernel builds
+
+Code that builds on amd64 can still break another port, and a full
+build of each port takes long.  The quick check compiles only the
+objects of interest, in a kernel build directory configured for that
+port, with that port's tool directory:
+
+```sh
+# once per port: its tools (build.sh -m evbarm -a aarch64 ... tools)
+$TOOLS_ARM64/bin/nbconfig -b $OBJ/compile/GENERIC64 -s $SRC/sys \
+    $SRC/sys/arch/evbarm/conf/GENERIC64
+cd $OBJ/compile/GENERIC64
+$TOOLS_ARM64/bin/nbmake-evbarm foo.o bar.o
+```
+
+`config(1)` writes the Makefile with the port's flags, options and
+include paths.  `nbmake-<machine>` runs make with the port's
+cross-compiler.  Naming single objects builds just those and their
+generated headers, which takes seconds.  The files must be part of
+the configuration: a source file appears in the generated Makefile
+only when the configuration selects its attribute or option (a compat
+layer file needs a configuration with a driver that uses it), and
+otherwise make has no rule for the object.  amd64, aarch64 and 32-bit
+armv7 together cover most of the differences that matter:
+
+- **Integer and pointer sizes.**  `long` and pointers are 32 bits on
+  armv7, so shifts by 32 or more, `%lu` for a `size_t`, and structure
+  sizes checked with `CTASSERT` all behave differently there.
+- **What the port maps.**  `PMAP_MAP_POOLPAGE` gives the kernel
+  address of any physical page only where the whole of RAM is mapped
+  directly: amd64 (`PMAP_DIRECT_MAP`, `sys/arch/x86/include/pmap.h`)
+  and aarch64 (`AARCH64_PA_TO_KVA`).  On 32-bit arm it covers only the
+  directly mappable part of memory (`pmap_map_poolpage()` asserts it),
+  and i386 has no direct map.  Code that maps arbitrary pages this way
+  needs another path on those ports, and only a build there shows
+  whether the macro is even defined.
+- **Headers per port.**  `<machine/...>` differs, and a declaration
+  that one port's headers pull in by accident is missing on another.
+
+A kernel build directory belongs to the configuration it was made
+from.  When files are removed from the tree, or a configuration file is
+deleted, an old build directory still lists the old files and fails on
+them.  Rerun `config` before trusting a failure from a build
+directory that has not been reconfigured since the tree changed.
+
 ## Unit tests in a rump kernel
 
 Pattern (modelled on `tests/dev/usb/t_hid`):
@@ -286,17 +331,11 @@ covered when each class has a test that could see it.
   `drmkms_linux`) checks module linkage — link sets, unresolved
   symbols — which no compile test sees.
 
-## Running the system tests
+## System tests
 
-A local script builds the distribution and sets, the test kernel's
-set and a live image whose `rc.local` runs the requested test
-directories when `/etc/aibsd-autotest` exists, printing results
-between `AIBSD-AUTOTEST` markers on the serial console and powering
-off.  It writes the image over a **dedicated, disposable** VM's disk —
-it refuses any VM not marked as such, so a VM used for interactive
-work is never wiped — boots it, and reads the results from the
-serial log.  A run takes about a minute after the build.  This is the
-final check before pushing; day to day, use the two fast loops above.
+Booting built kernels in VMs and on real machines, consoles for
+evidence, and checking that the image matches the tree are in
+[System tests](System-tests).
 
 Build the test programs in their object directories (`nbmake obj`
 first): built in place, their `.o`, `.d`, `.depend` and binaries land

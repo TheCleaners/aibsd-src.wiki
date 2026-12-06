@@ -917,6 +917,27 @@ See [CTF](CTF-type-data-for-DTrace).
   same sources, linked with the host elftoolchain `libdwarf`/`libelf`.
 - **`external/cddl/osnet/lib/libctf`** — the older `libctf`, still
   `libdtrace`'s ([Backlog](Backlog#build-tooling)).
+- **Cross-port compile checks** ([Testing](Testing#cross-port-kernel-builds)) —
+  `nbconfig -b <dir> -s <src>/sys <config>` with the port's tools,
+  then `nbmake-<machine> <file>.o`; `PMAP_MAP_POOLPAGE` as a full
+  direct map: `x86/include/pmap.h` (`__HAVE_DIRECT_MAP`, amd64 only),
+  `aarch64/include/pmap.h` (`AARCH64_PA_TO_KVA`); partial on arm32
+  (`pmap_map_poolpage()` in `arm/arm32/pmap.c`).
+
+### System tests
+
+([System tests](System-tests))
+
+- **Identifying installed pieces** — kernel: `kern.version` from
+  `vers.c`, made by `sys/conf/newvers.sh` (build number in the build
+  directory's `version` file); boot loaders: `sys/conf/newvers_stand.sh`
+  (revision and date in the banner).
+- **`sbin/init/init.c`, `mfs_dev()`** — runs `MAKEDEV -MM init` (a
+  memory file system on `/dev`) when `/dev/console` is missing, as on a
+  diskless root.
+- **netcons for testing** — `ping` answers with a kernel `printf`
+  (`netcons: pong`, `sys/net/netcons.c`); boot.cfg's `netcons` line
+  to `BTINFO_NETCONS` in `sys/arch/i386/stand/lib/exec.c`.
 
 ## DRM compat layer (`sys/external/bsd/{common,drm2}`)
 
