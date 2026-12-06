@@ -153,7 +153,17 @@ compiles to nothing (everything under `#ifdef`) has no DWARF even with
 anything and has no DWARF still fails.
 
 `-L VERSION` labels the container with the environment variable
-`VERSION`; `-t` is accepted for compatibility and ignored.
+`VERSION`; `-t` is accepted for compatibility and ignored.  The build
+does not set `VERSION` itself, so the final merges of the kernel
+(`sys/conf/Makefile.kern.inc`) and of each module
+(`share/mk/bsd.kmodule.mk`) run with `VERSION` taken from `CTFLABEL`,
+which defaults to `NetBSD` and the release from
+`sys/conf/osrelease.sh` (the values of `kern.ostype` and
+`kern.osrelease`); a `VERSION` in the environment wins.  `ctfdump -l`
+shows the label and the last type index it covers.  The label is what a
+child container names as its parent: when a module's types are
+uniquified against the kernel (`ctfmerge -d`), the module records the
+kernel's label, so kernel and modules must share one.
 
 ## The merge
 
