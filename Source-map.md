@@ -896,7 +896,7 @@ See [CTF](CTF-type-data-for-DTrace).
   `share/mk/bsd.kmodule.mk` (strict: `-i` without `-m`; merge over
   `${OBJS}`); `sys/conf/Makefile.kern.inc` (`COMPILE_CTFCONVERT` in
   place, `SYSTEM_CTFMERGE`; `DEBUG="-g"` drops `-m`); `CTFLABEL` in
-  both (the merge's `VERSION`, default `NetBSD <osrelease>`); `bsd.prog.mk`
+  both (the merge's `VERSION`, default `NetBSD <osrelease>`, computed once); `bsd.prog.mk`
   (merge per program).  `bsd.own.mk` sets `CTFCONVERT`/`CTFMERGE` only
   if `MKCTF` and the tool exists.
 - **`external/cddl/illumos-ctf/`** — illumos's CTF library and tools:
