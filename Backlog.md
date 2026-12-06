@@ -173,6 +173,7 @@ Still open:
 | Gap | Now | Full capability |
 |---|---|---|
 | Firmware per machine | the `gpufw` set installs every file of every driver (about 100 MiB) | the installer installing what the GPUs it finds need, or a utility fetching matching files by PCI ID |
+| Network adapter firmware (`rtl_nic`) | no firmware set beyond the GPUs' carries linux-firmware's `rtl_nic` files; ure(4) runs its chips up to the 8156B on their built-in firmware, without the optional patch files Linux loads for them, and cannot drive the 8157 or 8159, which need firmware | an `rtl_nic` firmware list and set from linux-firmware, built and installed like the GPU ones; ure(4) loading the 8157/8159 firmware (OpenBSD's loader as the reference, checking its file layout against linux-firmware's), and the optional patch files where they fix bugs we hit |
 | i915 | no Intel firmware installed | DMC, GuC and HuC with the i915 port |
 | Stock NetBSD kernels | a NetBSD kernel cannot read aiBSD's `gpufw` (its firmload has no xz) | offer xz support in firmload to NetBSD |
 
