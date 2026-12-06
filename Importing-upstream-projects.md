@@ -509,6 +509,16 @@ to the time of the last commit of the `dist/` tree, so dates a build
 writes into its outputs (Sphinx's man pages) are the same in every
 port's run and in every rerun, and do not show up as differences.
 
+**Which port a branch tests.**  The branches test `${IMPORT_ARCH}`,
+which the tree's hand-written `Makefile.inc` sets: normally
+`MACHINE_ARCH`, but in a compat build the port of the *libraries*
+being built, not of the build (`LLVM_MACHINE_ARCH`, `i386` when amd64
+builds its 32-bit libraries; see
+[32-bit libraries on amd64](32-bit-libraries-on-amd64)).  Testing
+`MACHINE_ARCH` there would give 32-bit libraries x86_64's sources and
+flags.  Older merged Makefiles with `${MACHINE_ARCH}` conditions are
+still read.
+
 **Merging Makefiles.**  For each Makefile, `merge()` aligns every
 port's version on the lines that all of them share (the *anchors*,
 found by `difflib` against the first port's).  Between two anchors,
@@ -516,11 +526,11 @@ where the ports' lines are not all the same, it writes one branch per
 distinct text, each naming the ports that have that text:
 
 ```make
-.if ${MACHINE_ARCH} == "x86_64"
+.if ${IMPORT_ARCH} == "x86_64"
 LDFLAGS+=	... '-Wl,-rpath,$$ORIGIN/../lib:$$ORIGIN/../lib/x86_64--netbsd'
-.elif ${MACHINE_ARCH} == "i386"
+.elif ${IMPORT_ARCH} == "i386"
 LDFLAGS+=	... '-Wl,-rpath,$$ORIGIN/../lib:$$ORIGIN/../lib/i486--netbsdelf'
-.endif	# MACHINE_ARCH
+.endif	# IMPORT_ARCH
 ```
 
 A port whose text there is empty gets no branch.  Two rules keep the
@@ -532,8 +542,8 @@ result correct:
   the merge refuses, since the resulting Makefile would nest wrongly.
 - **The merge must be reversible.**  `project(lines, arch)` recovers
   one port's own Makefile from a merged one: the shared lines, and of
-  each `.if ${MACHINE_ARCH} ...` block only the branch that names the
-  port.  The `\t# MACHINE_ARCH` comment on `.endif` marks the blocks
+  each `.if ${IMPORT_ARCH} ...` block only the branch that names the
+  port.  The `\t# IMPORT_ARCH` comment on `.endif` marks the blocks
   the merge made, as opposed to the project's own conditionals.  A
   port's own output may not contain such a block.
 
@@ -551,9 +561,30 @@ must differ, typically a header naming the triple, are listed in the
 configuration's `per_arch`; each port keeps its copy in
 `kept-<arch>/` beside the common `kept/`, and the Makefiles reach them
 as `${IMPORT_KEPTDIR.md}`, which the hand-written `Makefile.inc` sets
-to `${IMPORT_TOP}/kept-${MACHINE_ARCH}`.  A port whose run produces
+to `${IMPORT_TOP}/kept-${IMPORT_ARCH}`.  A port whose run produces
 other targets or other files than the ports merged before is refused
 as well.
+
+**Compat builds.**  Two more mechanisms serve the compat pass, where
+a 32-bit library is installed in its library directory's `i386`
+subdirectory:
+
+- **The `@MLIB@` mark.**  The meson reader marks every directory named
+  `lib` that the build names as an installed location: in `-L`, in run
+  paths and `-rpath-link`, and in `-D...="/abs/path"` macros naming
+  where the installed system keeps something (libgbm's backend
+  directory, the DRI driver directory, where the last `lib` component
+  of each `:`-separated path gets the mark).  The emitter turns the mark
+  into `${MLIBDIR:D/${MLIBDIR}}`, empty in a native build and `/i386`
+  in a compat one, and adds the same suffix to `LIBDIR` of a target
+  installed in a `lib` directory.  One generated Makefile thus installs
+  and links right in both builds.
+- **The `compat` key.**  A configuration's `compat` list names the
+  targets a compat build makes (LLVM: `["LLVM"]`, `libLLVM.so`
+  alone).  `vendor` closes the list over the libraries they link and
+  the tools their rules run, and writes the top Makefile's `SUBDIR`
+  as `.if defined(MLIBDIR)` with that closure, `.else` the full
+  list.  The compat pass builds no programs and installs no headers.
 
 **Configure so that what differs is what must.**  Every difference the
 configuration does not need costs a branch, or makes the merge

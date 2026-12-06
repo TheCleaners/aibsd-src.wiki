@@ -319,7 +319,12 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    machine-independent lists.  Mesa 21.3 and 19 no longer use LLVM
    at all (their LLVM code was written for LLVM 13): llvmpipe, r300,
    r600 and radeonsi come with Mesa 26 on the ports that build it
-   ([Backlog](Backlog#graphics-userland)).
+   ([Backlog](Backlog#graphics-userland)).  With `MKCOMPATX11` the
+   compat build also makes a 32-bit `libLLVM.so` (the `compat` list of
+   the target configuration: `libLLVM.so` and what it links, the
+   archives private), installed in `/usr/lib/llvm-23/lib/i386`, for the
+   32-bit Mesa's llvmpipe
+   ([32-bit libraries on amd64](32-bit-libraries-on-amd64)).
 5. **Building compiler and installed toolchains apart.**  `-c clang`
    without `MKGCC=no`; set lists and `bsd.own.mk` follow.  Proof: base
    builds with `-c gcc` and with `-c clang`, each installing both

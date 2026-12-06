@@ -92,6 +92,11 @@ them and linked relatively.
       build description; the Kbuild, CMake and meson readers; the kernel
       and BSD make emitters; one merged output for every port; proving
       an import; components and presets
+- **[32-bit libraries on amd64](32-bit-libraries-on-amd64)** [written]
+  - the compat pass (`MLIBDIR`, `*_MACHINE_ARCH`, `compatsubdir.mk`,
+    build order), the `/i386` subdirectories, how ld.elf_so finds them,
+    set-list keywords and paths; the x86-64 baseline and the 4-byte
+    stack (`-mstackrealign`)
 7. **Images and VMs** [notes]
    - The amd64 live image (GPT, EFI, `resize_gpt`/`resize_root`)
    - The test VMs: q35, UEFI without secure boot, NVMe,
@@ -163,6 +168,8 @@ pointers, to be written out.
       `atexit`, `__cxa_atexit`, `__cxa_finalize` and `dlclose`; the
       ELF notes the kernel reads, several PaX notes and `paxctl`
 - **[Atomic operations in userland](Atomic-operations-in-userland)** [written]
+  - also the compilers' generic helpers: sized and generic paths
+    excluding each other, the lock table, `seq_cst` fencing
   - i386's 64-bit compare-and-swap: an indirect function chosen once
     (resolver rules), restartable atomic sequences (`rasctl`, where the
     kernel rewinds, one store at the end: `fistpll`), the compilers'

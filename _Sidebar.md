@@ -7,6 +7,7 @@
 
 **II — Building**
 - [Building](Building)
+- [32-bit libraries on amd64](32-bit-libraries-on-amd64)
   - [CTF: type data for DTrace](CTF-type-data-for-DTrace)
 - [Importing upstream projects](Importing-upstream-projects)
 

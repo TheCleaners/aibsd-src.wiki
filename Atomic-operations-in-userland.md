@@ -177,7 +177,7 @@ libraries run only on amd64 processors, so
 `compat/amd64/i386/bsd.i386.mk` compiles them for the x86-64 baseline
 (`-march=x86-64`): there the compilers inline `cmpxchg8b` for 8-byte
 atomics, and only programs built for NetBSD/i386 itself go through
-the helpers above.
+the helpers above ([32-bit libraries on amd64](32-bit-libraries-on-amd64)).
 
 **A GCC pitfall.**  GCC 14, compiling for the 486, turns an 8-byte
 `__sync_lock_release` into nothing at all: no store, no call, no
@@ -187,6 +187,78 @@ failure when GCC compiles without an 8-byte compare-and-swap.  Code
 that must release an 8-byte lock on i386 should use `__atomic_store_n`
 or `atomic_swap_64`, and the generated code of 8-byte atomics built by
 GCC for the 486 deserves a look.
+
+## The generic helpers
+
+Besides the sized helpers, the compilers know four **generic** ones,
+which take the object's size as an argument and pass values through
+pointers: `__atomic_load(size, obj, ret, order)`, `__atomic_store`,
+`__atomic_exchange` and `__atomic_compare_exchange`.  GCC and clang
+call them for an atomic object whose size has no sized helper (a
+`_Atomic` structure of 24 bytes, say), and for one whose type is
+aligned to less than its size, since a sized helper may assume natural
+alignment: on i386 a `uint64_t` is aligned to 4, so an `__atomic`
+built-in applied to a plain `uint64_t` becomes a generic call in
+clang (`_Atomic` types are aligned to their size and stay sized).  GCC keeps these functions in its libatomic;
+NetBSD has no libatomic, so a program that needed them did not link
+(Mesa's configure check for 64-bit atomics on i386 is one).  libc
+provides them on every port (`lib/libc/atomic/atomic_c11_generic.c`).
+The compilers treat the names as built-ins, so the file defines them
+under other C names and gives them the assembler names with
+`__RENAME`.
+
+**Rule 1: the sized and the generic path must exclude each other.**
+The same object may be reached through both: GCC calls the sized
+`__atomic_*_8` by size alone, whatever the alignment it knows, while
+clang calls the generic helper for the same under-aligned type.  If
+one path were lock-free and the other took a lock, the two would not
+exclude each other.  So the generic helpers send an object of 1, 2, 4
+or 8 bytes to the sized operations wherever another compiler's code
+may reach it lock-free:
+
+- **On x86 at any alignment.**  A locked instruction is atomic at any
+  alignment, even across a cache line (where it becomes a bus lock,
+  slow but correct).  A misaligned load is done as `fetch_add(0)` and a
+  misaligned store as an exchange, read-modify-write operations; so
+  they write, and an atomic object in read-only memory must be
+  aligned.
+- **Elsewhere only when aligned** to its size, the only case those
+  ports' sized operations cover.
+
+Every other object is accessed under a lock.
+
+**Rule 2: every access to a locked object goes through the same lock.**
+A table of 1024 spin locks is indexed by a hash of the object's
+address (`lock_for`: the address shifted by 4, folded with its higher
+bits), so neighbours within 16 bytes share a lock and the members of
+one structure spread over the table.  An object's accesses all start
+at its address and so always find the same lock.  A waiter spins on a
+plain read and yields the CPU every 128 rounds, so that a lock holder
+sharing the CPU can run.
+
+**Rule 3: the lock orders the object; `seq_cst` orders the program.**
+Taking and releasing the lock (acquire, release barriers) orders the
+object's accesses among themselves.  A sequentially consistent
+operation must also be ordered with the program's other `seq_cst`
+operations on other objects, which the lock does not do on
+weak-memory ports, so such an operation is fenced on both sides
+(`membar_sync`).  The order argument is compared without GCC's
+hardware-lock-elision bits (`__ATOMIC_HLE_ACQUIRE`,
+`__ATOMIC_HLE_RELEASE`, above the low 16 bits), which callers may add.
+
+**Limits.**
+
+- A 16-byte object is always locked: code built with `-mcx16` that
+  reaches the same object with `cmpxchg16b` is not excluded.
+- Not async-signal-safe for locked objects: a signal handler that
+  reaches an object whose lock the interrupted thread holds waits for
+  ever.
+- Not fork-safe: a child forked while another thread held a lock
+  finds it held.
+
+`t___atomic_generic` races compare-exchange loops on a 24-byte object
+and on 8 bytes aligned to 4, and races the generic and the sized path
+on one field, which fails if the two do not exclude each other.
 
 ## Testing the window
 
@@ -234,5 +306,6 @@ sequence, the indirect symbol and its aliases), `atomic_64.c`
 `sys/arch/i386/i386/trap.c`, `sys/arch/amd64/amd64/locore.S`,
 `sys/arch/amd64/amd64/netbsd32_machdep.c`;
 `lib/csu/common/crt0-common.c` (`IRELATIVE` in static programs);
+`lib/libc/atomic/atomic_c11_generic.c` (the generic helpers);
 `tests/lib/libc/atomic/`: `t_atomic64_up.c`, `t___atomic_8.c`,
-`t___sync_lock.c`.
+`t___atomic_generic.c`, `t___sync_lock.c`.

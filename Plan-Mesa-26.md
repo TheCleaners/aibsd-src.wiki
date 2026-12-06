@@ -99,7 +99,14 @@ shaders; they follow with the Vulkan drivers.
   (NVK, with the NAK compiler) are Rust; base userland builds Rust for
   them.
 - **Architectures.**  A configuration per architecture
-  (`external/mit/xorg/lib/mesa/<arch>`); x86_64 first.
+  (`external/mit/xorg/lib/mesa/<arch>`): x86_64 and i386, each built
+  wherever LLVM is.  i386's configuration keeps the port's 486 baseline
+  (`-Dsse2=false`); Mesa's Intel drivers use SSE2 regardless, as every
+  processor with those GPUs has it.  amd64's 32-bit compat libraries
+  (`MKCOMPATX11`) are i386's configuration, built for the x86-64
+  baseline, with llvmpipe on a compat `libLLVM.so`
+  ([32-bit libraries on amd64](32-bit-libraries-on-amd64)).  Other
+  architectures still build Mesa 21.3, without LLVM.
 
 ## What full Mesa needs besides
 
@@ -196,14 +203,15 @@ shaders; they follow with the Vulkan drivers.
    node refuses `GET_UNIQUE`, and `/dev/pciN` needs privileges), and
    the compat layer's XArray takes nodes from an interrupt-safe pool
    (amdgpu frees a client's address-space ID from its interrupt
-   handler).  Still to do: crocus and iris, VA-API, virgl in the VM.
+   handler).  crocus and iris are built (their OpenCL C helper shaders
+   made at import time).  Still to do: VA-API, virgl in the VM.
 5. **X server.**  The X server's GLX and glamor against Mesa 26's DRI
    and GBM interfaces.  Proof: an X session on llvmpipe in the VM and
    on radeonsi on hardware.
 6. **Retire Mesa 21.3.**  `MesaLib` 21.3 and `MesaLib.old` with their
    Makefiles; obsolete entries for what is not installed any more.
-   Not before crocus and iris are built: until then most Intel
-   graphics (21.3's i965) would fall back to llvmpipe.
+   Not before the other architectures that build X have a Mesa 26
+   configuration.
 7. **Vulkan.**  The loader, lavapipe, radv, anv, venus on virtio-gpu.
 8. **Rust: OpenCL and NVK.**  rusticl with libclc and the SPIR-V
    translator; NVK where nouveau has VM_BIND.
