@@ -294,13 +294,18 @@ The hand-written stubs in `lib/libc/arch/x86_64/sys/*.S` and
 
 `tests/lib/libexecinfo/t_stub_backtrace.c` checks the stubs
 instruction by instruction.  It sets the trap flag, so every
-instruction raises `SIGTRAP`, and the handler requires a walk that
-passes the interrupted address and reaches the frames above the stub;
-in the child of `__clone` it requires the walk to stop at the stub.
-It walks with `_Unwind_Backtrace` itself, because `backtrace(3)` drops
-the last frame it finds (it takes it for the one below `___start`).
-Until libunwind applies the rule at an interrupted address (above),
-its cases are expected failures.
+instruction raises `SIGTRAP`, and the handler walks from the
+interrupted registers with libunwind's cursor (`unw_init_local`,
+`unw_set_reg`), starting at the interrupted address plus one as a
+plain frame.  That applies libgcc's rule (the unwind rule starting at
+the address counts, the next instruction's does not), so a failed step
+is a fault in the unwind information, not the libunwind problem above.
+The walk must pass the interrupted address and reach the frames above
+the stub; in `__clone` from the system call on (the child, and the
+parent's next three instructions) it must stop at the stub.  One case,
+`through_sigtramp`, walks the normal way through the trampoline and is
+an expected failure until libunwind applies the rule at an interrupted
+address.
 
 ## The unwinder
 
