@@ -33,40 +33,111 @@ slab caches (`kmem_cache_create`).  The GFP flags say what the
 allocation may do: `GFP_KERNEL` may sleep, `GFP_ATOMIC`/`GFP_NOWAIT`
 may not, `__GFP_ZERO` zeroes, others steer reclaim.
 
-**Compat.**  `kmalloc()` (`<linux/slab.h>`) prepends a small header
-recording the size, allocates with `kmem_intr_alloc()`, and returns the
-memory after the header; `kfree()` reads the size back.  `GFP_KERNEL`
+**Compat.**  `kmalloc()` (`<linux/slab.h>`) has two shapes.  Up to
+a page it prepends a small header recording the size, allocates with
+`kmem_intr_alloc()`, and returns the memory after the header; above a
+page it returns a page-aligned run of physically contiguous pages with
+no header (below).  `kfree()` tells the two apart by the address and
+finds the size in the header or in the run's record.  `GFP_KERNEL`
 maps to `KM_SLEEP`, `GFP_ATOMIC` and `GFP_NOWAIT` to `KM_NOSLEEP`.
 `kvmalloc` is `kmalloc` up to a page (or when the caller may not
-sleep) and vmalloc memory beyond, as Linux tries `kmalloc` first; `kvfree`
-frees either.  Managed allocations (`devm_kzalloc`) are in
+sleep); beyond, a run of up to 4 MB if one is free (as Linux tries
+`kmalloc` up to its largest order first), else vmalloc memory.
+`kvfree` frees either.  Managed allocations (`devm_kzalloc`) are in
 [devices](Devices-and-drivers#managed-resources).
 
-**Physical contiguity is where the two differ.**  Linux's `kmalloc`
-memory comes from the slab allocator on physically contiguous pages,
-so a driver may describe any `kmalloc` buffer to a device as one
-physical run.  The compat `kmalloc` is kmem(9) behind its size header,
-and kmem gives physical contiguity only up to a page:
+### Why kmalloc memory must be physically contiguous
 
-- an allocation whose total (the request, the compat header and kmem's
-  own size word, in a `DIAGNOSTIC` kernel) fits in a page comes from
-  one of kmem's pool caches, whose size classes stop at a page; the
-  pools take their memory a page at a time and an item never crosses
-  a pool page, so the buffer lies in one physical page;
-- anything larger comes from `uvm_km_kmem_alloc`: virtually contiguous
-  pages, each allocated on its own, almost never physically adjacent.
+Linux's `kmalloc` memory comes from the slab allocator, or above its
+largest slab from the page allocator, on physically contiguous pages.
+Drivers rely on it: a buffer from `kmalloc` is described to a device
+with one scatterlist entry (`sg_init_one`, `sg_set_buf`), one DMA
+segment, or one virtio descriptor.  A virtio-gpu command buffer, for
+example, goes to the host as a single entry whatever its size.
 
-The boundary is the total, not the request: a `kmalloc(PAGE_SIZE)` is
-already over it.  The compat layer therefore never assumes a buffer
-is one physical run.  `sg_set_buf` and `sg_init_one` record the
-buffer's kernel address in the scatterlist entry (`nb_kva`, a field
-of NetBSD's own); a user of physical pages that finds it walks the
-buffer page by page with `pmap_extract`, merging pages that happen to
-be adjacent; `dma_map_sg` checks such an entry the same way and
-refuses it (`EINVAL`, with a message) if its pages are not one run,
-rather than map the wrong memory.  Making `kmalloc` above a page
-physically contiguous, as Linux's is, would remove the difference
-([Backlog](Backlog#compat-layer-gaps)).
+kmem(9) is physically contiguous only up to a page.  Its pool caches'
+size classes stop at a page, the pools take their memory a page at a
+time, and an item never crosses a pool page, so an allocation whose
+total (the request, the compat header and kmem's own size word in a
+`DIAGNOSTIC` kernel) fits in a page lies in one physical page.  Larger
+allocations come from `uvm_km_kmem_alloc`: virtually contiguous pages,
+each allocated on its own, almost never physically adjacent.  The
+boundary is the total, not the request: a `kmalloc(PAGE_SIZE)` is
+already over it.  The compat `kmalloc` therefore uses kmem only up to
+a page and takes larger allocations as runs.
+
+### Runs above a page
+
+`linux_kmalloc_large` (`sys/external/bsd/common/linux/linux_slab.c`)
+takes a run of whole pages from `uvm_pglistalloc` (one segment, page
+alignment, any physical address).  Where the port maps all RAM in its
+direct map (amd64, aarch64) the run is used through it; elsewhere it
+is entered page by page into fresh kernel virtual space.  A red-black
+tree keyed by address records each run in use with its requested size,
+for `kfree` and `ksize`.
+
+**Only callers that may sleep get new runs.**  `uvm_pglistalloc` may
+sleep and, to search the free lists, drains every CPU's page cache with
+cross-calls, even when asked not to wait.  Neither is allowed in
+interrupt context or under a spin lock, so a new run is taken only for
+a `KM_SLEEP` caller in thread context.
+
+**A cache of freed runs serves every context.**  A freed run of up to
+128 pages goes onto a list for its page count instead of back to UVM,
+as long as the cache holds at most 1/512 of RAM (at least 128 pages).
+Any caller, interrupt handlers included, takes a cached run of the
+right page count under a spin lock.  Drivers allocate the same sizes
+over and over, so after the first round almost every large `kmalloc`
+is served from the cache.  A callout looks every five seconds while
+runs are cached: if none was taken since the last look, it gives them
+all back, so a burst does not keep its pages for good.  Pages go back
+to UVM in thread context; when a run is released from interrupt
+context, or the port has no direct map (unmapping takes the
+`kernel_map` lock), the release is deferred to a workqueue whose work
+item is stored in the run itself.
+
+**A failed attempt backs off.**  NetBSD does not compact memory, so
+after long uptimes a long enough free run may be missing, and each
+failed search costs a scan of the free lists with them held.  After a
+failure no new run is tried for a tenth of a second, doubling with
+each further failure up to ten seconds; a success resets it.
+
+**The fallback is kmem memory with a header.**  A caller that may not
+sleep and finds no cached run, a caller during the backoff, and a
+caller for whom `uvm_pglistalloc` found nothing get what all `kmalloc`
+memory was before: kmem memory behind the size header, correct for the
+CPU but only virtually contiguous.  Users of physical pages handle it:
+`sg_set_buf` and `sg_init_one` record the buffer's kernel address in
+the scatterlist entry (`nb_kva`, a field of NetBSD's own), the virtio
+bridge walks such an entry page by page with `pmap_extract`, merging
+pages that happen to be adjacent, and `dma_map_sg` refuses an entry
+whose pages are not one run (`EINVAL`, with a message) rather than map
+the wrong memory.  Lacking compaction is a gap in the NetBSD core
+([Backlog](Backlog#netbsd-core-changes)).
+
+**`kfree` tells a run by its alignment.**  A run starts on a page
+boundary; header memory never does, because the pointer returned is
+just past the header and the header and at least one byte share one
+pool item.  That is why `kmalloc(0)` allocates a byte: the header alone
+could end exactly at the end of a pool page, and the pointer after it
+would then be page-aligned.  (`kmalloc(0)` thus returns a distinct
+pointer, not Linux's `ZERO_SIZE_PTR`; `ZERO_OR_NULL_PTR` is a null
+test.)  `krealloc` is `kmalloc`, copy and `kfree`, so it moves between
+the two shapes freely.
+
+**Counters.**  `vmstat -e` lists three event counters under "linux
+kmalloc": "contig new" (runs taken from UVM), "contig reused" (runs
+taken from the cache) and "contig fallback" (allocations above a page
+that got kmem memory).  A growing "contig fallback" in real use means
+scattered buffers reach devices, the case that compaction would fix.
+
+**Devices see the segment limit too.**  A run is one segment to a
+device where vmalloc or fallback memory is one per page.  The virtio
+standard caps a request, indirect table included, at the queue size,
+and the virtio bridge refuses a longer one with `E2BIG` rather than
+send it as Linux's ring does
+([Backlog](Backlog#compat-layer-gaps): virtio-gpu does not handle that
+error).
 
 ## Pages and virtual memory objects
 

@@ -566,10 +566,12 @@ does).  Assert only where Linux itself traps.
   (`linux_virtio.c`, `linux_virtio_netbsd.c`).  Linux's virtqueue calls
   become virtio(4) slots with DMA maps loaded from the scatterlists'
   physical segments (a buffer entry from `sg_set_buf` walked page by
-  page, since kmalloc memory is contiguous only within a page here:
-  [Memory and DMA](Memory-and-DMA#allocating-memory)).  A request may
-  carry 256 segments each way: vmalloc memory arrives page by page,
-  and a full virgl command buffer is 65 pages.  The segment arrays are
+  page, in case it is kmalloc's scattered fallback:
+  [Memory and DMA](Memory-and-DMA#runs-above-a-page)).  A request may
+  carry 256 segments each way, and no more than its queue has entries,
+  as the virtio standard requires: a longer one is refused with
+  `E2BIG` ([Backlog](Backlog#compat-layer-gaps)).  vmalloc memory
+  arrives page by page; a kmalloc'd command buffer is one run.  The segment arrays are
   per-queue scratch, too large for the stack, protected by the lock
   the driver already holds around a queue's operations, as Linux's
   virtqueue API requires of its callers.  The device's parent is its PCI function as a Linux

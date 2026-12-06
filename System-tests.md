@@ -186,9 +186,14 @@ code it claims to test.  Two traps:
 - **A path that never runs passes every test.**  Event counters
   (`evcnt(9)`, read with `vmstat -e`) show whether a path ran at all
   and how often.  A new allocation or fallback path should come with
-  counters (the compat layer's kmalloc counts its fast path and its
-  fallback, for example).  A test then checks that the counters moved,
-  not only that nothing failed.
+  counters.  The compat layer's kmalloc, for example, counts under
+  "linux kmalloc" the runs it takes new ("contig new"), the runs it
+  reuses from its cache ("contig reused") and the allocations that
+  fell back to scattered memory ("contig fallback";
+  [Memory and DMA](Memory-and-DMA#runs-above-a-page)).  A test then
+  checks that the counters moved, not only that nothing failed: a
+  stress test of large allocations from interrupt context must show
+  "contig reused" rising, or it never reached the cache.
 
 ## Real hardware over the network
 

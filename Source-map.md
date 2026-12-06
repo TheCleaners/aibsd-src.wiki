@@ -599,22 +599,35 @@ marked **(gotcha)** caused a bug or a wasted hour.
 
 ### Memory and DMA
 
-- **`common/include/linux/slab.h`, `kmalloc()`** — size header +
-  `kmem_intr_alloc()`; `kfree()` reads the size back.
-- **kmalloc contiguity** — kmem caches stop at `PAGE_SIZE`
+- **`common/include/linux/slab.h`, `kmalloc()`** — up to a page: size
+  header (`struct linux_malloc`) + `kmem_intr_alloc()`, total
+  `LINUX_KMALLOC_TOTAL` (at least one byte after the header); above:
+  `linux_kmalloc_large`.  `kfree`/`ksize`: `linux_kmalloc_is_run`
+  (page-aligned) → `linux_kfree_run`/`linux_kmalloc_run_size`.
+- **kmem contiguity** — kmem caches stop at `PAGE_SIZE`
   (`kmem_create_caches`), pool pages are one page
-  (`pool_allocator_kmem`), so a total (request + `struct linux_malloc`
-  + kmem's `SIZE_SIZE` under `DIAGNOSTIC`) ≤ a page is one physical
-  page; larger: `uvm_km_kmem_alloc` (`sys/kern/subr_kmem.c`).
+  (`pool_allocator_kmem`); larger: `uvm_km_kmem_alloc`
+  (`sys/kern/subr_kmem.c`).
+- **`common/linux/linux_slab.c`** — runs: `lk_run_take`
+  (`uvm_pglistalloc`, `PMAP_MAP_POOLPAGE` under `LINUX_KMALLOC_DIRECT`,
+  else `uvm_km_alloc` VA + `pmap_kenter_pa`), `lk_tree` (rbtree by
+  address), `lk_cache[]` by page count (`LK_NCLASS` 128,
+  `lk_cachemax` = max(128, npages/512)), `lk_trim` callout (5 s idle),
+  `lk_backoff` (hz/10 doubling to 10 s), `lnxkfree` workqueue
+  (`struct lkdefer` in the run), evcnts "linux kmalloc"/"contig
+  new|reused|fallback"; `linux_kmalloc_fini` from `linux_fini`.
 - **`drm2/linux/linux_page.c`, `kvmalloc()`** — `kmalloc` up to a page
-  or without `__GFP_WAIT`, else `vmalloc_gfp`; `vmemdup_user` on it.
+  or without `__GFP_WAIT`; else `linux_kmalloc_run` up to
+  `KVMALLOC_RUN_MAX` (4 MB), else `vmalloc_gfp`; `vmemdup_user` on it.
 - **`drm2/include/linux/scatterlist.h`** — `nb_kva` set by
   `sg_set_buf`; `linux_dma.c` `sg_buf_contiguous` (pmap_extract per
   page), `dma_map_sg` refuses a split entry.
 - **`drm2/linux/linux_virtio.c`, `sgs_to_segs`** — `nb_kva` entries
   walked per page, `seg_append` merges adjacent; `LVIO_MAXSEGS` 256 per
   direction, per-queue `lv_segs`/`lv_ds` scratch
-  (`linux_virtio_netbsd.c`) under the caller's queue lock.
+  (`linux_virtio_netbsd.c`) under the caller's queue lock;
+  `lvio_vq_add` refuses more segments than `vq_num` with `E2BIG`;
+  indirect tables of `LVIO_MAXSEGS`.
 - **`drm2/include/linux/mm_types.h`** — `struct page` is a
   `struct vm_page`; `lru`, `mapping`, `private` overlay `pageq`,
   `loan_count`/`wire_count`, `offset` (**gotcha**: never `pdqueue`,
