@@ -480,7 +480,11 @@ virtual addresses, and the two disagree in ways that matter:
   contiguous; `vmalloc` memory is not, and a driver that hands it to a
   device must describe it page by page (virtio-gpu's `vmalloc_to_sgt`
   in `drm/virtio/virtgpu_vq.c` builds one entry per page, which is why
-  it insists the buffer be page-aligned).  A **scatterlist** is that
+  it insists the buffer be page-aligned).  A driver that describes a
+  `kmalloc` buffer with one entry relies on Linux's contiguity; the
+  compat layer's `kmalloc` is contiguous only within a page and walks
+  such an entry page by page
+  ([Memory and DMA](Memory-and-DMA#allocating-memory)).  A **scatterlist** is that
   description: a list of physical runs, merged where pages happen to be
   adjacent, split at a maximum segment size the device can take.
 - **Reach.**  A device may address only part of physical memory -- 32

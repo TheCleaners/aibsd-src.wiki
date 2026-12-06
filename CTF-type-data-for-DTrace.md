@@ -393,7 +393,15 @@ words are read at their width by `fbt_ctf_word()`, never by copying
 big-endian machine.  A decoder that reads a version 3 container with
 version 2's layouts finds an invalid kind in the first type record, and
 then no probe has argument types: the kernel accepting a version
-(`mod_ctf_get()`) and fbt decoding it are separate checks.
+(`mod_ctf_get()`) and fbt decoding it are separate checks.  The
+message is `fbt_typoff_init(...): detected invalid CTF kind -- N`, and
+it means an fbt module older than the CTF it reads: a module built
+before fbt decoded version 3, loaded with a kernel whose CTF is
+version 3.  The kind it prints is whatever the version 2 layout reads
+out of a version 3 info word, often one no CTF kind of this format
+has (the kinds stop at 13, `CTF_K_RESTRICT`; GNU's diverged format
+uses 14 for slices).  Rebuilding and reloading the dtrace modules with
+the kernel cures it.
 
 ## DTrace in user space: what loads and where types come from
 

@@ -565,7 +565,14 @@ does).  Assert only where Linux itself traps.
   virtio(4) through the compat layer's virtio bridge
   (`linux_virtio.c`, `linux_virtio_netbsd.c`).  Linux's virtqueue calls
   become virtio(4) slots with DMA maps loaded from the scatterlists'
-  physical segments; the device's parent is its PCI function as a Linux
+  physical segments (a buffer entry from `sg_set_buf` walked page by
+  page, since kmalloc memory is contiguous only within a page here:
+  [Memory and DMA](Memory-and-DMA#allocating-memory)).  A request may
+  carry 256 segments each way: vmalloc memory arrives page by page,
+  and a full virgl command buffer is 65 pages.  The segment arrays are
+  per-queue scratch, too large for the stack, protected by the lock
+  the driver already holds around a queue's operations, as Linux's
+  virtqueue API requires of its callers.  The device's parent is its PCI function as a Linux
   `pci_dev`, so DRM and the console bridge see a PCI GPU.  Loading the
   module takes the device over from NetBSD's `viogpu` (which can detach
   now) or from genfb on the virtio-vga function, console included.

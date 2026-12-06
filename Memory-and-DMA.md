@@ -37,8 +37,36 @@ may not, `__GFP_ZERO` zeroes, others steer reclaim.
 recording the size, allocates with `kmem_intr_alloc()`, and returns the
 memory after the header; `kfree()` reads the size back.  `GFP_KERNEL`
 maps to `KM_SLEEP`, `GFP_ATOMIC` and `GFP_NOWAIT` to `KM_NOSLEEP`.
-`kvmalloc` is `kmalloc`.  Managed allocations (`devm_kzalloc`) are in
+`kvmalloc` is `kmalloc` up to a page (or when the caller may not
+sleep) and vmalloc memory beyond, as Linux tries `kmalloc` first; `kvfree`
+frees either.  Managed allocations (`devm_kzalloc`) are in
 [devices](Devices-and-drivers#managed-resources).
+
+**Physical contiguity is where the two differ.**  Linux's `kmalloc`
+memory comes from the slab allocator on physically contiguous pages,
+so a driver may describe any `kmalloc` buffer to a device as one
+physical run.  The compat `kmalloc` is kmem(9) behind its size header,
+and kmem gives physical contiguity only up to a page:
+
+- an allocation whose total (the request, the compat header and kmem's
+  own size word, in a `DIAGNOSTIC` kernel) fits in a page comes from
+  one of kmem's pool caches, whose size classes stop at a page; the
+  pools take their memory a page at a time and an item never crosses
+  a pool page, so the buffer lies in one physical page;
+- anything larger comes from `uvm_km_kmem_alloc`: virtually contiguous
+  pages, each allocated on its own, almost never physically adjacent.
+
+The boundary is the total, not the request: a `kmalloc(PAGE_SIZE)` is
+already over it.  The compat layer therefore never assumes a buffer
+is one physical run.  `sg_set_buf` and `sg_init_one` record the
+buffer's kernel address in the scatterlist entry (`nb_kva`, a field
+of NetBSD's own); a user of physical pages that finds it walks the
+buffer page by page with `pmap_extract`, merging pages that happen to
+be adjacent; `dma_map_sg` checks such an entry the same way and
+refuses it (`EINVAL`, with a message) if its pages are not one run,
+rather than map the wrong memory.  Making `kmalloc` above a page
+physically contiguous, as Linux's is, would remove the difference
+([Backlog](Backlog#compat-layer-gaps)).
 
 ## Pages and virtual memory objects
 
@@ -500,7 +528,9 @@ offset, length and DMA address) describe discontiguous buffers.
   one bus_dma segment list from the whole table and does one
   `bus_dmamap_load_raw()`, which also merges adjacent segments; the
   resulting DMA segments are written back into the table, so `nents`
-  (DMA view) can be smaller than `orig_nents` (CPU view).
+  (DMA view) can be smaller than `orig_nents` (CPU view).  An entry
+  made from a kernel buffer (`sg_set_buf`) that is not physically
+  contiguous is refused ([above](#allocating-memory)).
 - **Coherent memory.**  `dma_alloc_coherent()` is `bus_dmamem_alloc` +
   `bus_dmamem_map` + a loaded map.  `dma_alloc_wc()` first sets the
   pages write-combining through the pmap cache attributes (see

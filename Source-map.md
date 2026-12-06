@@ -515,6 +515,11 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`dev/pci/if_rge.c`** — `rge_netcons_send` (own DMA buffers,
   `txq_ncbuf`, `sc_nc_busy`), `rge_netcons_poll`; ring indices under
   `sc_lock` in `rge_start`.
+- **`dev/pci/if_vioif.c`, netcons** — `sc_nc_m[4]` mbufs from attach,
+  `sc_nc_busy` under txq 0's `netq_lock`; `vioif_netcons_send`/`_poll`
+  try the queue locks, pass over when forcing;
+  `vioif_netcons_reap` reschedules `txc_deferred_transmit` if
+  `txc_no_free_slots`; `netcons_input` before the stack in rx.
 - **`dev/usb/usbnet.c`, netcons** — `unp_nc_chain[8]` on the TX pipe,
   `unp_nc_busy`/`unp_nc_stuck` bits; `usbnet_nc_send`: not forcing →
   `EBUSY` in interrupt, under a spin lock or with TX/bus lock held;
@@ -583,12 +588,30 @@ marked **(gotcha)** caused a bug or a wasted hour.
   foreground.
 - **`sys/sys/sysctl.h`** — `sysctl_createv()`, `sysctl_teardown()`.
 - **`drm2/drm/drm_sysctl.c`** — module parameters under `hw.drm2`.
+- **`drm2/drm/drm_sysfs.c`, `drm_sysctl_pciinfo`** —
+  `hw.drm2.pciinfo.<minor>` (a function node: MIB + minor); string
+  `pci:d:b:d.f vendor= device= subvendor= subdevice= revision=`; PCI
+  function from the first `dev_is_pci` ancestor of `minor->dev->dev`
+  (virtio-gpu → virtio-pci); none for accel or non-PCI nodes.
 
 ### Memory and DMA
 
 - **`common/include/linux/slab.h`, `kmalloc()`** — size header +
   `kmem_intr_alloc()`; `kfree()` reads the size back.
-- **`drm2/include/linux/mm.h`** — `kvmalloc()` is `kmalloc()`.
+- **kmalloc contiguity** — kmem caches stop at `PAGE_SIZE`
+  (`kmem_create_caches`), pool pages are one page
+  (`pool_allocator_kmem`), so a total (request + `struct linux_malloc`
+  + kmem's `SIZE_SIZE` under `DIAGNOSTIC`) ≤ a page is one physical
+  page; larger: `uvm_km_kmem_alloc` (`sys/kern/subr_kmem.c`).
+- **`drm2/linux/linux_page.c`, `kvmalloc()`** — `kmalloc` up to a page
+  or without `__GFP_WAIT`, else `vmalloc_gfp`; `vmemdup_user` on it.
+- **`drm2/include/linux/scatterlist.h`** — `nb_kva` set by
+  `sg_set_buf`; `linux_dma.c` `sg_buf_contiguous` (pmap_extract per
+  page), `dma_map_sg` refuses a split entry.
+- **`drm2/linux/linux_virtio.c`, `sgs_to_segs`** — `nb_kva` entries
+  walked per page, `seg_append` merges adjacent; `LVIO_MAXSEGS` 256 per
+  direction, per-queue `lv_segs`/`lv_ds` scratch
+  (`linux_virtio_netbsd.c`) under the caller's queue lock.
 - **`drm2/include/linux/mm_types.h`** — `struct page` is a
   `struct vm_page`; `lru`, `mapping`, `private` overlay `pageq`,
   `loan_count`/`wire_count`, `offset` (**gotcha**: never `pdqueue`,

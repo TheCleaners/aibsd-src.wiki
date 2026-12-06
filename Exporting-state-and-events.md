@@ -110,6 +110,23 @@ compositors listen for to reconfigure displays.
   and detach so far.
 - **Module parameters** appear as sysctl nodes under `hw.drm2`
   (`drm_sysctl.c`), created from each module's parameter link set.
+- **A DRM node's PCI identity.**  On Linux, libdrm finds which PCI
+  device a `/dev/dri` node belongs to (its address, vendor, device and
+  subsystem IDs, revision) by reading sysfs; Mesa uses that to choose
+  a driver and to list GPUs.  A render node refuses the `GET_UNIQUE`
+  ioctl that names the bus, and reading the IDs from `/dev/pciN` needs
+  privileges a client lacks.  So `drm/drm_sysfs.c` publishes them per
+  minor as `hw.drm2.pciinfo.<minor>`: a string
+  `pci:<domain>:<bus>:<dev>.<func>` followed by `vendor=`, `device=`,
+  `subvendor=`, `subdevice=` and `revision=` in hex, readable by
+  anyone.  The node is a function rather than a tree of nodes: libdrm
+  resolves `hw.drm2.pciinfo` to its MIB once and appends the minor
+  number.  The PCI function is found by walking up the DRM device's
+  parents to the first PCI device, as libdrm does on Linux, because
+  the DRM device need not be the PCI device itself: virtio-gpu's is a
+  virtio device whose parent is the virtio-pci function.  A node with
+  no PCI ancestor (vkms, vgem) and accel nodes have no entry, and
+  libdrm treats them as platform devices.
 - What Linux exposes in sysfs that users need (power profiles,
   backlight) needs a sysctl or ioctl route chosen case by case.
 

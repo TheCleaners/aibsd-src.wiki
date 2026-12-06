@@ -384,6 +384,25 @@ queued on the RX pipe.  That changes each part of the contract:
   that happens inside a receive callback: its input path is the
   stopped pipe, and ddb then needs another console's keyboard.
 
+**On virtio-net** (`sys/dev/pci/if_vioif.c`).  vioif(4) registers
+with netcons when built with `NETCONS`.  The console's frames go out on
+transmit queue 0 in four mbufs the driver allocates at attach, so a
+send needs no allocation; each takes a ring slot like any frame and
+comes back when the host has consumed it.  Received frames are offered
+to `netcons_input` before the stack.  `nco_poll` dequeues the receive
+queues and reaps transmit queue 0 with interrupts off, which is how
+ddb and a panic get their input and their slots back.  The queue locks
+are only tried; when netcons is forcing, a lock that is held is passed
+over.  That is safe in ddb, where the other CPUs are stopped; after a
+panic outside ddb it is a race with CPUs still running, the same for
+every netcons driver.  One detail of the ring: when it fills, the
+normal transmit path stops and waits for its completion handler to
+restart it (`txc_no_free_slots`).  If the console path reaps the
+completions first, that handler finds nothing and would never restart
+it, so reaping from the console path restarts deferred transmission
+itself, as the handler does.  Receiving in ddb still frees and
+allocates mbufs, which can stop on a pool lock a stopped CPU holds.
+
 **Commands.**  netcons accepts commands in UDP datagrams to port 6666,
 handled in the driver's interrupt handler, so they work while soft
 interrupts, the network stack or the scheduler are stuck: `ping`,
@@ -411,8 +430,11 @@ says so when it starts.  `reset` and `ddb` are only noted in
 command or boot.cfg(5) line whose words go to the kernel unchanged in
 a `BTINFO_NETCONS` bootinfo record: `off`, `broadcast`, a host address,
 `mac=xx:xx:xx:xx:xx:xx`, `key=` (64 hex digits, or the base64 part of
-an OpenSSH `ssh-ed25519` public key) and `noauth`.  The first
-interface whose driver registers carries the console.
+an OpenSSH `ssh-ed25519` public key) and `noauth`
+(`netcons_set()` in `sys/arch/i386/stand/lib/exec.c`).  Without the
+record, as with a loader older than this support, the kernel has no
+host and no key: it broadcasts its output and refuses every command.
+The first interface whose driver registers carries the console.
 
 Which console to rely on when the kernel stops, and what ddb prints
 there, is in [Debugging the kernel](Debugging-the-kernel#on-a-serial-console).
