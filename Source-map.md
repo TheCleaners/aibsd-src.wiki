@@ -392,7 +392,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `config_found()` (and `_acquire` variants), `config_attach()`,
   `config_detach_enter/exit()`, `config_interrupts()`,
   `config_mountroot()`, `config_pending_incr/decr()`;
-  `devmon_report_device()` on attach/detach.
+  `devmon_report_device()` on attach/detach; a detached device's
+  `cd_devs` slot is cleared when it is marked, before
+  `config_collect_garbage` unlinks it (`config_devunlink` clears it
+  only if it still holds the device).
 - **`kern/kern_drvctl.c`, `devmon_insert()`** — queues the event on
   every listener's queue (`struct drvctl_listener`, one per open, in
   the file's `f_data`; aiBSD) for `drvctl(4)` readers (devpubd(8)).
@@ -486,6 +489,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`dev/wscons/wsdisplay.c`** — `wsdisplay_resize()` (tty `TS_BUSY`,
   `wsdisplay_cn_held` + `wsdisplay_cn_inflight`),
   `wsdisplay_screen_resized()` (`ttysig(tp, TTYSIG_PG1, SIGWINCH)`).
+  Console handover: `wsdisplay_emul_detach` (console: `EBUSY` unless
+  forced, then `wsdisplay_park` + `wsdisplay_cnrelease`),
+  `wsdisplay_parked` (unit, ttys, emulation names, focus),
+  `wsdisplay_parked_tty()` checked first in every cdev entry point,
+  `wsdisplay_tty_open()`, `wsdisplaystart` holds parked output,
+  `wsdisplay_parkcons` (`cn_dev` = old ttyE0, I/O to `wsdisplay_ocn`),
+  `wsdisplay_adopt()` from `wsdisplay_attach` (same unit only),
+  `wsdisplay_hangup_tty()` (`l_modem`, `vdevgone`, then free).
 - **`dev/wscons/wsdisplay_vcons.c`** — `vcons_resize()`,
   `vcons_set_ops()`.
 - **`dev/wsfb/genfb.c`** — `genfb_retarget()`; geometry from

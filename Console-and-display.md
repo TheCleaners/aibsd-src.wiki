@@ -202,10 +202,112 @@ hardware: have a way in that does not depend on the screen (SSH, a
 serial console, a second GPU).  The sysctl `hw.linux_pci.fail_next_probe`
 makes the next probe fail, to test this path.
 
+## Terminals outlive the console display
+
+A user's session lives on a tty, and the tty belongs to a screen of a
+wsdisplay.  When a GPU driver takes the console over (stage 4 above),
+the old console's wsdisplay is detached by force, and with it every
+screen.  Deleting a screen normally hangs its tty up and revokes the
+device, which would end every login on it, the console's own
+included.  Instead the terminals wait for the next console display
+(`sys/dev/wscons/wsdisplay.c`; `wsdisplay(4)`, "Console handover").
+
+**Parking.**  `wsdisplay_emul_detach()` refuses to detach the console
+display unless the detach is forced (`EBUSY`).  Forced, it calls
+`wsdisplay_park()` before deleting the screens.  Each screen that is
+open hands its `struct tty` to one global slot, `wsdisplay_parked`,
+with the screen's emulation name, and the display's unit and focused
+screen are recorded.  The tty keeps everything that makes it the same
+terminal: its device number, its termios, its session and foreground
+process group, its queues.  The screen itself is then deleted without
+a hangup.  Screens nobody has open are deleted as before.
+
+**Serving a parked tty.**  Every character-device entry point
+(`wsdisplayopen`, `close`, `read`, `write`, `ioctl`, `poll`,
+`kqfilter`, `tty`; `ioctl` takes only tty ioctls then) first asks `wsdisplay_parked_tty(dev)` whether the
+minor names a parked tty, and if so serves it directly, before any
+`device_lookup` (which would find no device).  So programs on the
+terminal go on reading, writing and changing modes.  An open goes
+through `wsdisplay_tty_open()`, the same code a live screen uses; a
+close of a parked tty runs the line discipline's close and `ttyclose`
+and leaves the tty parked.  Output is held: `wsdisplaystart`, the tty's
+`t_oproc`, returns without drawing when its tty is parked, so what is
+written stays in the output queue (and a writer blocks once the queue
+reaches its high-water mark, as on a stopped terminal).
+
+**`/dev/console` keeps naming screen 0.**  getty and login on
+`constty` use the console through `cn_tab->cn_dev`.  When the console
+screen's tty is parked, `wsdisplay_cnrelease()` points `cn_tab` at
+`wsdisplay_parkcons`, a console whose `cn_dev` is still the old
+`ttyE0` and whose `cn_getc`, `cn_putc` and `cn_pollc` forward to the
+console there was before the display attached (`wsdisplay_ocn`: a
+serial console, netcons, or nothing).  So `/dev/console` still opens
+the parked tty, the `constty` getty survives the handover, and kernel
+messages go to the earlier console until the new display takes over.
+When nothing of the console screen was open, `cn_tab` simply goes back
+to `wsdisplay_ocn`.
+
+**Adoption.**  When the next console wsdisplay attaches (drmfb's,
+or genfb's again), `wsdisplay_attach` calls `wsdisplay_adopt()` if
+terminals are parked.  The rule is the unit: device numbers name the
+unit, so only a display attached under the parked unit can take the
+ttys.  For each parked screen it
+
+1. creates the screen of the same index if the new display has none,
+   with the recorded emulation;
+2. swaps the parked tty into the screen (the screen's own fresh tty is
+   freed), marking the screen open if the tty is;
+3. sets the window size from the new screen's rows and columns and,
+   if it changed, sends `SIGWINCH` to the foreground process group
+   (see [the tty side](#the-tty-side-window-size-and-sigwinch));
+4. calls `t_oproc` to draw what queued meanwhile.
+
+Last it switches to the screen that had the focus.  Until a tty is in
+its new screen, the entry points keep serving it as parked, so there
+is no moment in which the device number names nothing.
+
+**When no display takes them.**  If the next console display attaches
+under another unit, or a screen cannot be made on it, the ttys are hung
+up and revoked as a screen deletion would: `wsdisplay_hangup_tty()`
+drops carrier (`l_modem(tp, 0)`), revokes the device (`vdevgone`), and
+only then frees the tty.  The order is the rule: the tty stays in its
+parked slot while the revoke runs, so the revoke's close reaches
+`ttyclose` through the parked path and wakes every sleeper, even on a
+`CLOCAL` line where dropping carrier wakes no one, and calls in progress
+drain before the memory goes.  A second park before any adoption first
+hangs up what is still parked.
+
+**Why the unit stays the same.**  A driver module's attach walks the
+device list, and `config_detach` defers unlinking a device detached
+during such a walk to `config_collect_garbage`.  The unit's slot in
+`cd_devs` is now cleared at once, when the device is marked detached
+([Devices and drivers](Devices-and-drivers#how-it-goes-away)), so the new display gets
+the unit the old one had (`wsdisplay0`), and `/dev/ttyE*`, `wsconscfg`,
+the gettys and X keep naming the right device.
+
+**Limits.**  A console GPU driver cannot be unloaded: its detach of
+the console display is not forced, and is refused.  The ttys survive
+only a forced detach followed by a console display under the same
+unit.  A knote attached to a tty that a hangup then frees is not
+removed first; `wsscreen_detach` has the same issue for ordinary
+screen deletion.
+
 ## Login on the console: getty and the issue file
 
 init(8) starts getty(8) on each terminal listed in `/etc/ttys`, with a
-`gettytab(5)` entry describing the line.  getty prints the banner and
+`gettytab(5)` entry describing the line.
+
+**Virtual terminals on x86.**  `etc/etc.amd64/ttys` and
+`etc/etc.i386/ttys` turn gettys on for `ttyE1` to `ttyE3`, and
+`rc.conf.append` for both sets `wscons=YES`, so `/etc/rc.d/wscons`
+runs `wsconscfg` from `/etc/wscons.conf`: screens 1 to 3 with
+`vt100` emulation and screen 4 with no getty.  sysinst already did the
+same at install time; carrying it in the sets gives it to systems
+installed from sets alone (network boot, diskless roots).  `ttyE0` stays
+off because the console's own getty runs on `constty`.  Xorg's
+`bsd_init` asks for the first free screen with `VT_OPENQRY`, so X
+lands on screen 4, reached with Ctrl-Alt-F5; Ctrl-Alt-F1 to F4 are the
+text screens.  getty prints the banner and
 the `login:` prompt, reads the name and runs login(1).
 
 The `if=` capability names an **issue file** that getty prints before
@@ -512,7 +614,11 @@ vendor-specific ioctls.
 ## Source pointers
 
 `sys/dev/wscons/wsdisplay.c` (`wsdisplay_resize`,
-`wsdisplay_screen_resized`, `wsdisplay_cnputc`, `wsdisplaystart`),
+`wsdisplay_screen_resized`, `wsdisplay_cnputc`, `wsdisplaystart`;
+handover: `wsdisplay_park`, `wsdisplay_adopt`, `wsdisplay_parkcons`,
+`wsdisplay_parked_tty`, `wsdisplay_hangup_tty`, `wsdisplay_tty_open`,
+`wsdisplay_cnrelease`), `etc/etc.{amd64,i386}/ttys` and
+`rc.conf.append`, `etc/wscons.conf`,
 `sys/dev/wscons/wsdisplay_vcons.c` (`vcons_resize`, `vcons_load_font`),
 `sys/dev/wsfb/genfb.c` (`genfb_retarget`), `sys/dev/rasops/`,
 `drm2/drm/drmfb.c`, `drm2/drm/drm_console.c`,

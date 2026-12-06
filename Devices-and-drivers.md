@@ -140,6 +140,22 @@ in reverse.  Before that, `activate(dev, DVACT_DEACTIVATE)` may be
 called to tell the driver the hardware is gone (a card was pulled), so
 it stops touching it.
 
+**The unit is free at once.**  `config_detach` unlinks the device from
+the device list only when no one is walking that list; otherwise it
+marks the device detached and leaves the unlinking to
+`config_collect_garbage` (`sys/kern/subr_autoconf.c`).  The unit's slot
+in the driver's `cd_devs` is cleared already when the device is marked:
+lookups skip a marked device anyway, the list walks tell the old and a
+new device apart by generation, and `config_devunlink` later clears
+the slot only if it still holds that device.  This matters when a
+device is replaced during an attach, which walks the list: a GPU
+driver loaded as a module detaches genfb and its `wsdisplay0`, and the
+display it attaches must get unit 0 again, or `/dev/ttyE*`, the gettys
+and X would name a unit that is gone
+([Console and display](Console-and-display#terminals-outlive-the-console-display)).
+Until the device is unlinked its driver and attachment are still in
+use, so unloading them stays `EBUSY`.
+
 ### References
 
 Pointers to a `device_t` are only valid while the device is attached.

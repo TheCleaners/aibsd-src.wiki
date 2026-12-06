@@ -239,7 +239,9 @@ Also in Part III (unnumbered so the numbering below stays stable):
     scripts for images converted by `objcopy` (no `PT_PHDR`)
 - **[The console: wscons, vcons, genfb and DRM](Console-and-display)** [written]
   - the layers, tty window size and `SIGWINCH`, resizing in place,
-    drmfb and the DRM console client; at boot, from the firmware's
+    drmfb and the DRM console client; terminals that outlive the
+    console display (parking, adoption, `/dev/console` meanwhile);
+    virtual terminals by default on x86; at boot, from the firmware's
     framebuffer to DRM (early console, match priorities, probe after
     root, takeover and give-back); the network console (output as
     UDP from the printing context, signed commands, polled USB
