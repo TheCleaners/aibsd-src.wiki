@@ -80,8 +80,8 @@ the call sites.  So FreeBSD has no generic answer for revocation.
 
 ### x86 cache attributes (M0) — groundwork, first
 
-Decided: keep `CONFIG_X86_PAT` (amdgpu uses write-combining as on
-Linux) and do the pmap work *before* the compat memory layer, so that
+`CONFIG_X86_PAT` stays on (amdgpu uses write-combining as on
+Linux), and the pmap work comes *before* the compat memory layer, so that
 layer asks "what mode is this page in?" from day one.
 
 - **Per-page mode** in two spare bits of x86 `pp_attrs`; every

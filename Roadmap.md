@@ -702,7 +702,7 @@ its own plan page when it starts.
   IOMMU (VFIO-style), nested paging and posted interrupts measured,
   and GPU sharing with guests (virtio-gpu with venus and native
   contexts, on G1).
-- **K12 Namespaces** (decided 2026-12-06): aiBSD's own isolation
+- **K12 Namespaces**: aiBSD's own isolation
   facility, a BSD design drawing on FreeBSD's jails (one structure
   naming what a confined process may see), Linux's namespaces (each
   kind of name separable: mounts, process IDs, network, host name, IPC, users and
