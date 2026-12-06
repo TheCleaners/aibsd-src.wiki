@@ -73,7 +73,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 
 | Gap | Effect |
 |---|---|
-| kmalloc memory above a page is not physically contiguous (kmem) | a driver describing such a buffer with one scatterlist entry (`sg_init_one`) misdescribes it to a device; vmalloc memory is walked page by page and is fine |
+| kmalloc memory across a page boundary is not physically contiguous (kmem, with a size header in front, so even a buffer under a page can cross one) | an entry made with `sg_set_buf`/`sg_init_one` records the buffer's address: the virtio bridge follows it page by page, and `dma_map_sg` refuses an entry whose pages are not contiguous, with a message. None of the GPU drivers built maps such a buffer. Full capability: kmalloc memory physically contiguous, as Linux's (or `dma_map_sg` splitting such an entry into its runs, which changes how many DMA segments a list maps to) |
 | MSI-X table not restored after a device reset | MSI is preferred, so only drivers needing more than 32 vectors are affected; a warning says so |
 | No PCIe error reporting (AER) | drivers' error handlers are never called |
 | Root port lookup sees only the bridge directly above | a GPU behind a PCIe switch finds no root port (link-speed decisions) |
