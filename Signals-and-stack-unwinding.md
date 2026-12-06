@@ -285,10 +285,22 @@ The hand-written stubs in `lib/libc/arch/x86_64/sys/*.S` and
   call, because the child runs on the same stack and would overwrite
   it.  Its CFI says so: CFA = `%rsp`+0, return address in `%r9`
   (`.cfi_register rip, r9`).
-- In `__clone`, the code after the system call that only the child
-  runs is on the child's new stack, where nothing above it is a
-  frame.  There the return address is undefined
-  (`.cfi_undefined rip`), which tells an unwinder the stack ends.
+- In `__clone`, the child returns from the system call on its new
+  stack, where nothing above it is a frame.  From the system call on,
+  the return address is undefined (`.cfi_undefined rip`), which tells
+  an unwinder the stack ends; the parent, which runs the same next
+  three instructions, gets its rules back where its own path starts
+  (`.cfi_remember_state` / `.cfi_restore_state`).
+
+`tests/lib/libexecinfo/t_stub_backtrace.c` checks the stubs
+instruction by instruction.  It sets the trap flag, so every
+instruction raises `SIGTRAP`, and the handler requires a walk that
+passes the interrupted address and reaches the frames above the stub;
+in the child of `__clone` it requires the walk to stop at the stub.
+It walks with `_Unwind_Backtrace` itself, because `backtrace(3)` drops
+the last frame it finds (it takes it for the one below `___start`).
+Until libunwind applies the rule at an interrupted address (above),
+its cases are expected failures.
 
 ## The unwinder
 
