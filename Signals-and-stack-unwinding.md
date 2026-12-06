@@ -301,7 +301,8 @@ plain frame.  That applies libgcc's rule (the unwind rule starting at
 the address counts, the next instruction's does not), so a failed step
 is a fault in the unwind information, not the libunwind problem above.
 The walk must pass the interrupted address and reach the frames above
-the stub; in `__clone` from the system call on (the child, and the
+the stub, recovering the callee-saved registers of every call in
+progress as the callee found them on entry; in `__clone` from the system call on (the child, and the
 parent's next three instructions) it must stop at the stub.  One case,
 `through_sigtramp`, walks the normal way through the trampoline and is
 an expected failure until libunwind applies the rule at an interrupted
