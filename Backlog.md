@@ -214,8 +214,14 @@ The CTF tools are illumos's, with a BTF-based merge
   overlay planes (the `-i` box composed by the display engine through
   a plane's `alpha` property) are not exercised by any test yet.
 - **drmfb(4)** has no manual page.
-- **netcons**: rge(4) and re(4) provide the `nco_send`/`nco_poll`
-  hooks, no other driver; the configuration comes only from the x86 boot loader's
+- **netcons**: rge(4), re(4) and the usbnet(4) drivers provide the
+  `nco_send`/`nco_poll` hooks, no other driver (no wireless one); the
+  first interface to register is the one used, whichever it is, and
+  the console starts without a `netcons=` line too, sending broadcast.
+  To come: the boot interface by default, more named on the
+  `netcons=` line, every wired interface only when asked (`all`), a
+  wireless one never unless named, as the console's text would go to
+  whatever network the machine joins.  The configuration comes only from the x86 boot loader's
   bootinfo (no sysctl or boot flag on other ports); there is no
   netcons(4) manual page yet, although the header and boot loader
   comments refer to one; and the receiving and signing tools are not
