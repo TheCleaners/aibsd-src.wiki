@@ -15,8 +15,8 @@ which LLVM removed in release 17.  It cannot be built against LLVM 23,
 and porting a release upstream no longer maintains would mean carrying
 those changes ourselves.  Mesa 26.3 asks for LLVM 18 or later for
 these drivers and is written against the interface LLVM 23 has.
-The `llvm23` branch is pushed once Mesa 26 links `libLLVM.so` and an
-X11 build passes.
+Mesa 26 and LLVM 23 are on trunk; the steps still open below continue
+there.
 
 ## What it is
 
@@ -178,8 +178,7 @@ shaders; they follow with the Vulkan drivers.
 6. **Retire Mesa 21.3.**  `MesaLib` 21.3 and `MesaLib.old` with their
    Makefiles; obsolete entries for what is not installed any more.
    Not before crocus and iris are built: until then most Intel
-   graphics (21.3's i965) would fall back to llvmpipe.  Then `llvm23`
-   is pushed.
+   graphics (21.3's i965) would fall back to llvmpipe.
 7. **Vulkan.**  The loader, lavapipe, radv, anv, venus on virtio-gpu.
 8. **Rust: OpenCL and NVK.**  rusticl with libclc and the SPIR-V
    translator; NVK where nouveau has VM_BIND.

@@ -9,6 +9,15 @@ upstream source, and build files generated from upstream's own CMake
 build ([Importing upstream projects](Importing-upstream-projects)), not
 written by hand.
 
+**Status.**  LLVM 23 is on trunk: clang, lld, `libLLVM.so`, the
+runtimes and libc++ replace LLVM 13, installed under `/usr/lib/llvm-23`
+with `llvm-config`, the CMake packages and alternatives(8).  What
+remains continues on trunk: the clang, lld and sanitizer suites run on
+the target, and the steps that depend on Mesa 26 (the X server,
+retiring Mesa 21.3; [Plan-Mesa-26](Plan-Mesa-26)).  Further LLVM work
+is done on topic branches named `llvm-<topic>`, merged into trunk when
+done.
+
 ## What it replaces
 
 | Today (LLVM 13, 2021) | Where | Role |
@@ -92,21 +101,20 @@ x86_64 comes first, then aarch64 and i386.
 1. **Import.**  Both projects at the same `llvmorg-23.1.x` tag on
    their vendor branches, with their `[paths]` and license setup
    (Apache-2.0 WITH LLVM-exception permissive; anything else found is
-   listed).  The work happens on a branch: trunk keeps building LLVM
-   13 until the switch.  *Done:* `llvmorg-23.1.7`, branch `llvm23`.
+   listed).  *Done:* `llvmorg-23.1.7`.
    Upstream's layout is kept (`dist/llvm`, `dist/clang`, ...,
    `dist/compiler-rt`), and the test suites are left out with
    `import.conf`'s `exclude`, since they run from an upstream checkout:
    17,686 files for llvm, 1,766 for compiler-rt.  Six files are not
    permissive, all allowlisted with reasons (`config.guess`, three
-   CC-BY community documents, two misspelt SPDX tags).  On the branch,
-   the default build (GCC, no `MKLLVM`, `MKLLVMRT` or `MKLIBCXX`) still
+   CC-BY community documents, two misspelt SPDX tags).  After the
+   import alone, the default build (GCC, no `MKLLVM`, `MKLLVMRT` or `MKLIBCXX`) still
    builds: libc, libm and libkern compile the new builtins, with libm's
    and the builtins' exports unchanged.  The old LLVM 13 Makefiles now
    point at sources they cannot build; steps 2 to 4 replace them.
    The LLVM 13 build files (the LLVM build, libc++, the sanitizers,
    Mesa's LLVM parts) stop with an error until they are replaced, so
-   X11 builds on the branch need `MKLLVMRT=no`.
+   X11 builds needed `MKLLVMRT=no` until step 4.
    libc, libm and libkern now compile compiler-rt 23's builtins from
    their old hand-written lists (the same subset as before; GCC's
    libgcc supplies the rest); compiler-rt's builtins suite, run in
@@ -302,8 +310,9 @@ x86_64 comes first, then aarch64 and i386.
    building it too.
 7. **Switch.**  The VM test runs (ATF, and the LLVM suites) pass as
    before or better; LLVM 13 is removed (old directories, `tools/llvm*`,
-   set-list entries made obsolete), the branch is merged, and the
-   netboot systems get the new toolchain with the new libc.
+   set-list entries made obsolete), and the netboot systems get the
+   new toolchain with the new libc.  *Merged into trunk*; the target
+   suites (clang, lld, the sanitizers) continue there.
 
 ## Not in T1
 
