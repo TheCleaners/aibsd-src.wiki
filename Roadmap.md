@@ -258,6 +258,9 @@ The order follows from a few hard dependencies:
   a persistent record of fatal errors (the panic log); the memory
   decoding is per memory controller, so it follows the platforms the
   workstation targets.
+- **GPU compute** (G4) needs the KFD port first, T1's clang for
+  device code, and for shared virtual memory the MMU notifiers of core
+  change 3; G6's monitoring needs only the hwmon and sysfs bridges.
 - **Toolchain alternatives** (T6) need the versioned installs of T1
   and T2; the compatibility set for the previous LLVM's libraries
   starts with the first LLVM update after 23.
@@ -439,6 +442,22 @@ its own plan page when it starts.
   ([plan, item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)),
   display-firmware (DMCUB) errors on one integrated GPU, PCIe Resizable
   BAR and error reporting (**K4**) alongside.
+- **G6 GPU monitoring and management**, what `amd-smi` and
+  `rocm-smi` show on Linux: temperatures, power, fan, clocks, load,
+  VRAM and GTT use, firmware versions, power profiles, RAS error
+  counts.  Most of it the driver already computes; it is not visible.
+  Linux shows it through hwmon and sysfs attributes, so first the DRM
+  port's hwmon devices become envsys(4) sensors (envstat and every
+  monitoring tool see them), and the useful sysfs attributes a
+  `sysctl` tree under the device (read-only where Linux's are, power
+  profiles and clock limits writable as root); the driver's info
+  ioctl (`AMDGPU_INFO_SENSOR` and its neighbours, through
+  libdrm_amdgpu) already answers per-process questions.  Then AMD's
+  SMI library (`amdsmi`, with `rocm-smi-lib`) imported pristine, its
+  sysfs reads served by a small backend over those interfaces rather
+  than by an emulated `/sys`, and the `amd-smi` command built from it;
+  what needs the compute interface (per-queue and per-process compute
+  use) waits for G4.  Needs nothing else; may go alongside G3.
 - **D1 Desktop services**: D-Bus, a seat manager, session tracking,
   udev-style events over devpubd (libudev-bsd's device-change); a pty
   broker that holds a session's terminal so a client can detach and
@@ -720,8 +739,27 @@ its own plan page when it starts.
   (and watching whether NVIDIA's newest GPUs need nova, which is
   Rust), Intel's i915 and xe, and the Arm GPU drivers on evbarm; each
   on the DRM port's interfaces, with its own real-hardware testing.
-- **G4 GPU compute**: a compute interface for amdgpu (as Linux's KFD),
-  then OpenMP offload (liboffload) and SYCL on it.
+- **G4 GPU compute**, ROCm built from source as part of the system,
+  as Debian packages it (rather than AMD's binary releases), in three
+  stages:
+  - **The compute interface**: amdgpu's KFD (`/dev/kfd`, MIT like the
+    rest of amdgpu) ported: user-mode queues, doorbells, events, the
+    topology the runtime reads (Linux's `/sys/class/kfd`, here a
+    `sysctl` tree), and memory: VRAM and system memory mapped for the
+    GPU with eviction under memory pressure.  Shared virtual memory
+    (`SVM`, the GPU following the CPU's page tables) needs MMU
+    notifiers and an HMM equivalent (core change 3); the interface
+    works without it first, as on GPUs that lack it.
+  - **The runtime and HIP**: ROCr (the HSA runtime) and ROCt on that
+    interface, `rocminfo`, HIP on ROCr with `hipcc`; device code from
+    clang's AMDGPU target in T1's LLVM, device libraries (ROCm's
+    `device-libs`) built with it.  Then OpenMP offload (liboffload)
+    and SYCL on the same runtime, and G6's per-process compute use.
+  - **The libraries**: rocBLAS, rocFFT, rocRAND, rocSPARSE, MIOpen
+    and the rest as consumers ask for them; mostly build work once
+    HIP runs, but large (per-GPU-target kernels multiply build time),
+    so the GPU targets built are a list chosen like the drivers'.
+  Proof on the netboot GPUs: `rocminfo`, HIP's tests, rocBLAS's.
 - **C5 Containers and application bundles**: run a plain NetBSD (or
   older aiBSD) sysroot isolated from the host: its own file system
   view, process and network spaces, resource limits; built on what the

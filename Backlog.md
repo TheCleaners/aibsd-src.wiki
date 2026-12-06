@@ -62,9 +62,9 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Moving the console at run time | the console stays on the display it attached to: the first DRM driver's drmfb, or genfb; when a display detaches, its screens are revoked and the sessions on them end | screens independent of displays, moved by command or when their display goes away ([plan, item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)), as Linux's `con2fbmap` maps consoles to framebuffers |
 | Console after a failed GPU attach | when a GPU driver that took the console over fails to attach, the compat layer detaches it and reattaches genfb as the console (`linux_pci_give_back`); genfb draws into the firmware's framebuffer, so the console is visible again only if the driver had not yet changed the mode or the scan-out address; otherwise the machine runs with a dark console; sessions on the console's screens end | the failed driver's teardown restores the display state it found (mode, scan-out address) before genfb takes over, or the console waits for the driver's display to be up before moving off genfb; with screens independent of displays (plan, item 10) the sessions survive |
 | Unloading the console's GPU driver | refused while it carries the console (as Linux refuses while fbcon is bound) | its screens move to another display first (plan, item 10) |
-| hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) |
+| hwmon (`linux_hwmon.c`) | devices exist, attributes not shown | GPU temperatures, fans, power as envsys(4) sensors in envstat(8) ([Roadmap](Roadmap), G6) |
 | Backlight (`linux_backlight.c`) | devices work for the driver | wsdisplay's brightness parameter sets them |
-| sysfs | attributes and ksets accepted, not shown | the useful ones (power profiles, clocks, RAS counters) through sysctl or a device interface |
+| sysfs | attributes and ksets accepted, not shown | the useful ones (power profiles, clocks, RAS counters) through sysctl or a device interface; AMD's SMI library (`amd-smi`) reads them through a backend over that interface (G6) |
 | debugfs | no files | if exposed, guarded by kauth(9) and the securelevel (`security_locked_down`) |
 | Device core dumps | freed at once | written somewhere a user can collect after a GPU hang |
 
@@ -96,7 +96,10 @@ In `kconfig_netbsd.h` and the drivers' own configuration headers:
   and the other drivers: ACPI video and backlight, nouveau's ACPI
   methods, hybrid-graphics switching (ATPX, `CONFIG_VGA_SWITCHEROO`),
   AMD's Wi-Fi interference mitigation, Apple's gmux.
-- **amdkfd**, the ROCm compute interface (`CONFIG_HSA_AMD`).
+- **amdkfd**, the ROCm compute interface (`CONFIG_HSA_AMD`).  Full
+  capability: KFD ported (`/dev/kfd`, its topology as a `sysctl` tree)
+  with ROCr, HIP and the ROCm libraries on it ([Roadmap](Roadmap), G4);
+  shared virtual memory needs HMM and core change 3.
 - **GCN 1.0/1.1 in amdgpu** (`CONFIG_DRM_AMDGPU_SI`, `_CIK`; radeon
   drives them meanwhile), **ACP** audio, **ISP** camera.
 - **AGP** (`CONFIG_AGP`): radeon and nouveau run AGP cards as PCI
