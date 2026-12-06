@@ -131,10 +131,12 @@ there is no compatibility link at the old place.  And there is no
 profiled `libc++_p.a`: the generated Makefiles set `MKPROFILE=no`, as
 upstream builds no profiling libraries.
 
-The runtimes are built for x86_64; i386's compatibility libraries
-come with i386's own runtimes configuration
-([LLVM 23 plan](Plan-LLVM-23), step 3).  What they need from libc is
-there: libc++ 23's C++20 waits use the 8-byte helpers
+The runtimes are built for x86_64 and i386 from one merged
+configuration
+([One output for every port](Importing-upstream-projects#one-output-for-every-port)),
+and for amd64's 32-bit compat libraries, which use i386's branches
+([32-bit libraries on amd64](32-bit-libraries-on-amd64)).  What they
+need from libc is there: libc++ 23's C++20 waits use the 8-byte helpers
 (`__atomic_*_8`), which compilers call for the 486, NetBSD/i386's
 target.  libc provides them on a userland `atomic_cas_64` that is
 `lock cmpxchg8b` on every processor since the Pentium and a
