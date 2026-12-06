@@ -740,6 +740,19 @@ its own plan page when it starts.
   (and watching whether NVIDIA's newest GPUs need nova, which is
   Rust), Intel's i915 and xe, and the Arm GPU drivers on evbarm; each
   on the DRM port's interfaces, with its own real-hardware testing.
+- **K11 Intel DSP audio**, after i915: recent Intel laptops (Gemini
+  Lake on, and most Chromebooks) route sound through the audio DSP
+  rather than plain HD Audio.  Four layers, as Linux has them: the DSP
+  firmware (Sound Open Firmware, `sof-bin`, through the firmware sets);
+  the SOF host driver, which loads it, speaks its IPC and builds its
+  pipelines from a topology file (mostly dual-licensed GPL-2.0 or
+  BSD-3-Clause); ALSA's SoC framework (ASoC: components, DAPM, DAI
+  links), GPL-only; and the codec and machine drivers (an rt5682
+  headset codec and a max98357a amplifier over I2S, matched by ACPI and
+  DMI), ASoC drivers each.  The DRM port's pattern: Linux code
+  pristine underneath on the LinuxKPI layer, the GPL-only parts behind
+  a build switch as `MKDRM_GPL` is, and audio(4) on top, so
+  `audioctl`, mixers and every program use it unchanged.
 - **G4 GPU compute**, ROCm built from source as part of the system,
   as Debian packages it (rather than AMD's binary releases), in three
   stages:
