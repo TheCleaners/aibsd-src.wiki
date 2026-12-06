@@ -198,6 +198,78 @@ length (`common.len`) covers it; an older kernel reads the fields it
 knows and ignores the rest.  This is the general rule for bootinfo
 records: append, and check the length.
 
+
+### Waiting for the link
+
+The kernel's NFS-root code (`sys/nfs/nfs_boot.c`) then brings that
+interface up, gives it the zero address and broadcasts DHCP or BOOTP
+requests.  A frame sent before the link is up is lost, and the
+protocol's retry schedule then waits seconds for a reply that cannot
+come.  How long a link takes is not fixed: gigabit autonegotiation
+takes a few seconds, a USB adapter's PHY first comes out of reset,
+and a PHY that cannot make gigabit work over a poor cable falls back
+to 100 Mb/s only after several failed attempts, tens of seconds after
+it started.  A fixed pause is wrong both ways: too long for a fast
+link, too short for a slow one.
+
+So `nfs_boot_linkwait`, called after the interface comes up and again
+after its address is set, follows the interface's reported link state
+(`ifp->if_link_state`), checking it every 1/20 s:
+
+- `LINK_STATE_UP`: it returns at once, printing
+  "`<if> link up after N ms`" if that took a second or more;
+- `LINK_STATE_DOWN`: it waits, says "`waiting for <if> link`" after a
+  second, and after 30 s gives up with "`link still down, trying
+  anyway`";
+- `LINK_STATE_UNKNOWN`, the state of a driver that never reports one:
+  it waits a fixed 3 s, as the code always did.
+
+The wait is only as good as the driver's report, which is the next
+part.
+
+### Where the link state comes from
+
+`if_link_state` is set by `if_link_state_change` (`sys/net/if.c`), and
+the driver is what calls it.  For a driver with a PHY on an MII bus,
+mii(4) does: the driver's periodic tick calls `mii_tick`, the PHY
+driver reads the PHY's status, and `mii_phy_statusmsg`
+(`sys/dev/mii/mii_physubr.c`) reports up or down to the stack and
+calls the driver's status-change callback, through which the driver
+sets up its MAC for the negotiated speed and duplex.
+
+**USB Ethernet** (`sys/dev/usb/usbnet.c`) adds one step.  usbnet
+keeps its own flag, `unp_link`, which gates transmission: while it is
+false, frames are not queued to the device.  Its tick runs once a
+second as a USB task, in thread context: it calls the driver's
+`uno_tick`, then, holding usbnet's MII lock, `mii_tick`, which calls
+the driver's `uno_statchg` when the PHY's state changed.  The driver
+sets `unp_link` from there with `usbnet_set_link`, which expects that
+lock held.  The MII lock is an adaptive mutex and the tick runs in a
+thread, so `uno_statchg` may do USB control transfers, which sleep;
+it has to, since every register of a USB adapter is behind one.
+
+Two rules follow for drivers, both visible in ure(4)
+(`sys/dev/usb/if_ure.c`):
+
+- **Redo the MAC set-up on every link up.**  Some USB Ethernet chips
+  reset their MAC configuration whenever the link changes: the station
+  address, the receive and transmit enables, receive aggregation.  Set
+  up once at init, a link that comes up later passes no frames until
+  the next init.  So ure's `uno_statchg` repeats the MAC set-up each
+  time it sees the link come up.
+- **Without an MII bus, report the link yourself.**  Some chips (the
+  2.5 Gb/s generation among them) have a PHY that mii(4) does not
+  drive.  The driver then owns the interface's media: it initialises
+  its own `ifmedia` with its own lock and points `ec_ifmedia` at it,
+  reads the link from the chip in `uno_tick`, and reports it with
+  `usbnet_link_update(un, link)`, which takes the MII lock, sets
+  `unp_link` and calls `if_link_state_change`.  usbnet starts a device
+  without MII with its link *up*, since it has no way to know better;
+  such a driver must report the link down when it initialises the
+  device (and when it stops it), or the stack would believe a link
+  that is not there, and the first real carrier would not be reported
+  as a change.
+
 ## The UEFI text console
 
 efiboot writes through the firmware's text output protocol
@@ -268,6 +340,10 @@ built-in defaults.
 `sys/arch/x86/include/bootinfo.h` (`btinfo_netif`),
 `sys/arch/x86/pci/pci_machdep.c` (`device_pci_register`),
 `sys/arch/x86/x86/x86_autoconf.c` (`findroot`),
+`sys/nfs/nfs_boot.c` (`nfs_boot_linkwait`), `sys/dev/usb/usbnet.c`
+(`usbnet_tick_task`, `usbnet_set_link`, `usbnet_link_update`),
+`sys/dev/usb/if_ure.c`, `sys/dev/mii/mii_physubr.c`
+(`mii_phy_statusmsg`),
 `Makefile.efiboot` (`LIBSA_NET_MSEC`, `NFSREAD_SIZE`);
 `share/man/man5/boot.cfg.5`.  RFC 6298 (TCP's retransmission timer);
 the UEFI specification (TPLs, `EFI_SIMPLE_NETWORK_PROTOCOL`,

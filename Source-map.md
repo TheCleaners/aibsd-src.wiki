@@ -447,8 +447,22 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `CurrentAddress`; `x86/pci/pci_machdep.c` `device_pci_register`
   matches the tag (or a ppb grandparent's under UEFI);
   `x86/x86/x86_autoconf.c` `findroot` falls back to `if_sadl` of each
-  `DV_IFNET` device.  `nfs/nfs_boot.c` `nfs_boot_ifupdown`: fixed 3 s
-  for the link.
+  `DV_IFNET` device.
+- **`nfs/nfs_boot.c`, `nfs_boot_linkwait`** — after `ifupdown` (up)
+  and after `setaddress`: polls `if_link_state` every `hz/20`; UP →
+  return (message if ≥ 1 s); DOWN → up to 30 s, then "trying anyway";
+  UNKNOWN → 3 s.
+- **`dev/usb/usbnet.c`, link** — `unp_link` gates transmit; set true at
+  attach for a device without MII; `usbnet_tick_task` (USB task, once a
+  second): `uno_tick` unlocked, then `mii_tick` under `unp_miilock`
+  (adaptive, `IPL_NONE`), which calls `uno_statchg`;
+  `usbnet_set_link` (lock held), `usbnet_link_update` (takes it, then
+  `if_link_state_change`).  `dev/mii/mii_physubr.c`
+  `mii_phy_statusmsg` reports MII drivers' link to the stack.
+- **`dev/usb/if_ure.c`** — chip code after OpenBSD's ure(4);
+  `ure_uno_miibus_statchg` redoes `ure_mac_init` on link up;
+  `URE_NOMII` chips: own `sc_ifmedia` (`sc_medialock`), `ure_uno_tick`
+  polls and calls `usbnet_link_update`, link down at init and stop.
 
 ### Console
 
