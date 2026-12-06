@@ -115,7 +115,7 @@ the walk reaches it later.  The list therefore ends up in
 breadth-first order: the program, its preloads, the program's own
 `DT_NEEDED` libraries in the order the link named them, then their
 dependencies, and so on.  A library already loaded is not loaded
-again: it is recognised by name, or by device and inode
+again: it is recognised by its path, or by device and inode
 (`load.c`).
 
 A name containing a slash is a path and is used as it is; for an
@@ -129,6 +129,19 @@ untrusted program it must be absolute.  Any other name is looked for
    `LD_LIBRARY_PATH`, and an object's run path serves its own
    dependencies only);
 3. in the default directory, `/usr/lib`.
+
+**`dlopen` searches too.**  `dlopen("libfoo.so.1")` runs the same
+search, with the main program as the requesting object
+(`_rtld_load_library(name, _rtld_objmain, ...)` in `rtld.c`): so
+`LD_LIBRARY_PATH`, then the *program's* run path, not that of the
+library calling `dlopen`, then the default directories.  The name is
+never compared with the sonames (`DT_SONAME`) of the objects already
+loaded: only a file the search finds counts, and it is the same object
+as a loaded one when its path or its device and inode match.  So a
+library loaded as `libEGL.so.0` is not found under the name
+`libEGL.so.1` unless a file of that name exists, and `RTLD_NOLOAD`
+with a name no file has fails even though the library is in the
+process.
 
 The library's major version is part of the name the program asks for
 (`libc.so.12`), which is what makes a major bump an incompatible

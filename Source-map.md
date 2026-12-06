@@ -177,6 +177,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
 
 ### The dynamic linker
 
+- **`libexec/ld.elf_so/search.c`, `_rtld_load_library`** —
+  `LD_LIBRARY_PATH` (`_rtld_paths`), the requesting object's `rpaths`,
+  `_rtld_default_paths`; `dlopen` (`rtld.c`) passes `_rtld_objmain` as
+  the requesting object.  `load.c` `_rtld_load_object`: a loaded object
+  matches by path, then by `st_dev`/`st_ino`; never by soname
+  (`RTLD_NOLOAD` included).
 - **`libexec/ld.elf_so/rtld.c`, `_rtld`** — aux vector, `_rtld_trust`
   (no set-ID), `LD_*` honoured and kept only when trusted; program
   first, preloads, `_rtld_load_needed_objects` (breadth-first), versions,
@@ -883,6 +889,12 @@ See [CTF](CTF-type-data-for-DTrace).
 
 ## Build system
 
+- **Mesa/glvnd build glue** — `external/mit/xorg/lib/mesa-which.mk`
+  (the Mesa 26 or 21.3 directories by `HAVE_MESA_VER`; `MESA_INCSRC` for the X server's GLX,
+  `dri`, `dri2`); `external/mit/xorg/lib/glvnd/x86_64/Makefile.inc`
+  (`libGL.so.1`, `libEGL.so.1` links beside NetBSD's majors);
+  glvnd's `dist/src/EGL/libegl.c` (`dlopen("libX11.so.6",
+  RTLD_NOLOAD)`, [Backlog](Backlog#graphics-userland)).
 - **`build.sh` `-V`** sets environment variables, which assignments in
   Makefiles override; pass such variables on the `nbmake` command
   line.  `?=` assignments do take environment values.

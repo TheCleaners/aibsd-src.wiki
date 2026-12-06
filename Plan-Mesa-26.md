@@ -67,7 +67,32 @@ shaders; they follow with the Vulkan drivers.
 - **libglvnd.**  `libGL`, `libEGL`, `libGLESv1_CM`, `libGLESv2`,
   `libOpenGL` and `libGLX` come from libglvnd, the GL vendor
   dispatcher; Mesa is one vendor behind it (`libGLX_mesa`,
-  `libEGL_mesa`).  The libraries keep NetBSD's majors (`libGL.so.3`).
+  `libEGL_mesa`).  `libGL` and `libEGL` keep NetBSD's majors
+  (`libGL.so.3`, `libEGL.so.0`, from the Mesa NetBSD shipped), so
+  binaries linked against them keep working.  Upstream libglvnd's
+  sonames are `libGL.so.1` and `libEGL.so.1`, and software that loads
+  GL at run time (`dlopen`: SDL, Qt, browsers) asks for those names.
+  Since the dynamic linker finds a library only by searching for a file
+  of the requested name, never by the soname of a loaded object
+  ([The dynamic linker](The-dynamic-linker#finding-the-libraries)),
+  Mesa 26 builds also install `libGL.so.1` and `libEGL.so.1` as links
+  to NetBSD's files (`SYMLINKS` in
+  `external/mit/xorg/lib/glvnd/x86_64/Makefile.inc`; Mesa 21.3 builds
+  keep their own libraries).  Both names then resolve to the same file
+  and so to the same loaded object.  The case that needs it at once is
+  the X server: its GLX (AIGLX) loads Mesa 26's `*_dri.so`, whose dril
+  stub `dlopen`s `libEGL.so.1`; without the link AIGLX fails and the
+  server falls back to software rendering.
+- **The X server compiles against the built Mesa.**  Its GLX, `dri`
+  and `dri2` modules include Mesa's `<GL/internal/dri_interface.h>`,
+  the interface to the drivers they load.  `mesa-which.mk` names the
+  include directory of the Mesa being built, `MESA_INCSRC` (Mesa 26's
+  `dist/include`, or 21.3's), and the server's Makefiles use it, so
+  the modules and the drivers agree on that interface.
+- **No indirect GLX.**  From Mesa 24.2 on, indirect GLX contexts, where
+  the X server does the rendering for the client (`LIBGL_ALWAYS_INDIRECT`,
+  GLX over `ssh -X` to a remote server), are unsupported by design;
+  remote clients render locally (llvmpipe) and send images.
 - **Video codecs.**  H.264, H.265 and VC-1 are built by default,
   behind a switch; with it off, Mesa's patent-free set.
 - **Rust.**  Mesa's OpenCL (rusticl) and its NVIDIA Vulkan driver
