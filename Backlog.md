@@ -210,9 +210,8 @@ The CTF tools are illumos's, with a BTF-based merge
 
 - **Kernels with DRM built in** are not built by CI; module builds hide
   problems only a compile directory shows (include order, flags per
-  attribute).  GENERIC itself doesn't build on this branch until its
-  old DRM drivers (`i915drmkms`, `radeon`, `nouveau`) are ported to
-  7.3 or dropped from it; AIBSD_NODRM is GENERIC without them.
+  attribute).  GENERIC, with `radeon` and `nouveau` built in, belongs
+  in the CI kernel builds.
 - **drmctl(8) in CI**: ATF tests running `drmctl list`, `modes`,
   `get`/`set`, `show -t 1` and `flip -t 1` on vkms in the CI image;
   overlay planes (the `-i` box composed by the display engine through
