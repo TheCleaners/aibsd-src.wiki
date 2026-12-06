@@ -196,13 +196,36 @@ The whole walk from a handler is therefore:
 handler                     ordinary CFI; return address = sf_ra
   → __sigtramp_siginfo_2    signal frame; CFA = %r15 = &uc;
                             registers from uc_mcontext
-    → interrupted function  exact address, not backed up
+    → interrupted function  exact address: should not be backed up
       → its callers         ordinary CFI
 ```
 
-`tests/lib/libexecinfo/t_sig_backtrace.c` checks it: a handler for a
-`SIGSEGV` takes a `backtrace(3)` and requires to see the handler, then
-`__sigtramp_siginfo_*`, then the function that faulted, then `main`.
+The interrupted function is the one frame whose address is not a
+return address.  A return address points after a `call`, and the
+frame is really at the call, so an unwinder looks up the address minus
+one and applies the CFI rows located *before* the address.  An
+interrupted address is the next instruction to run, which has not
+started: the frame must be looked up at the address itself, and the
+row located exactly there applies too.  That row matters, because a
+row begins right after every instruction that moves the stack: the
+state just after a `push` is described by the row at the next
+instruction's address.
+
+GCC's unwinder handles both with a flag.  A frame stepped to from an
+FDE marked `S` is a signal frame, and for it `libgcc` neither backs up
+the address for the FDE lookup nor stops before the row at the address
+(`fs->pc < context->ra + _Unwind_IsSignalFrame (context)`).  LLVM's
+libunwind, libc's unwinder here, gets the first right: after a step it
+backs the address up and adds the byte back when the frame it stepped
+out of was a signal frame (`setInfoBasedOnIPRegister` in
+`UnwindCursor.hpp`), so the FDE is the right one.  It misses the
+second: `parseFDEInstructions` runs the CFI program only while the
+location is *below* the address (`codeOffset < pcoffset`), for every
+frame alike.  So when a signal interrupts the instruction right after a
+stack change, libunwind applies the row before the change, takes the
+CFA from the wrong frame size and reads the return address from the
+wrong slot: the backtrace breaks off or goes astray there (see the
+[Backlog](Backlog#netbsd-core-changes)).
 
 ## The system call stubs
 
@@ -245,10 +268,27 @@ again, and starting the FDE there leaves the prologue undescribed
 rather than described wrongly.  In the ordinary libc the prologue is
 empty and the FDE covers the whole stub.
 
-The hand-written stubs in `lib/libc/arch/x86_64/sys/*.S`, some of
-which do adjust the stack, carry no CFI apart from the trampoline's;
-a walk that starts in one of them ends there.  CFI for each would
-have to be written to match what it does.
+The hand-written stubs in `lib/libc/arch/x86_64/sys/*.S` and
+`lib/libc/compat/arch/x86_64/sys/*.S` describe what each does:
+
+- Stubs with code after the system call (`__fork`, `_pipe`,
+  `_getcontext`, compat `sigpending`) use `_SYSCALL`, which opens the
+  FDE like `_PSEUDO_ENTRY`, and end with `SYSCALL_END`, which places
+  the jump to `__cerror` and closes it.
+- Stubs that push registers say so after each push and pop
+  (`.cfi_adjust_cfa_offset`, and `.cfi_rel_offset` for callee-saved
+  registers such as `__cerror`'s `%r12`).  A label reached by jumps
+  from places with different frame sizes restates the size
+  (`.cfi_def_cfa_offset`): the assembler applies directives in address
+  order, not in the order control reaches them.
+- `__vfork14` pops its return address into `%r9` before the system
+  call, because the child runs on the same stack and would overwrite
+  it.  Its CFI says so: CFA = `%rsp`+0, return address in `%r9`
+  (`.cfi_register rip, r9`).
+- In `__clone`, the code after the system call that only the child
+  runs is on the child's new stack, where nothing above it is a
+  frame.  There the return address is undefined
+  (`.cfi_undefined rip`), which tells an unwinder the stack ends.
 
 ## The unwinder
 
@@ -369,11 +409,17 @@ that an exception or a backtrace may pass through:
   `.cfi_def_cfa_register`); after every save of a callee-saved
   register, say where (`.cfi_offset`, `.cfi_rel_offset`); when it is
   restored, `.cfi_restore`.
+- A label reached by jumps from places with different frame sizes
+  restates the size there (`.cfi_def_cfa_offset`): directives apply in
+  address order, not in the order control reaches them.
+  `.cfi_remember_state` and `.cfi_restore_state` bracket a stretch
+  (such as a path only a child process runs) whose rules differ from
+  what follows.
 - A region the CFI cannot describe is better left outside the FDE than
   described wrongly: a wrong rule sends the unwinder into garbage, a
   missing one only ends the walk.
-- Check the result with `readelf --debug-dump=frames` (or
-  `llvm-dwarfdump --eh-frame`), and, for anything a signal can
+- Check the result with `readelf --debug-dump=frames-interp` (`-wF`, the
+  table of rules per address) or `llvm-dwarfdump --eh-frame`, and, for anything a signal can
   interrupt, with a backtrace from a handler.
 
 ## Source pointers

@@ -223,12 +223,15 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`lib/libc/arch/x86_64/sys/__sigtramp2.S`** — `.cfi_signal_frame`,
   CFA = `%r15`, every register at `UC_GREGS_*`; FDE starts at a `nop`
   one byte before the label (lookup of return address − 1).
-- **`lib/libc/arch/x86_64/SYS.h`, `_PSEUDO_ENTRY`** — `.cfi_startproc`
-  after `ENTRY` (after `_PROF_PROLOGUE`); stubs never move `%rsp`, so
-  the CIE's initial rules suffice.  The hand-written `sys/*.S` stubs
-  have no CFI; nor do i386's stubs.
+- **`lib/libc/arch/x86_64/SYS.h`, `_PSEUDO_ENTRY`, `_SYSCALL`/`SYSCALL_END`**
+  — `.cfi_startproc` after `ENTRY` (after `_PROF_PROLOGUE`); generated
+  stubs never move `%rsp`.  Hand-written `sys/*.S` and
+  `compat/arch/x86_64/sys/*.S`: per-push CFI, `__vfork14` RA in `%r9`,
+  `__clone` child `.cfi_undefined rip`.  i386's stubs have none.
 - **libunwind `UnwindCursor.hpp`, `setInfoBasedOnIPRegister`** —
-  always backs the IP up one byte, adds it back after an `S` frame.
+  always backs the IP up one byte, adds it back after an `S` frame;
+  `DwarfParser.hpp` `parseFDEInstructions` stops before the row at the
+  IP (`codeOffset < pcoffset`) even for an interrupted frame.
   No NetBSD sigreturn special case: the trampoline's CFI is all it
   uses.
 - **compiler-rt `sanitizer_flags.inc`** — `fast_unwind_on_malloc`
