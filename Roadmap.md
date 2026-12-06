@@ -53,7 +53,7 @@ updated as milestones land.
 | Area | State |
 |---|---|
 | GNU toolchain | GCC 14.4 (16.x current), binutils 2.46, gdb 17.1: maintained, partly mechanized (`mknative-gcc`) |
-| LLVM | 23 on trunk (T1): imported pristine, built from generated Makefiles; clang, lld, `libLLVM.so`, libunwind in libc, libc++ on libc++abi, the sanitizers, under `/usr/lib/llvm-23`.  Open: the target suites; no lldb yet |
+| LLVM | 23 on trunk (T1): imported pristine, built from generated Makefiles (one tree merged for x86_64 and i386); clang, lld, `libLLVM.so`, libunwind in libc, libc++ on libc++abi, the sanitizers, under `/usr/lib/llvm-23`.  Open: the target suites; no lldb yet |
 | Userland imports | current (OpenSSL 3, OpenSSH 10, SQLite, xz, zstd, libarchive, unbound, ACPICA) |
 | libc | robust and process-shared mutexes, condition variables, rwlocks and barriers on futexes, and the POSIX 2024 clock waits (C1); `uselocale` (C2a); still missing C23 headers and functions and several common Linux names (C2) |
 | libm | mostly under 1 ulp, several 1–3 ulp; x87 `acos` loses up to 2^18 ulp near 1 (reported) |

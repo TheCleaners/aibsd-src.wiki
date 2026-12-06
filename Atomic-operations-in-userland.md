@@ -172,6 +172,13 @@ return the new value (libc 12.227).
 - `__atomic_compare_exchange_8` is declared as GCC declares it, with a
   `weak` argument the calls do not pass; the arguments used come first.
 
+**amd64's 32-bit libraries are not built for the 486.**  The compat
+libraries run only on amd64 processors, so
+`compat/amd64/i386/bsd.i386.mk` compiles them for the x86-64 baseline
+(`-march=x86-64`): there the compilers inline `cmpxchg8b` for 8-byte
+atomics, and only programs built for NetBSD/i386 itself go through
+the helpers above.
+
 **A GCC pitfall.**  GCC 14, compiling for the 486, turns an 8-byte
 `__sync_lock_release` into nothing at all: no store, no call, no
 diagnostic.  clang calls `__atomic_store_8`.  `t___sync_lock`

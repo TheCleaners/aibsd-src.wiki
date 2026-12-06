@@ -90,7 +90,8 @@ them and linked relatively.
 - **[Importing upstream projects](Importing-upstream-projects)** [written]
     - Pristine `dist/` on a vendor branch, license classification, the
       build description; the Kbuild, CMake and meson readers; the kernel
-      and BSD make emitters; proving an import; components and presets
+      and BSD make emitters; one merged output for every port; proving
+      an import; components and presets
 7. **Images and VMs** [notes]
    - The amd64 live image (GPT, EFI, `resize_gpt`/`resize_root`)
    - The test VMs: q35, UEFI without secure boot, NVMe,

@@ -91,10 +91,16 @@ maintainer, and read by the CMake reader:
   libkern, which compile them in) and the sanitizers.
 
 Configured files differ by target (`llvm-config.h` names the default
-triple; builtins sources differ per architecture), so the target
-configurations are made per `MACHINE_ARCH`, and the generated lists
-are per architecture where they differ, as DRM's are for amdgpu.
-x86_64 comes first, then aarch64 and i386.
+triple; builtins sources differ per architecture).  The target and
+runtimes configurations are therefore run once per `MACHINE_ARCH` and
+merged into one generated tree
+([One output for every port](Importing-upstream-projects#one-output-for-every-port)).
+For x86_64 and i386 the differences are few: the triple in the
+programs' run path (`$ORIGIN/../lib/<triple>`), BLAKE3's x86-64
+assembly in `LLVMSupport`, and three kept files per port under
+`target/kept-<arch>/` (`llvm-config.h`, `LLVMConfig.cmake`,
+`LLVMExports-release.cmake`).  The builtins source lists stay per
+architecture.  x86_64 and i386 are built; aarch64 comes next.
 
 ## Steps
 
@@ -265,12 +271,22 @@ x86_64 comes first, then aarch64 and i386.
    `-static-libasan` and `-static-libtsan` link no sanitizer runtime
    at all (its driver's specs, GCC 16's import); the 32-bit runtimes come with i386's
    configuration.
-   i386 (the 32-bit compat libraries first) needs its own runtimes
-   configuration next.  The core gap in front of it is closed: libc++'s
-   C++20 waits use the 8-byte atomic helpers, and userland libc now has
-   them, on an `atomic_cas_64` that is `cmpxchg8b` or, on a 486, a
+   i386: the runtimes configuration is merged for x86_64 and i386, and
+   the libc++ runtimes build for i386 and for amd64's 32-bit compat
+   libraries, which share the native headers and modules.  libc++'s
+   C++20 waits use the 8-byte atomic helpers, which userland libc has
+   on an `atomic_cas_64` that is `cmpxchg8b` or, on a 486, a
    restartable atomic sequence
    ([Atomic operations in userland](Atomic-operations-in-userland)).
+   amd64's 32-bit compat libraries are compiled for the x86-64
+   baseline (`-march=x86-64 -mfpmath=sse`,
+   `compat/amd64/i386/bsd.i386.mk`): they run only on amd64
+   processors, so they inline `cmpxchg8b` and do floating point in SSE2,
+   each operation rounded to its type as in the 64-bit libraries
+   (values still return in `%st(0)`, the i386 ABI's way).  GCC's `-m32`
+   assumed that baseline already; clang's targeted the 486.  ld.elf_so,
+   built without SSE, empties `COMPAT_FPMATH`: it does no floating
+   point.
 4. **Target compilers.**  clang, lld, the binary tools and the LLVM
    libraries, including those Mesa uses (`MKLLVMRT`), with the
    components in `components.toml`, their set lists and man pages.
@@ -298,6 +314,12 @@ x86_64 comes first, then aarch64 and i386.
    previous release's shared libraries stay in a compatibility set for
    a release or two, and pkgsrc can install other versions beside it.
    Proof as in step 3, and lld's and clang's suites in the VM.
+   Built for x86_64 and i386 from one merged tree (`MKLLVM` and
+   `MKLLVMRT` behave the same on both); its set entries are in the
+   machine-independent lists.  Mesa 21.3 and 19 no longer use LLVM
+   at all (their LLVM code was written for LLVM 13): llvmpipe, r300,
+   r600 and radeonsi come with Mesa 26 on the ports that build it
+   ([Backlog](Backlog#graphics-userland)).
 5. **Building compiler and installed toolchains apart.**  `-c clang`
    without `MKGCC=no`; set lists and `bsd.own.mk` follow.  Proof: base
    builds with `-c gcc` and with `-c clang`, each installing both

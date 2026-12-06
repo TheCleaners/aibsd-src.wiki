@@ -363,7 +363,10 @@ is carried over differently, and the description keeps them apart.
 meson's `configure_file` outputs.  They depend on the configuration and
 the target, not on the build, so they are copied once, at import time,
 into `OUTDIR/kept/`, committed, and found through
-`${IMPORT_KEPTDIR}`.  The configure command line is recorded with
+`${IMPORT_KEPTDIR}`; in an output merged for several ports, the few
+that differ per port are under `kept-<arch>/`, found through
+`${IMPORT_KEPTDIR.md}` ([One output for every
+port](#one-output-for-every-port)).  The configure command line is recorded with
 them; to remeasure them when libc changes, see
 [Configure results kept in the tree](Working-with-upstreams#configure-results-kept-in-the-tree).
 
@@ -487,6 +490,78 @@ NetBSD's existing file goes there instead.  From then on it is
 maintained by the rules in
 [Numbered ABI spaces](Numbered-ABI-spaces#shared-library-versions),
 never regenerated.
+
+### One output for every port
+
+A project built for several ports would otherwise need one generated
+tree per `MACHINE_ARCH`, almost all of it identical.  A CMake
+configuration in `import.conf` (`[cmake.NAME]`) with `merge = true` is
+instead run once per port, and each run is merged into one output
+directory (`tools/import/nbimport/archmerge.py`).
+
+**Configuring per port.**  `vendor cmake -c NAME` reads the port from
+the environment the toolchain file reads (`NETBSD_TOOLDIR`,
+`NETBSD_SYSROOT`, `NETBSD_TRIPLE`, `NETBSD_ARCH`), and replaces
+`@NETBSD_TRIPLE@` in the configuration's arguments with the port's
+triple, so one configuration serves every port
+(`-DLLVM_HOST_TRIPLE=@NETBSD_TRIPLE@`).  It sets `SOURCE_DATE_EPOCH`
+to the time of the last commit of the `dist/` tree, so dates a build
+writes into its outputs (Sphinx's man pages) are the same in every
+port's run and in every rerun, and do not show up as differences.
+
+**Merging Makefiles.**  For each Makefile, `merge()` aligns every
+port's version on the lines that all of them share (the *anchors*,
+found by `difflib` against the first port's).  Between two anchors,
+where the ports' lines are not all the same, it writes one branch per
+distinct text, each naming the ports that have that text:
+
+```make
+.if ${MACHINE_ARCH} == "x86_64"
+LDFLAGS+=	... '-Wl,-rpath,$$ORIGIN/../lib:$$ORIGIN/../lib/x86_64--netbsd'
+.elif ${MACHINE_ARCH} == "i386"
+LDFLAGS+=	... '-Wl,-rpath,$$ORIGIN/../lib:$$ORIGIN/../lib/i486--netbsdelf'
+.endif	# MACHINE_ARCH
+```
+
+A port whose text there is empty gets no branch.  Two rules keep the
+result correct:
+
+- **A difference may not split a conditional or loop.**  Each branch
+  must open and close as many `.if` and `.for` as it holds, and hold
+  no `.else` or `.elif` of a conditional it did not open; otherwise
+  the merge refuses, since the resulting Makefile would nest wrongly.
+- **The merge must be reversible.**  `project(lines, arch)` recovers
+  one port's own Makefile from a merged one: the shared lines, and of
+  each `.if ${MACHINE_ARCH} ...` block only the branch that names the
+  port.  The `\t# MACHINE_ARCH` comment on `.endif` marks the blocks
+  the merge made, as opposed to the project's own conditionals.  A
+  port's own output may not contain such a block.
+
+**Running a port again.**  The file `arches` in the output lists the
+ports merged, in the order their branches take.  A run for one port
+projects the merged tree back to every other port's own output,
+replaces this port's with the new one, and merges them all again.
+So rerunning one port (a new flag, a new LLVM release built for it
+first) changes only its own lines and keeps the others'.
+
+**Kept files.**  A configured file must be the same for every port,
+or the merge refuses: a difference there is a configuration
+difference that no Makefile condition can express.  The files that
+must differ, typically a header naming the triple, are listed in the
+configuration's `per_arch`; each port keeps its copy in
+`kept-<arch>/` beside the common `kept/`, and the Makefiles reach them
+as `${IMPORT_KEPTDIR.md}`, which the hand-written `Makefile.inc` sets
+to `${IMPORT_TOP}/kept-${MACHINE_ARCH}`.  A port whose run produces
+other targets or other files than the ports merged before is refused
+as well.
+
+**Configure so that what differs is what must.**  Every difference the
+configuration does not need costs a branch, or makes the merge
+refuse.  LLVM, for example, adds `-D_FILE_OFFSET_BITS=64
+-D_LARGEFILE_SOURCE` on a 32-bit target; NetBSD's `off_t` is 64 bits
+on every port and its headers test neither, so
+`-DLLVM_FORCE_SMALLFILE_FOR_ANDROID=ON` (named for Android, but it
+decides only this) leaves them out and the ports' flags stay one.
 
 ## Proving an import
 
@@ -695,6 +770,12 @@ top `Makefile`.  Then:
    [above](#proving-an-import).
 5. Commit the import, the generated files and the hand-written ones
    together with the merge.
+
+For a NetBSD target served by one `[cmake.NAME]` with `merge = true`,
+run `vendor cmake -c NAME` once per port, with that port's
+`NETBSD_*` environment; each run merges into the same output
+([One output for every port](#one-output-for-every-port)), and a
+merge that refuses names the file and the reason.
 
 ### A new component
 
