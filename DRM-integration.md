@@ -447,6 +447,58 @@ that asserts on the undefined input panics on correct Linux code, and
 inputs a harmless result instead (here the bit width, as `tzcnt`
 does).  Assert only where Linux itself traps.
 
+## Debug output
+
+**Categories are bit numbers.**  DRM's debug messages are sorted into
+categories, `enum drm_debug_category` in
+`dist/include/drm/drm_print.h`: `DRM_UT_CORE` (0, the generic DRM code
+and `DRM_DEBUG()`), `DRM_UT_DRIVER` (1, `drm_dbg()` and the drivers),
+`DRM_UT_KMS` (2), `DRM_UT_PRIME` (3), `DRM_UT_ATOMIC` (4), `DRM_UT_VBL`
+(5), `DRM_UT_STATE` (6), `DRM_UT_LEASE` (7), `DRM_UT_DP` (8),
+`DRM_UT_DRMRES` (9).  In the current headers these are bit *numbers*:
+`__drm_debug` (`dist/drm/drm_print.c`, an `unsigned long`) is a mask
+tested as `__drm_debug & BIT(category)`.  In the 5.6 headers NetBSD
+imported first, the enumerators were the mask values themselves
+(`DRM_UT_CORE = 0x01`, `DRM_UT_DRIVER = 0x02`), so glue written then
+assigns categories directly; with the current headers every such
+assignment must become `BIT(category)`.  Driver messages need 0x2,
+driver and modesetting 0x6, everything 0x3ff.
+
+**Setting the mask.**  `__drm_debug` is the drmkms parameter `debug`
+(`module_param_named`, mode 0600), so it is the writable sysctl
+`hw.drm2.__drm_debug` (drmkms's parameters are named after the C
+variable) and a drmkms module property: `debug=0x6` in `boot.cfg`'s
+`load` line or with `modload -s` (base 0, so hex works).  Properties are
+applied after `drm_init()`, so they override the boot flag below
+([Linux module parameters](Booting-and-kernel-modules#linux-module-parameters)).
+
+**`boot -x`.**  With `AB_DEBUG` in `boothowto`, `drm_init()`
+(`drm/drm_module.c`) presets `__drm_debug`.  It assigns `DRM_UT_DRIVER`
+itself, a value carried over from the 5.6 headers: under the current
+numbering 1 is `BIT(DRM_UT_CORE)`, so `boot -x` enables the core's
+messages (one per ioctl, among others) and none of the drivers'
+`drm_dbg()` output; the mask meant is `BIT(DRM_UT_DRIVER)`
+([Backlog](Backlog#compat-layer-gaps)).  Until then, set the mask
+explicitly.  Independently of the mask, the compat `pr_debug()`
+(`common/include/linux/printk.h`) prints whenever `AB_DEBUG` is set.
+
+**amdgpu's display code (DC)** logs through its own macros
+(`dist/drm/amd/display/include/logger_types.h`): `DC_LOG_ERROR` is
+`drm_err()` and `DC_LOG_WARNING` is `drm_warn()`, always printed;
+`DC_LOG_DEBUG` is `drm_dbg()`, the driver category; `DC_LOG_DML`, the
+display mode library, is `pr_debug()`, so `boot -x`.  When the display
+microcontroller's firmware (DMCUB) stops answering, DC calls
+`dc_dmub_srv_handle_failure()` (`dc/dc_dmub_srv.c`), which calls
+`dc_dmub_srv_log_diagnostic_data()` and, if
+`dc->debug.enable_dmu_recovery`, `dm_helpers_dmu_timeout()`.  The
+diagnostics print one error line ("DMCUB error - collecting diagnostic
+data"); the data itself (firmware version, the sixteen scratch
+registers, the program-counter snapshots, the undefined-address,
+instruction-fetch and data-write fault addresses, the inbox and outbox
+pointers, whether the microcontroller is enabled) is `DC_LOG_DEBUG`.
+So a DMCUB failure is only diagnosable with the driver category on:
+set `debug=0x2` (or more) before the failure happens.
+
 ## Glue status (7.3)
 
 - `drm_module.c`: runs static initializers and init calls, then

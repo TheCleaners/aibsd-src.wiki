@@ -322,6 +322,41 @@ undefined can produce and which would otherwise become a huge
 allocation.  A loader that cannot read boot.cfg goes on with its
 built-in defaults.
 
+## Link scripts: an ELF that never boots as ELF
+
+Several loaders are linked as ELF only to be converted afterwards.
+x86 efiboot links `bootx64.efi.so` (or `bootia32.efi.so`) with its own
+script (`sys/arch/i386/stand/efiboot/bootx64/ldscript`), and
+`Makefile.efiboot` copies chosen sections (`.text`, `.data`,
+`.dynamic`, the relocations, ...) into a PE image with `objcopy
+--subsystem efi-app --output-target=pei-x86-64` (`pei-i386`).  The acorn32 RISC OS modules (`boot32`, `nbfs`)
+are linked with `sys/arch/acorn32/stand/module.ldscript` and turned
+into a raw binary with `objcopy --output-target=binary`.  Neither
+result contains the ELF header or the program headers: PE has its own
+headers, written by `objcopy`, and a raw binary has none.
+
+A `PHDRS` command in a link script names the program headers the
+linker writes.  Such scripts used to list, besides the text `PT_LOAD`,
+a `headers PT_PHDR FILEHDR PHDRS` entry, but the sections start at
+address 0 (efiboot) or are placed with nothing before them, so no
+`PT_LOAD` covers the headers and the `PT_PHDR` described memory outside
+every loaded segment.  From binutils 2.46 on, `ld` refuses that
+("PHDR segment not covered by LOAD segment").  Since the program
+headers never reach the image, the scripts list only the text
+segment, and the converted image does not change (`bootx64.efi` is
+byte-identical).  The rule for a new loader script: describe only what
+ends up in the image, and give a `PT_PHDR` only where a `PT_LOAD`
+covers the headers, which a program loaded by an ELF loader needs and
+an `objcopy`-converted image does not.
+
+aarch64's `bootaa64.efi` fails with the same message for another
+reason.  It is linked with gnu-efi's script
+(`sys/external/bsd/gnu-efi/dist/gnuefi/elf_aarch64_efi.lds`), which has
+no `PHDRS` command at all: `ld` lays out the program headers itself,
+and with `.text` placed at address 0 there is no room for them in the
+first loaded segment.  Its fix belongs to the gnu-efi import
+([Backlog](Backlog#build-tooling)).
+
 ## Try it
 
 - Boot over the network and watch the spinner: steady steps mean
@@ -335,6 +370,7 @@ built-in defaults.
 (`readip`, reassembly), `nfs.c` (`nfs_readdata`, `nfs_rsize_adapt`),
 `cread.c` (history ring), `loadfile_elf32.c`, `twiddle.c`;
 `sys/arch/i386/stand/efiboot/`: `efinet.c` (SNP, TPL, timer events),
+`Makefile.efiboot` (the PE conversion), `bootx64/ldscript`,
 `efigetsecs.c` (`getsecs`, `getmsecs`), `eficons.c` (accent),
 `sys/lib/libsa/bootcfg.c` (`perform_bootcfg`, the banner),
 `sys/arch/x86/include/bootinfo.h` (`btinfo_netif`),

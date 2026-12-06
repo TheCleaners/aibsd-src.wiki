@@ -302,11 +302,28 @@ the address counts, the next instruction's does not), so a failed step
 is a fault in the unwind information, not the libunwind problem above.
 The walk must pass the interrupted address and reach the frames above
 the stub, recovering the callee-saved registers of every call in
-progress as the callee found them on entry; in `__clone` from the system call on (the child, and the
-parent's next three instructions) it must stop at the stub.  One case,
+progress as the callee found them on entry; in `__clone` from the
+system call on (the child, and the parent's next three instructions)
+it must stop at the stub.  One case,
 `through_sigtramp`, walks the normal way through the trampoline and is
 an expected failure until libunwind applies the rule at an interrupted
 address.
+
+**A register check needs values the stub would change.**  A missing
+or wrong save rule (`.cfi_offset`) goes unnoticed whenever the register
+still holds the caller's value at that instruction: the unwinder then
+reads the live register, which happens to be right.  That is the
+common case, since a stub saves a register only to reuse it, and the
+caller's value may even equal what the stub writes.  So the test calls
+each stub through an assembly shim, `sentinel_call`, that loads a
+distinct sentinel (`0x5a5a5a5a5a5a0001` to `...0006`) into `%rbx`,
+`%rbp` and `%r12` to `%r15` just before the call.  A walk through the
+shim's frame must recover exactly those values, so a stub that saves a
+register without its rule, or with a wrong offset, fails the case at
+the latest once it overwrites the register.  On return the shim counts the
+registers the stub did not preserve; the child of `vfork`, which must
+not return into a frame its parent still owns, calls `_exit` from
+inside the shim.
 
 ## The unwinder
 

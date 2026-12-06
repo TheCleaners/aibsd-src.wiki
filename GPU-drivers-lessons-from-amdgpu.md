@@ -210,6 +210,10 @@ Rules that generalise beyond the PSP:
   If reads must see device writes, the mapping must not be cacheable
   for reads, or each read must be preceded by an invalidation of that
   line.
+- **Turn the driver's debug category on before the failure.**  Many
+  failure paths print one error line and put the state that explains it
+  at debug level: amdgpu's DMCUB diagnostics are an example.  Set the
+  DRM debug mask first ([Debug output](DRM-integration#debug-output)).
 - **Registers and memory are different paths.**  A working register
   handshake says nothing about whether shared memory is coherent;
   test both.

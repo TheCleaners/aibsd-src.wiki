@@ -444,6 +444,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
   no colour); `bootcfg.c` `banner_flag` wraps the flag;
   `perform_bootcfg` refuses `st_size < 0` or above the maximum
   (`EFBIG`; callers go on with defaults).
+- **Loader link scripts** — `arch/i386/stand/efiboot/bootx64/ldscript`,
+  `bootia32/ldscript` and `arch/acorn32/stand/module.ldscript`:
+  `PHDRS` lists only the text `PT_LOAD` (no `PT_PHDR`: binutils 2.46
+  refuses one outside every `PT_LOAD`); `efiboot/Makefile.efiboot`
+  converts with `objcopy -j ... --subsystem efi-app`;
+  `acorn32/stand/Makefile.buildboot` with `--output-target=binary`.
+  `stand/efiboot/Makefile.efiboot` (aarch64 and others) links with
+  gnu-efi's `elf_${GNUEFIARCH}_efi.lds` ([The boot loader](The-boot-loader#link-scripts-an-elf-that-never-boots-as-elf)).
 - **Boot interface** — `x86/include/bootinfo.h` `btinfo_netif`
   (`addr.tag` in BIOS form; appended `hwaddr[6]`, `hwaddr_valid`: check
   `common.len`); `efinet.c` fills `PermanentAddress`, else
@@ -616,6 +624,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `lk_backoff` (hz/10 doubling to 10 s), `lnxkfree` workqueue
   (`struct lkdefer` in the run), evcnts "linux kmalloc"/"contig
   new|reused|fallback"; `linux_kmalloc_fini` from `linux_fini`.
+  Under `_RUMPKERNEL`: kmem with a header only, `linux_kmalloc_run`
+  returns NULL; `<linux/slab.h>` `linux_kmalloc_is_run` false.
 - **`drm2/linux/linux_page.c`, `kvmalloc()`** — `kmalloc` up to a page
   or without `__GFP_WAIT`; else `linux_kmalloc_run` up to
   `KVMALLOC_RUN_MAX` (4 MB), else `vmalloc_gfp`; `vmemdup_user` on it.
@@ -832,6 +842,12 @@ See [CTF](CTF-type-data-for-DTrace).
 
 ## Rump kernels (`sys/rump`, `lib/librumpuser`)
 
+- **`rump/Makefile.rump`** — `_RUMP_NATIVEABI=yes` on i386 and x86_64:
+  no `-D_RUMPKERNEL` there (so `<sys/param.h>` gives `_HARDKERNEL`,
+  and `<x86/lock.h>` its hard-kernel inlines); elsewhere
+  `-D_RUMPKERNEL` and rump's own include directories.  Private test
+  libraries that test `_RUMPKERNEL` define it
+  (`tests/dev/drm/liblinux/Makefile`).
 - **`rump/librump/rumpkern/threads.c`** — `kthread_create()` via
   `rumpuser_thread_create()` (`l_ctxlink` = the host thread cookie);
   `kthread_exit()`; `kthread_join()` = host `pthread_join`.
@@ -894,6 +910,19 @@ See [CTF](CTF-type-data-for-DTrace).
   `share/mk/bsd.own.mk`'s Components block settles each component
   (explicit, `PRESET`, default; then the closure and `follow`
   switches); `distrib/sets/mkvars.mk` target `components` lists them.
+- **`distrib/sets/mkvars.mk`** — what the set tools see
+  (`sets.subr` runs `make -f mkvars.mk mkvars`; `postinstall` uses
+  `make -V`); fixes every component with `${_c}:= ${${_c}}` before
+  `MKX11:=no` ([Building](Building#how-the-set-tools-read-the-build-switches)).
+- **`external/apache2/llvm/host/config/Makefile`** — `VALUE.*` for the
+  generated headers (`LLVM_HOST_TRIPLE` from `${HOST_CC} -dumpmachine`),
+  compared with `values.cur` on every run; `llvm-config.h` and
+  `config.h` depend on it.  `tools/Makefile`: `tools/llvm` only with
+  `MKLLVM` or `MKLLVMRT`.
+- **zstd in binutils/gdb** — `tools/binutils/Makefile`,
+  `tools/gdb/Makefile` (`--with-zstd=no`);
+  `external/gpl3/{binutils,gdb}/lib/libbfd/arch/*/config.h`
+  (`HAVE_ZSTD` undefined); `tools/libzstd`, `external/bsd/zstd`.
 - **`LIBKEEPORDER`** (`share/mk/bsd.lib.mk`, documented in
   `bsd.README`) — keeps a library's objects in `SRCS` order, for
   imported libraries' link order.
@@ -1009,7 +1038,17 @@ See [CTF](CTF-type-data-for-DTrace).
   subsystems; runs the static-initializer set first.
 - **`drm2/drm/drm_module.c`, `drm_init()`** — runs the static
   initializers and Linux init calls (which include 7.3's
-  `drm_core_init`), then sysctl.  See `<linux/init.h>`.
+  `drm_core_init`), then sysctl.  See `<linux/init.h>`.  Presets
+  `__drm_debug` under `AB_DEBUG` (to `DRM_UT_DRIVER` as a value: see
+  [Debug output](DRM-integration#debug-output)); module properties
+  (`drm_apply_properties`) come after it.
+- **Debug output** — `dist/include/drm/drm_print.h`
+  (`enum drm_debug_category`, `drm_debug_enabled_raw`: `BIT(category)`),
+  `dist/drm/drm_print.c` (`__drm_debug`, parameter `debug`, sysctl
+  `hw.drm2.__drm_debug`); `common/include/linux/printk.h` (`pr_debug`
+  on `AB_DEBUG`); amdgpu DC: `dist/drm/amd/display/include/logger_types.h`
+  (`DC_LOG_*`), `dc/dc_dmub_srv.c` (`dc_dmub_srv_handle_failure`,
+  `dc_dmub_srv_log_diagnostic_data`).
 - **`sys/modules/drmkms/Makefile`** — kept by hand and drifted from
   `files.drmkms` (lists files no longer built); compare the two when
   either changes.

@@ -66,7 +66,9 @@ them and linked relatively.
    - `-O`/`-T` object and tool dirs, `-u` updates, `-j`
    - Host compilers: building tools with clang vs gcc; the MPFR
      `_Float128` failure and `--disable-float128`; never mixing
-     compilers in one tools dir
+     compilers in one tools dir (make does not track compilers or
+     flags; the host LLVM's `values.cur`); when the tools build
+     includes the host LLVM
    - `-V` overrides (`MKKMOD=no`, `KERNEL_SETS`, `KERN_SET`, ...)
    - [CTF: type data for DTrace](CTF-type-data-for-DTrace) [written]:
      `ctfconvert`/`ctfmerge` from illumos, the BTF-based merge, strict
@@ -80,6 +82,9 @@ them and linked relatively.
    - Kernel modules (`sys/modules`) vs built-in drivers
 6. **Set lists and mtree** [notes]
    - `distrib/sets/lists/*`, marking removed files obsolete
+   - [How the set tools read the build switches](Building#how-the-set-tools-read-the-build-switches):
+     `mkvars.mk`, `MKX11` forced off, components fixed first; stale
+     shared-library links in `DESTDIR`
    - `etc/mtree/NetBSD.dist.*`
    - Debug sets
 - **[Importing upstream projects](Importing-upstream-projects)** [written]
@@ -230,7 +235,8 @@ Also in Part III (unnumbered so the numbering below stays stable):
     without rereading; efiboot sharing the network with the firmware
     (TPLs, timer events, TSC clock); which interface the kernel boots
     from (bus address, then MAC address for USB adapters); the UEFI
-    text console and its accent colour; reading boot.cfg
+    text console and its accent colour; reading boot.cfg; link
+    scripts for images converted by `objcopy` (no `PT_PHDR`)
 - **[The console: wscons, vcons, genfb and DRM](Console-and-display)** [written]
   - the layers, tty window size and `SIGWINCH`, resizing in place,
     drmfb and the DRM console client; at boot, from the firmware's
@@ -299,6 +305,9 @@ Also in Part III (unnumbered so the numbering below stays stable):
       write-combining, HDP), memory types and the GPU's own MMU
     - Failure handling; code shared across operating systems; what
       porting it teaches; a reading order
+    - [DRM debug output](DRM-integration#debug-output): categories as
+      bit numbers, the `debug` parameter, `boot -x`, amdgpu's DC logging
+      and DMCUB diagnostics
 
 ## Part VI — Testing
 

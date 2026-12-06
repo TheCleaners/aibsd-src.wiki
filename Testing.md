@@ -241,6 +241,24 @@ can make a test fail or hang:
   thread's lwp never changes); wrong in a test that switches lwps with
   `rump_lwproc_rfork()`/`rump_lwproc_switch()`.  Ask
   `rump_lwproc_curlwp()` instead.
+- **`_RUMPKERNEL` is not always defined.**  `sys/rump/Makefile.rump`
+  defines it only where the rump kernel has its own ABI: on i386 and
+  x86_64 (`_RUMP_NATIVEABI=yes`) rump components are compiled with the
+  NetBSD kernel's ABI and without `-D_RUMPKERNEL`.  Code built there
+  sees `_HARDKERNEL` rather than `_SOFTKERNEL` (`<sys/param.h>` derives
+  them from `_KERNEL` and `_RUMPKERNEL`), and with it the hard kernel's
+  inlines, such as the spin-lock functions of `<x86/lock.h>`.  A
+  private test library whose sources branch on `_RUMPKERNEL` must
+  define it itself (`tests/dev/drm/liblinux/Makefile` adds
+  `CPPFLAGS+= -D_RUMPKERNEL`), or on x86 it gets the hard kernel's
+  branch, typically a link failure on a function rump lacks.
+- **No physical pages.**  A rump kernel has no `uvm_pglistalloc`, and
+  its kmem is the host's `malloc`, whose alignment says nothing about
+  where a buffer came from.  The compat `kmalloc` above a page
+  therefore always takes kmem memory behind a size header there
+  (`linux_slab.c`'s `_RUMPKERNEL` branch), and `linux_kmalloc_is_run`
+  is false: tests exercise the fallback path, never the page runs
+  ([Memory and DMA](Memory-and-DMA#runs-above-a-page)).
 - **The calling host thread runs on an implicit lwp**, which
   `rump_lwproc_curlwp()` reports as NULL and which cannot be switched
   back to; run tests that create processes in a kthread.

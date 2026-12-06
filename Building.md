@@ -72,11 +72,39 @@ systems.  Separately, set packaging compresses with single-threaded
 `xz -9`; `-V XZ_OPT="-9 -T0"` uses all cores (`XZ_OPT` is a `?=`
 variable, so `-V` works).
 
-**Never mix host compilers in one tools directory.**  Parts configured
-with one compiler cache decisions that break under the other (e.g.
-`-no-cpp-precomp`, added only for clang, then rejected by gcc).  To
-switch, start a fresh tools directory; to keep using an existing one,
-pass the same `HOST_CC`/`HOST_CXX` it was built with.
+**Never mix host compilers in one tools directory.**  make tracks file
+times, not the commands that made them: it does not notice that the
+compiler, its version or the flags changed, so after a switch a tools
+directory holds objects from two host compilers, linked together.
+Parts configured with one compiler also cache decisions that break
+under the other (e.g. `-no-cpp-precomp`, added only for clang, then
+rejected by gcc).  The rule: keep `HOST_CC`, `HOST_CXX` and the
+`HOST_*FLAGS` fixed for the life of a tools directory.  To switch,
+start a fresh one; to keep using an existing one, pass the same values
+it was built with.
+
+**The host LLVM records the host compiler.**  The one place that does
+notice is the host LLVM's configuration
+(`external/apache2/llvm/host/config/Makefile`).  It computes the values
+that go into LLVM's generated headers, among them `LLVM_HOST_TRIPLE`
+from `${HOST_CC} -dumpmachine`, and on every make run compares them
+with those stored in `values.cur` in its object directory, rewriting
+the file only when one differs.  `llvm-config.h` and `config.h` depend
+on `values.cur`, and nearly every LLVM and clang source includes
+`llvm-config.h`.  gcc reports `x86_64-linux-gnu` where clang reports
+`x86_64-pc-linux-gnu`, so running the tools build once with the other
+host compiler regenerates the header and recompiles the whole host
+clang.  A recompile of everything after a
+`HOST_CC` change is the sign that the rule above was broken.
+
+**Which tools need `-x` or an LLVM switch.**  `tools/Makefile` builds
+the host LLVM (`tools/llvm`, with `tools/libz` and `tools/libzstd`)
+only when `MKLLVM` or `MKLLVMRT` is on.  `MKLLVMRT`'s default follows
+`MKX11` (Mesa's llvmpipe needs `libLLVM.so`; see
+[Components](Importing-upstream-projects#how-a-setting-is-settled)), so
+`build.sh tools` without `-x` leaves the host LLVM out, and a later
+`build.sh -x` build then builds it first.  Pass `-x`, `PRESET=desktop`
+or `-V MKLLVMRT=yes` to the tools build that should include it.
 
 ## Known noise
 
@@ -235,6 +263,52 @@ conventions that are easy to get wrong:
   does.
 - Removed files are not deleted from the lists but marked obsolete:
   set name `base-obsolete` (or `man-obsolete`, ...), flag `obsolete`.
+
+### How the set tools read the build switches
+
+The set tools do not include `<bsd.own.mk>` themselves.
+`distrib/sets/sets.subr`, which `makeflist`, `checkflist`,
+`makeplist`, `listpkgs` and the other scripts in `distrib/sets` source
+(`maketars` gets its file lists from `makeflist`), runs `make -f mkvars.mk mkvars` once
+and turns its output, one `NAME=value` per line, into shell variables.
+A list entry's keywords (`xorg`, `llvm`, `drm_amdgpu`, ...) are matched
+against those values: the keyword is the variable's name without `MK`,
+lower-cased.  `postinstall` asks for single values with `make -V`
+instead.  So a switch counts for the sets only as `mkvars.mk` prints it.
+
+`distrib/sets/mkvars.mk` includes `<bsd.own.mk>` and then adjusts a few
+values for the set lists.  One adjustment matters beyond itself: when
+`MKX11` is on it sets `MKXORG:=yes` and then forces `MKX11:=no`, because
+the X set lists are selected by the `xorg` keyword (`MKXORG`), not by
+`MKX11`.
+
+That breaks any switch whose default *follows* `MKX11`.  `<bsd.own.mk>`
+assigns a component that nothing set explicitly with `=`, not `:=`
+(`MKLLVMRT= ${_COMPONENT_DEFAULT.MKLLVMRT}`, the default being
+`${"${MKX11:Uno}" != "no":?yes:no}`), so the value is computed when it
+is read, and `mkvars` reads it after `MKX11` went off.  The set tools
+then saw `MKLLVMRT=no` in a build that installed LLVM, and `checkflist`
+reported every file under `/usr/lib/llvm-23` as extra (in `DESTDIR` but
+in no enabled list).  `mkvars.mk` therefore fixes each component's value
+before it touches `MKX11`:
+
+```make
+.for _c in ${_COMPONENTS}
+${_c}:=	${${_c}}
+.endfor
+```
+
+`.for` substitutes the name, so each line reads `MKLLVMRT:= ${MKLLVMRT}`:
+the right side is expanded now, with `MKX11` still on, and the variable
+keeps that value.  Any new switch whose default refers to `MKX11` (or
+to anything `mkvars.mk` overrides) needs the same treatment.
+
+**Old shared-library links in `DESTDIR`.**  An update build (`-u`)
+installs over the previous `DESTDIR` without removing anything.  When a
+library's minor number goes up, the old file stays next to the new one
+(`libc.so.12.225` beside `libc.so.12.226`), and `checkflist` reports it
+as extra.  Delete the stale files from `DESTDIR`, or build into a fresh
+one; nothing in the lists needs to change.
 
 ## Images
 
