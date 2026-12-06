@@ -337,7 +337,8 @@ its own plan page when it starts.
   (`posix_getdents`, `sig2str`, `secure_getenv`, `uselocale`,
   `getlocalename_l`), common Linux names as thin wrappers (`getauxval`,
   `explicit_bzero`, `close_range`, `gettid`, `sched_getcpu`,
-  `copy_file_range`, `malloc_usable_size`); `_POSIX_VERSION` raised
+  `copy_file_range`, `malloc_usable_size`, `getopt_long_only`, which
+  FreeBSD and OpenBSD have and kmscube needs); `_POSIX_VERSION` raised
   only as far as the conformance suites and the 2024 checks pass.  The
   `acos` fix.
 
