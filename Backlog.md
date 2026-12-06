@@ -84,6 +84,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Modules pulled in as dependencies stay loaded after the module needing them fails or unloads: the DRM modules decline automatic unload (`MODULE_CMD_AUTOUNLOAD` answers `EBUSY` or "not audited") | they hold their own dependencies' references until unloaded by hand (`modunload`); nothing leaks |
 | Threads made with Linux's `kthread_run` are woken by `kthread_stop` only from `schedule_timeout`; one blocked in `wait_event` notices on its next wakeup or timeout | stopping such a thread can take as long as its poll interval |
 | Statically defined rate limits (`DEFINE_RATELIMIT_STATE`) get the default 5 second interval: their interval is written with `HZ`, not a constant here | a static limit with another interval behaves as if it were 5 seconds |
+| `idr_alloc`, `idr_preload` and `idr_remove` use plain kmem(9), which may not be used in interrupt context (the xarray takes its nodes from an IPL_VM pool cache) | none today: no driver changes an idr from an interrupt handler; one that did would panic a DIAGNOSTIC kernel |
 | `__MUTEX_INITIALIZER` cannot initialize a NetBSD mutex; each such mutex needs `mutex_init` from glue (amdgpu's `mgpu_info.mutex` has it) | a new static mutex inside a structure must be added to its driver's glue |
 
 ## Driver features configured off
