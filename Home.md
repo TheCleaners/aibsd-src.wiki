@@ -161,6 +161,12 @@ pointers, to be written out.
       why an exported object's size is ABI; init and fini order;
       `atexit`, `__cxa_atexit`, `__cxa_finalize` and `dlclose`; the
       ELF notes the kernel reads, several PaX notes and `paxctl`
+- **[Atomic operations in userland](Atomic-operations-in-userland)** [written]
+  - i386's 64-bit compare-and-swap: an indirect function chosen once
+    (resolver rules), restartable atomic sequences (`rasctl`, where the
+    kernel rewinds, one store at the end: `fistpll`), the compilers'
+    `__atomic_*_8` helpers, GCC's dropped 8-byte release, forcing the
+    restart in a test
 - **[Signals and stack unwinding](Signals-and-stack-unwinding)** [written]
     - how amd64 delivers a signal (`sendsig_siginfo`, the frame, the
       trampoline, `setcontext`); DWARF CFI, CIEs, FDEs and the `S`

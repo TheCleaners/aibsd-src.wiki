@@ -172,8 +172,23 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `libc++.so.1.0`) with libcxxrt's sources compiled in.  The LLVM 23
   runtimes keep `libc++.so.1` (ABI 1, minor 1.1;
   `runtimes/libc++/shlib_version`, `kept/include/c++/v1/__config_site`).
-- **`common/lib/libc/arch/i386/atomic/atomic.S`** — `atomic_cas_64`
-  and `__sync_*_8` only under `_KERNEL` or `__HAVE_ATOMIC64_OPS`.
+- **`common/lib/libc/arch/i386/atomic/`** — userland's 64-bit
+  compare-and-swap ([Atomic operations in userland](Atomic-operations-in-userland)):
+  `atomic_cas_64_up.S` (the 486 restartable sequence with `fildll`
+  before it and `fistpll` as its one store; `_atomic_cas_64` and its
+  aliases as `@gnu_indirect_function`), `atomic_64.c` (resolver
+  `_atomic_cas_64_select` caching `_atomic_cas_64_choose`; `has_cx8`
+  by `EFLAGS.ID` + CPUID; `ras_install` by `int $0x80`, `EEXIST`
+  accepted; `__atomic_load_8`, `_store_8`, `_compare_exchange_8`,
+  `_fetch_nand_8`, `_<op>_fetch_8`), `atomic.S` (`_atomic_cas_cx8`;
+  the kernel's hot-patched `_atomic_cas_64` under `_KERNEL` only).
+  `sys/arch/i386/include/types.h`: `__HAVE_ATOMIC64_OPS` for userland
+  too.  RAS in the kernel: `kern/kern_ras.c` (`ras_lookup`), i386
+  `locore.S` `cpu_switchto`, `machdep.c` `cpu_getmcontext`, `trap.c`
+  (no `SIGTRAP` inside a sequence); amd64 `netbsd32_machdep.c`.
+  Tests: `tests/lib/libc/atomic/t_atomic64_up.c` (i386, static),
+  `t___atomic_8.c`, `t___sync_lock.c` (GCC 8-byte release expected
+  failure).
 
 ### The dynamic linker
 

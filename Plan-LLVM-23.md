@@ -265,14 +265,12 @@ x86_64 comes first, then aarch64 and i386.
    `-static-libasan` and `-static-libtsan` link no sanitizer runtime
    at all (its driver's specs, GCC 16's import); the 32-bit runtimes come with i386's
    configuration.
-   i386 (the 32-bit compat libraries first) waits on a core gap:
-   NetBSD/i386 userland targets the 486, which has no 8-byte
-   compare-and-swap, so libc has no 64-bit atomics outside the kernel
-   (`atomic_cas_64`, the `__atomic_*_8` and `__sync_*_8` helpers are
-   built for `_KERNEL` only), and libc++'s C++20 waits use them.  The
-   fix is in libc: the 64-bit atomics for userland with `cmpxchg8b`,
-   which every processor since the Pentium has; then i386's own
-   runtimes configuration.
+   i386 (the 32-bit compat libraries first) needs its own runtimes
+   configuration next.  The core gap in front of it is closed: libc++'s
+   C++20 waits use the 8-byte atomic helpers, and userland libc now has
+   them, on an `atomic_cas_64` that is `cmpxchg8b` or, on a 486, a
+   restartable atomic sequence
+   ([Atomic operations in userland](Atomic-operations-in-userland)).
 4. **Target compilers.**  clang, lld, the binary tools and the LLVM
    libraries, including those Mesa uses (`MKLLVMRT`), with the
    components in `components.toml`, their set lists and man pages.

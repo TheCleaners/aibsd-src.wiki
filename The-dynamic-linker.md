@@ -202,7 +202,11 @@ IFUNC relocations run code: the resolver picks an implementation,
 usually from the CPU's features.  The dynamic linker therefore
 postpones them to the initializer pass, after every object is
 relocated, so that a resolver can call into other libraries
-(`_rtld_call_ifunc_functions` in `rtld.c`).
+(`_rtld_call_ifunc_functions` in `rtld.c`).  The resolver is called
+for every relocation that names the symbol, not once per symbol, and
+may not rely on the thread's storage or `errno`; what that means
+for writing one is in
+[Atomic operations in userland](Atomic-operations-in-userland#choosing-once-an-indirect-function).
 
 ### Lazy binding and the PLT
 

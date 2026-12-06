@@ -131,13 +131,15 @@ there is no compatibility link at the old place.  And there is no
 profiled `libc++_p.a`: the generated Makefiles set `MKPROFILE=no`, as
 upstream builds no profiling libraries.
 
-The runtimes are built for x86_64.  Their i386 compatibility
-libraries need 64-bit atomics in userland: libc++ 23's C++20 waits use
-`__atomic_*_8`, and NetBSD/i386's libc, which targets the 486, has
-`atomic_cas_64` and its relatives only in the kernel
-(`common/lib/libc/arch/i386/atomic/atomic.S`, under `_KERNEL` or
-`__HAVE_ATOMIC64_OPS`).  The fix, `cmpxchg8b` in userland libc, is
-step 3 of the [LLVM 23 plan](Plan-LLVM-23).
+The runtimes are built for x86_64; i386's compatibility libraries
+come with i386's own runtimes configuration
+([LLVM 23 plan](Plan-LLVM-23), step 3).  What they need from libc is
+there: libc++ 23's C++20 waits use the 8-byte helpers
+(`__atomic_*_8`), which compilers call for the 486, NetBSD/i386's
+target.  libc provides them on a userland `atomic_cas_64` that is
+`lock cmpxchg8b` on every processor since the Pentium and a
+restartable atomic sequence on a 486, chosen once when libc is loaded
+([Atomic operations in userland](Atomic-operations-in-userland)).
 
 ## How the linker finds what a script names
 

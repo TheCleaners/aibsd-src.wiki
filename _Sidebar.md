@@ -21,6 +21,7 @@
 - [Locales in libc](Locales-in-libc)
 - [C++ runtime libraries](Cxx-runtime-libraries)
 - [The dynamic linker](The-dynamic-linker)
+- [Atomic operations in userland](Atomic-operations-in-userland)
 - [Signals and stack unwinding](Signals-and-stack-unwinding)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
   - [Plan: Futex foundation](Plan-Futex-foundation)
