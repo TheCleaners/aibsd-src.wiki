@@ -63,6 +63,15 @@ At exec, the interpreter named in the binary's `PT_INTERP` is looked
 up the same way, under the emulation's root first
 (`emul_find_interp()` in `sys/kern/subr_emul.c`).
 
+A Linux program therefore runs on Linux's libraries throughout, 32-bit
+ones included: a 32-bit Linux game loads its `libGL` and Mesa drivers
+from the distribution's 32-bit library directories under `/emul/linux`,
+never from NetBSD's own 32-bit libraries (`/usr/lib/i386`,
+`/usr/X11R7/lib/i386`, built with `MKCOMPATX11`), which serve 32-bit
+NetBSD programs.  Graphics under emulation thus needs a Linux Mesa in
+the emulation root and the DRM ioctls in `compat_linux`
+([Roadmap X2](Roadmap#phase-3--developer-platform-and-buses)).
+
 A **statically linked** Linux binary has no interpreter and loads no
 libraries, so it runs without an emulation root at all.  It still
 sees `/emul/linux` first for the files it opens, if one exists.

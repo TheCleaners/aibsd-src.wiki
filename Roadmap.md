@@ -271,7 +271,15 @@ The order follows from a few hard dependencies:
   crypto (I2's fast paths) and the kernel's taskqueue and kmem shapes
   mapped, which FreeBSD's layer shows.
 - **Linux binaries** (X1): futexes (C1, done), epoll and the event
-  interfaces as NetBSD has them; autoload after the audit.
+  interfaces as NetBSD has them; autoload after the audit.  Linux's
+  namespace calls (`unshare`, `setns`, the `CLONE_NEW*` flags of
+  `clone`) need K12's native namespaces first: `compat_linux` maps
+  them onto that facility rather than carrying a second one.
+- **Linux games** (X2): Steam's runtime needs user namespaces (X1 on
+  K12); the games need `compat_linux`'s DRM and amdgpu ioctls and its
+  futex and eventfd coverage, and a Linux userland with 32- and 64-bit
+  Mesa under `/emul/linux`.  Native namespaces therefore come before
+  the gaming item, and C5's containers build on the same facility.
 - **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
   first; kernel TLS and NIC offload need the common crypto interface.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
@@ -694,6 +702,18 @@ its own plan page when it starts.
   IOMMU (VFIO-style), nested paging and posted interrupts measured,
   and GPU sharing with guests (virtio-gpu with venus and native
   contexts, on G1).
+- **K12 Namespaces** (decided 2026-12-06): aiBSD's own isolation
+  facility, a BSD design drawing on FreeBSD's jails (one structure
+  naming what a confined process may see), Linux's namespaces (each
+  kind of name separable: mounts, process IDs, network, host name, IPC, users and
+  their ID mappings) and Plan 9's per-process name spaces (a process's
+  view of the file tree as its own, composed by binding), with design
+  of its own where those disagree.  The design is still to be
+  written; what it must settle includes whether unprivileged processes
+  may make namespaces (Linux allows user namespaces, which Steam
+  relies on), and how IDs and paths are looked up per namespace.  The
+  native interface comes first; `compat_linux`'s `unshare`, `setns`
+  and `clone` flags (X1) and C5's containers are built on it.
 - **X1 Linux binaries**: Linux programs run unmodified through
   `compat_linux`, measured rather than hoped for.  The syscall table
   brought to current Linux, x86_64 and aarch64 (and i386 through
@@ -705,7 +725,19 @@ its own plan page when it starts.
   is first run, once audited (NetBSD stopped loading it on demand
   after past security problems in the emulation); `/emul/linux` set up
   by one command from a chosen distribution's minimal root, kept up
-  to date, its version recorded.
+  to date, its version recorded.  Linux's namespace system calls are
+  mapped onto K12.
+- **X2 Linux games (Steam)**: Steam and most commercial games are
+  Linux binaries.  Under `compat_linux` they load Linux's own 32- and
+  64-bit libraries from `/emul/linux`, never NetBSD's: so the path to
+  them is K12's namespaces, X1's namespace system calls (Steam's
+  container runtime, pressure-vessel, needs user namespaces), then
+  `compat_linux`'s DRM and amdgpu ioctls and its futex and eventfd
+  coverage, and a Linux userland with 32- and 64-bit Mesa in the
+  emulation root.  NetBSD's own 32-bit X11 and GL libraries
+  (`MKCOMPATX11`, opt-in as in NetBSD) are not on this path: they
+  serve native 32-bit NetBSD programs that use GL and a 32-bit Wine
+  built for NetBSD.
 
 ### Phase 4 — Depth
 
@@ -776,9 +808,8 @@ its own plan page when it starts.
   Proof on the netboot GPUs: `rocminfo`, HIP's tests, rocBLAS's.
 - **C5 Containers and application bundles**: run a plain NetBSD (or
   older aiBSD) sysroot isolated from the host: its own file system
-  view, process and network spaces, resource limits; built on what the
-  kernel has (chroot, secmodel, npf, rlimits) and what it lacks, to be
-  measured first.  On it, self-contained application bundles in the
+  view, process and network spaces, resource limits; built on K12's
+  namespaces, with secmodel, npf and rlimits for the rest.  On it, self-contained application bundles in the
   manner of Flatpak.  Old binaries whose libraries base has replaced
   (`libc++.so.1` after T1) run in the sysroot of their release.
 - **Q1 Verified cores**: the kernel's small, central and concurrent
