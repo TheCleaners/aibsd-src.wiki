@@ -159,7 +159,19 @@ shaders; they follow with the Vulkan drivers.
 4. **Hardware drivers.**  radeonsi, r600, r300, nouveau, virgl, i915,
    iris and crocus (with the import-time precompilers), and VA-API
    (libva imported) with the codec switch.  Proof: virgl in the VM; radeonsi on the netboot boxes from
-   clean boots.
+   clean boots.  Built: radeonsi, r600, r300, nouveau, virgl, i915.
+   Proven on hardware from clean boots: radeonsi on an RDNA2 APU
+   (GLES 3.2 with ACO) and r600 on an Evergreen-family APU (GLES 3.1):
+   rendering, texture sampling and compute checked against the CPU,
+   parallel clients, repeated client exits, and KMS scanout through
+   kmscube (page flips at the display's refresh; atomic where the
+   kernel driver has it: radeon offers only legacy modesetting).
+   What that needed besides Mesa: render nodes report their PCI
+   device through `hw.drm2.pciinfo.<minor>` (libdrm reads it; a render
+   node refuses `GET_UNIQUE`, and `/dev/pciN` needs privileges), and
+   the compat layer's XArray takes nodes from an interrupt-safe pool
+   (amdgpu frees a client's address-space ID from its interrupt
+   handler).  Still to do: crocus and iris, VA-API, virgl in the VM.
 5. **X server.**  The X server's GLX and glamor against Mesa 26's DRI
    and GBM interfaces.  Proof: an X session on llvmpipe in the VM and
    on radeonsi on hardware.
