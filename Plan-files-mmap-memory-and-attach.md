@@ -400,7 +400,9 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    driver model is the reference) speaks through espeak-ng and the
    audio stack and drives braille displays over USB and Bluetooth.
    Boot messages and the installer are audible, so installing needs
-   no sighted help.  On the desktop, AT-SPI and Orca follow once the
+   no sighted help, and speech input (offline recognition on the
+   system's local engine; roadmap D4) lets the installer and console be
+   driven by voice.  On the desktop, AT-SPI and Orca follow once the
    Wayland session exists (roadmap D2).
 
 **Where the console stops.**  The kernel console is the surface for

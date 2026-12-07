@@ -295,7 +295,8 @@ The order follows from a few hard dependencies:
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
   and netcons (done).
 - **The installer assistant** (H3) needs the local engine of H1's
-  agent stages, D4's speech path and the storage probing of I1 and I3.
+  agent stages, D4's speech path (output and recognition) and the
+  storage probing of I1, I3 and I4.
 - **The netcons command layer** (H2) is H1's transport: structured ddb
   arrives through it; its `dmesg` service reads K13's interface.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
@@ -497,8 +498,25 @@ its own plan page when it starts.
   espeak-ng and the audio stack and drives braille displays over USB
   and Bluetooth; boot messages and the installer are audible, so
   installing needs no sighted help.  On the desktop, AT-SPI and Orca
-  once D2's session exists.  The installer assistant (H3) uses the
-  same speech path, with speech input added.
+  once D2's session exists.  With speech out and in from the console
+  onwards, booting, installing, recovery and the kernel debugger are
+  reachable without sight; accessibility that starts at the desktop
+  leaves all of these out.
+  - **Speech output** stays espeak-ng: small, deterministic, and
+    intelligible at the high rates experienced screen-reader users
+    listen at.
+  - **Speech input**: offline recognition on the local engine that H1's
+    agent stages and the installer assistant (H3) use, with no network.
+    A small command model for the installer and the console (wake and
+    keyword spotting, short commands such as "next", "read that again",
+    "install on the larger disk"), small enough for install media and
+    fast on a Pi-class CPU: candidates Moonshine tiny (MIT) or a
+    streaming sherpa-onnx model (Apache 2.0).  A larger model for free
+    dictation after installation, optional: Whisper base (MIT, in
+    whisper.cpp's model format).  For very small machines, Vosk's small
+    Kaldi models (Apache 2.0, truly streaming).  Measured on Pi-class
+    and desktop machines when the work starts, with versions and
+    licences checked then.
 - **D3 Service startup**, keeping rc.d scripts as the interface
   (pkgsrc ships them): boot time measured per script; a CI mode that
   runs the scripts in random orders the declared dependencies allow,
@@ -679,6 +697,19 @@ its own plan page when it starts.
   OpenZFS's FreeBSD one (`module/os/freebsd`, CDDL and BSD) and
   modelled on it, NetBSD's interfaces underneath (wedges and disk(9),
   pool_cache, workqueues, UVM), none of the Linux layer.
+- **I4 Windows disks**: the disks a workstation shares with Windows.
+  NTFS read and write: the kernel's ntfs (`sys/fs/ntfs`) is safe only
+  read-only, so writing goes through the FUSE path (perfused and
+  librefuse, with ntfs-3g, which is in pkgsrc today), unless the
+  kernel's is brought up to date;
+  which of the two is settled when the work starts, by measurement and
+  by how well each keeps a volume Windows accepts.  exFAT, which base
+  has no driver for, read and write the same way.  BitLocker volumes
+  recognised by their signature, never written, and reported by the
+  installer.  On EFI machines, coexistence with the Windows Boot
+  Manager: the EFI system partition shared, aiBSD's files in a
+  directory of their own, and boot entries added beside Windows's
+  rather than replacing them.
 - **I2 Crypto at full speed**: VAES and VPCLMULQDQ paths for AES-XTS
   and GCM (and the AVX-512 state saved for them in kernel FPU use),
   SHA-NI and the ARMv8 hash instructions chosen per CPU as AES is,
@@ -997,13 +1028,17 @@ its own plan page when it starts.
   - **Offline and local**: nothing leaves the machine, and no network
     is needed at install time.
   - **Grounded in probed facts**: the disks, the operating systems and
-    partitions already on them (what I1 and I3 read), the drivers that
+    partitions already on them (what I1, I3 and I4 read; keeping a
+    Windows partition is I4's work), the drivers that
     attached and the firmware they need.
   - **Optional**: a small quantized model; the installer never depends
     on it.  The plain menus remain, and machines without enough memory
     skip the assistant.
   - **After installation** the same assistant is the way into H1's
     repair: a request to fix something starts there.
+  - Speech input is D4's recognizer on the same engine: the small
+    command model on the install media, dictation where the larger
+    model is installed.
   - Needs the local engine, D4's speech path for speech in and out,
     and the storage probing.
 - **Q1 Verified cores**: the kernel's small, central and concurrent
