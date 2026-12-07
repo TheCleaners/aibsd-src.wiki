@@ -172,7 +172,7 @@ Linux's vc4 drives the Raspberry Pi's display (module `vc4drm`,
 
 | Stand-in | Now | Full capability |
 |---|---|---|
-| ASoC and HDMI audio (`sound/soc.h`, `sound/hdmi-codec.h`, `sound/dmaengine_pcm.h` in `sys/external/bsd/drm2/include`) | registrations succeed and do nothing; the `hdmi-audio-codec` device is made but never binds, so there is no sound over HDMI | an audio(4) bridge for DRM HDMI audio, shared with amdgpu and radeon ([core change 7](#netbsd-core-changes)); revisit when HDMI audio is wanted |
+| ASoC and HDMI audio (`sound/soc.h`, `sound/hdmi-codec.h`, `sound/dmaengine_pcm.h` in `sys/external/bsd/drm2/include`) | registrations succeed and do nothing; the `hdmi-audio-codec` device is made but never binds, so there is no sound over HDMI | an audio(4) bridge for DRM HDMI audio, shared with amdgpu and radeon ([core change 7](#netbsd-core-changes)); meanwhile the firmware's audio (vcaudio) is the stand-in; revisit with display audio ([Roadmap M2](Roadmap#phase-2--the-desktop)) |
 | CEC (`media/cec.h`) | types only; CEC is off | a CEC driver interface |
 | DMA engine (`linux/dmaengine.h`) | no channels; requests fail with `-ENODEV` (only vc4's HDMI audio asks) | a bridge to the device-tree DMA controllers (`bcmdmac` here), together with HDMI audio |
 | Clock providers (`linux/clk-provider.h`) | registering a clock returns `-EOPNOTSUPP` (only vc4's DSI registers one) | clocks registered by Linux drivers become fdt clock providers |
@@ -187,6 +187,15 @@ Linux's v3d drives the 3D GPU of the BCM2711 and BCM2712 (module
 | GPU memory in 4 KiB pages | v3d's super pages (64 KiB and 1 MiB GPU mappings) need shmem backed by transparent huge pages, which the shmem GEM helper here does not provide, so every buffer is mapped in 4 KiB pages | shmem backing in large physically contiguous pages, which needs contiguous allocation in UVM ([core change 20](#netbsd-core-changes)) |
 | debugfs and GPU statistics | debugfs is not built; the sysfs GPU statistics file shows nothing; Linux's per-client view, DRM's fdinfo, has no counterpart either (procfs has no `fdinfo`) | GPU usage per client and system-wide through sysctl or a device interface, with the other sysfs attributes ([Bridges](#bridges-to-netbsd-subsystems)) |
 
+The Raspberry Pi platform code (`sys/arch/evbarm/rpi/`,
+`sys/arch/arm/broadcom/`):
+
+| Stand-in | Now | Revisit when |
+|---|---|---|
+| SD card detect on BCM2711 | an empty SD slot counts as an autoconfiguration error, because the card-detect line is not used | the next pass over sdhc(4) and the SD/MMC code |
+| Firmware mailbox replies (`rpi_property`) | only the buffer's status code is checked, as Linux and FreeBSD do; the firmware leaves the per-tag response bit clear on requests it carries out, so callers check their own status fields; verified on BCM2711 only | other Pi models can be tested |
+| Power-off through the `gpio-poweroff` line | the driver is in place for a Raspberry Pi 400, untested on hardware (powering off has to be watched at the board) | the next hands-on session with the board |
+
 ## Firmware
 
 GPU firmware comes from linux-firmware, per what the drivers declare,
@@ -198,6 +207,7 @@ Still open:
 | Firmware per machine | the `gpufw` set installs every file of every driver (about 100 MiB) | the installer installing what the GPUs it finds need, or a utility fetching matching files by PCI ID |
 | Network adapter firmware (`rtl_nic`) | no firmware set beyond the GPUs' carries linux-firmware's `rtl_nic` files; ure(4) runs its chips up to the 8156B on their built-in firmware, without the optional patch files Linux loads for them, and cannot drive the 8157 or 8159, which need firmware | an `rtl_nic` firmware list and set from linux-firmware, built and installed like the GPU ones; ure(4) loading the 8157/8159 firmware (OpenBSD's loader as the reference, checking its file layout against linux-firmware's), and the optional patch files where they fix bugs we hit |
 | i915 | no Intel firmware installed | DMC, GuC and HuC with the i915 port |
+| Firmware outside linux-firmware's resolution | the per-driver copies under `external/<vendor>/` and `sys/dev/microcode/` are imports of their own, updated by hand from linux-firmware and the Raspberry Pi sources (current now, but each ages on its own) | resolved by `firmware.sh` like the GPUs' ([Roadmap F4](Roadmap#phase-2--the-desktop)) |
 | Stock NetBSD kernels | a NetBSD kernel cannot read aiBSD's `gpufw` (its firmload has no xz) | offer xz support in firmload to NetBSD |
 
 ## Build tooling
@@ -273,6 +283,15 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 | Mesa asks `F_DUPFD_QUERY` only on Linux | the kernel has `fcntl(F_DUPFD_QUERY)`, but Mesa (`src/util/os_file.c`, in `dist/`) asks it only on Linux, so radeonsi warns that it cannot tell whether two DRM descriptors share one open file, and cannot tell | Mesa asks wherever the headers define it (proposed upstream), or a replacement file once the meson reader takes replacements |
 | glvnd's EGL does not recognise NetBSD's libX11 | to tell whether a pointer passed to plain `eglGetDisplay` is an X11 `Display *`, libglvnd's `libEGL` compares one of its fields with `_XAllocID` from `dlopen("libX11.so.6", RTLD_NOLOAD)` (`src/EGL/libegl.c`, line 189 in 1.7.0).  NetBSD's libX11 is `libX11.so.7`, so the lookup always fails, glvnd never takes such a display as X11, and the choice falls to Mesa's own platform detection | a local patch to that name in glvnd's `dist/` (on the patch stack), not a `libX11.so.6` link |
 | Mesa 26 debug set entries | the `debug` set entries for glvnd's and Mesa 26's libraries were written with the others, but no `MKDEBUG=yes` build has checked them | a `MKDEBUG=yes` distribution with `checkflist` |
+
+## Wireless, audio and Bluetooth
+
+| Stand-in | Now | Revisit when |
+|---|---|---|
+| Wi-Fi without protected management frames | net80211 has no 802.11w, so no driver offers WPA3 (SAE) or protected deauthentication; bwfm(4) sets the firmware's `mfp` mode to none | WPA3 and PMF ([Roadmap N4](Roadmap#phase-2--the-desktop)) |
+| Bluetooth A2DP | bta2dpd(8) sends SBC only, set up by hand per device through a pad(4) pseudo-device; nothing routes or switches audio by itself | Bluetooth audio ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
+| Bluetooth voice | btsco(4) carries HSP/HFP voice at 8 kHz mono (narrowband) | Bluetooth audio ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
+| No sound server | programs use audio(4) directly; desktop programs that expect PipeWire or PulseAudio fall back or stay silent | the sound server ([Roadmap M1](Roadmap#phase-2--the-desktop)) |
 
 ## Beyond DRM
 

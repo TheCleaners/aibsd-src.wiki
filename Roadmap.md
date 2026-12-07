@@ -71,6 +71,9 @@ updated as milestones land.
 | Kernel: device power | suspend and resume (pmf); no runtime power management of idle devices, no D3cold, no suspend-to-idle (s0ix), no hybrid-graphics switching |
 | Mesa | 21.3.7 (2022), hand-maintained glue, no Vulkan |
 | Desktop services | no D-Bus, seat manager or session tracking; device events exist (drvctl, devpubd) |
+| Wi-Fi security | WPA2 personal and enterprise (wpa_supplicant 2.11); no protected management frames (802.11w) in net80211, so no WPA3 on any driver |
+| Audio | audio(4) with in-kernel mixing; no sound server; display audio only where the GPU's HD Audio function is driven by hdaudio(4) |
+| Bluetooth | classic HID; btsco(4) narrowband voice; A2DP through bta2dpd(8), SBC only, set up by hand; legacy PIN pairing; no LE profiles |
 | Service startup | `/etc/rc` runs the rc.d scripts one at a time in `rcorder`'s order, though their PROVIDE/REQUIRE lines already form a dependency graph; no readiness signal, supervision or event-started services |
 | Build system | BSD make and `bsd.*.mk`: one directory per program or library, ordered in `SUBDIR` levels; no precompiled headers, no rebuild on changed flags (meta mode exists, unused), no `compile_commands.json` |
 
@@ -282,10 +285,17 @@ The order follows from a few hard dependencies:
   the gaming item, and C5's containers build on the same facility.
 - **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
   first; kernel TLS and NIC offload need the common crypto interface.
+- **Audio** (M1–M3): the sound server needs the Wayland session and
+  D-Bus; Bluetooth audio routes through it; display audio needs the
+  display-to-audio link of core change 7, and on SoCs the ASoC and
+  DMA-engine bridges.
+- **Wi-Fi security** (N4, N5): WPA3 needs protected management frames
+  in net80211 for every driver, and firmware from F4's sources where
+  the chip offloads SAE.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
   and netcons (done).
 - **The netcons command layer** (H2) is H1's transport: structured ddb
-  arrives through it.
+  arrives through it; its `dmesg` service reads K13's interface.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
@@ -489,6 +499,53 @@ its own plan page when it starts.
   hooks), so that a slow network or a missing device neither holds up
   the boot nor is skipped.  The first part needs nothing else and may
   go earlier.
+- **M1 Sound server**: PipeWire, with WirePlumber as its session
+  manager, as the session's audio and video graph on top of audio(4);
+  the kernel's mixing stays the base, so programs that open
+  `/dev/audio` keep working without it.  It gives per-application
+  routing and volume, the Bluetooth audio of M3, and the screen-capture
+  video streams that Wayland's desktop portals hand to programs.  Needs
+  the Wayland session (D2) and D1's D-Bus.
+- **M2 Display audio**: sound over HDMI and DisplayPort for the DRM
+  drivers, through audio(4).  On AMD and Intel GPUs the audio is a
+  separate HD Audio function that hdaudio(4) drives; what is missing
+  is the link to the display side (which connector is live, its ELD;
+  [Backlog](Backlog#netbsd-core-changes) core change 7).  On SoC
+  displays such as vc4 the display driver carries the audio itself (an
+  ASoC component over the HDMI block's DMA), so the compat layer's
+  ASoC and DMA-engine stand-ins become bridges to audio(4) and the fdt
+  DMA controllers.  The firmware's audio path (vcaudio) is not
+  expected to drive HDMI once vc4 owns it.
+- **F4 Firmware sources**: every driver's firmware resolved from the
+  linux-firmware submodule by `firmware.sh`, as the DRM drivers' is
+  ([Firmware](Firmware#where-gpu-firmware-comes-from)), in place of the
+  per-driver copies under `external/<vendor>/` and `sys/dev/microcode/`,
+  each an import of its own that ages on its own.  Chips linux-firmware
+  lacks come from further vendor sources (Raspberry Pi's
+  firmware-nonfree, bluez-firmware), each pinned as a source of its
+  own; one update procedure for all, and set lists generated from what
+  the drivers declare.  The old NetBSD-format images (ral, run, rum,
+  zyd) stay as they are.  Before N4 and M3, whose chips load firmware.
+- **N4 WPA3 and protected management frames**: WPA3 requires 802.11w,
+  which NetBSD's net80211 lacks, so this is work for every Wi-Fi
+  driver, not for one.  In net80211: protected deauthentication and
+  disassociation, the SA query procedure, and the integrity group key
+  (BIP).  In wpa_supplicant: SAE, which needs elliptic-curve crypto
+  from OpenSSL (the crunched install-media build uses wpa_supplicant's
+  internal crypto, which has none).  In the drivers: management frame
+  protection set in hardware or firmware (bwfm(4) sets the firmware's
+  `mfp` mode to none today), and SAE offloaded to firmware that
+  advertises it, as current firmware for BCM2711 boards' Wi-Fi chip
+  does.  Then OWE (enhanced open networks).
+- **M3 Bluetooth audio and LE**: A2DP source and sink (the machine as
+  speaker) with AAC, aptX and LDAC beside SBC; AVRCP (buttons,
+  absolute volume); HFP wideband (mSBC) and super-wideband (LC3-SWB)
+  beside btsco(4)'s narrowband; devices that connect by themselves and
+  profiles switched as a call starts and ends, routed through M1.
+  Then LE Audio (LC3, BAP, broadcast audio).  Pairing beyond bthcid's
+  legacy PINs: Secure Simple Pairing and LE Secure Connections, to
+  check and complete.  Bluetooth LE in general (GATT: keyboards, mice,
+  game controllers) belongs to the same work.  Needs M1 and F4.
 - **P1 Device power**, the largest gap for laptops and a large one for
   desktops:
   - **Runtime power management**: a framework in pmf(9) for idle
@@ -654,6 +711,18 @@ its own plan page when it starts.
   to end, UDP segmentation offload, per-CPU transmit queues,
   socket-buffer autotuning and pacing; zero-copy send.  With it, the
   bnxt(4) driver from OpenBSD's, for 25–200 Gb/s adapters.
+- **K13 Following the kernel messages**: `dmesg -w`, on a
+  message-buffer interface for many readers (as Linux's `/dev/kmsg`):
+  each open has its own cursor, records carry sequence numbers so a
+  reader that falls behind a wrap learns how much it missed, and the
+  device supports poll and kqueue.  syslogd keeps `/dev/klog`, and
+  crash dumps stay readable (`dmesg -M`).  It feeds H2's `dmesg`
+  service.
+- **N5 Enterprise Wi-Fi, complete**: wpa_supplicant already carries
+  EAP-TLS, PEAP, TTLS, MSCHAPv2, GTC, MD5, LEAP, OTP and PSK (EAP-FAST
+  and EAP-PWD are off); drivers select 802.1X key management in
+  firmware.  To come: enterprise networks set up from the desktop's
+  network settings, and 802.1X with SHA-256 and Suite B alongside N4.
 - **H1 Recovery**: the system mending what it can and telling what it
   cannot.  Reflexes in the kernel first: drivers that reinitialize
   after a hardware fault (as rge(4) does), failed attaches that clean
@@ -685,7 +754,7 @@ its own plan page when it starts.
   back as tagged reply packets.  That replaces typing characters into
   ddb's line editor over the network (the `input` command), which
   loses leading characters and stops at the pager.  Later services:
-  sysctl reads, a `dmesg` ring, module load and unload, statistics,
+  sysctl reads, `dmesg` (on K13), module load and unload, statistics,
   and the crash-kernel and supervisor stages of H1.  **MCP stays on
   the other machine**: a small program there maps MCP tools onto these
   packets and builds its tool list from the services the machine
