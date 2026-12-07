@@ -90,6 +90,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | Threads made with Linux's `kthread_run` are woken by `kthread_stop` only from `schedule_timeout`; one blocked in `wait_event` notices on its next wakeup or timeout | stopping such a thread can take as long as its poll interval |
 | Statically defined rate limits (`DEFINE_RATELIMIT_STATE`) get the default 5 second interval: their interval is written with `HZ`, not a constant here | a static limit with another interval behaves as if it were 5 seconds |
 | `idr_alloc`, `idr_preload` and `idr_remove` use plain kmem(9), which may not be used in interrupt context (the xarray takes its nodes from an IPL_VM pool cache) | none today: no driver changes an idr from an interrupt handler; one that did would panic a DIAGNOSTIC kernel |
+| `linux_reset_lookup` (`sys/external/bsd/drm2/linux/linux_clk.c`) turns every failed reset lookup into `-EPROBE_DEFER`, while clock lookups tell a controller that has not attached yet from a bad specifier (`fdtbus_clock_get_err`) | a reset that can never be found makes its driver wait for a deferred probe that cannot succeed, instead of failing at once; resets need the same distinction as clocks |
 | `__MUTEX_INITIALIZER` cannot initialize a NetBSD mutex; each such mutex needs `mutex_init` from glue (amdgpu's `mgpu_info.mutex` has it) | a new static mutex inside a structure must be added to its driver's glue |
 
 ## Driver features configured off
@@ -165,6 +166,18 @@ need testers with boards.  Known gaps there:
   NetBSD's bus_dma or UVM, not per driver.
 - **TI LCDC**: no vblank interrupt, so page flips complete immediately
   (no tearing protection).
+
+Linux's vc4 drives the Raspberry Pi's display (module `vc4drm`,
+`sys/external/bsd/drm2/vc4/`) over HDMI.  Its stand-ins:
+
+| Stand-in | Now | Full capability |
+|---|---|---|
+| ASoC and HDMI audio (`sound/soc.h`, `sound/hdmi-codec.h`, `sound/dmaengine_pcm.h` in `sys/external/bsd/drm2/include`) | registrations succeed and do nothing; the `hdmi-audio-codec` device is made but never binds, so there is no sound over HDMI | an audio(4) bridge for DRM HDMI audio, shared with amdgpu and radeon ([core change 7](#netbsd-core-changes)); revisit when HDMI audio is wanted |
+| CEC (`media/cec.h`) | types only; CEC is off | a CEC driver interface |
+| DMA engine (`linux/dmaengine.h`) | no channels; requests fail with `-ENODEV` (only vc4's HDMI audio asks) | a bridge to the device-tree DMA controllers (`bcmdmac` here), together with HDMI audio |
+| Clock providers (`linux/clk-provider.h`) | registering a clock returns `-EOPNOTSUPP` (only vc4's DSI registers one) | clocks registered by Linux drivers become fdt clock providers |
+| MIPI DSI | `vc4_dsi.c` is not built and `vc4_dsi_driver` matches nothing (`vc4/vc4_netbsd.c`); HDMI does not need it, DSI panels such as the Pi's own touchscreen do | `drm_mipi_dsi.c` and a DSI bus that panel drivers attach to |
+| BCM2711 DVP and HDMI DDC (`sys/arch/evbarm/rpi/rpi_fw.c`) | rpidvp uses the HDMI clocks and resets as the firmware set them up; rpiddc answers EDID reads with the EDID the firmware read, instead of driving the DDC i2c controller | drive the DDC controller; revisit when EDID changes after hotplug or DDC traffic other than EDID (SCDC, which HDMI 2.0 needs above 340 MHz) are needed |
 
 ## Firmware
 
