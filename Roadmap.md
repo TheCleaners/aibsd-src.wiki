@@ -284,6 +284,8 @@ The order follows from a few hard dependencies:
   first; kernel TLS and NIC offload need the common crypto interface.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
   and netcons (done).
+- **The netcons command layer** (H2) is H1's transport: structured ddb
+  arrives through it.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
   (ptrace, core files) in good order; AutoFDO and BOLT need the
   profiler; HWASan and memory tagging need kernel support.
@@ -664,6 +666,31 @@ its own plan page when it starts.
   the system, with an agent that can freeze, inspect and reset) are
   Phase 4.  Needs the persistent panic log, CTF throughout (T4's
   `libctf`) and K10's records.
+- **H2 A command layer over netcons**: the transport for H1's
+  structured ddb and what follows it.  netcons becomes a small
+  authenticated message bus.  A request is a signed packet (Ed25519,
+  with a nonce and sequence number against replay, as netcons'
+  commands are signed now) carrying a service name, a request id and a
+  compact binary payload; replies carry the same id, and the last one
+  an end marker.  netcons itself does transport, authentication and
+  retransmission only.  **Services** register and deregister at run
+  time (`netcons_service_register(name, ops)`,
+  `netcons_service_deregister`), so a module brings its service when
+  it loads and takes it away when it unloads; the present commands
+  (`ping`, `reset`, `ddb`, `input`) become the first built-in
+  services.  **ddb** registers its commands from its own command
+  tables, so every ddb command, including ones added later, is a
+  structured request (service `ddb`, command `bt`, argument a process
+  id); it runs without line editing or the pager, and its output comes
+  back as tagged reply packets.  That replaces typing characters into
+  ddb's line editor over the network (the `input` command), which
+  loses leading characters and stops at the pager.  Later services:
+  sysctl reads, a `dmesg` ring, module load and unload, statistics,
+  and the crash-kernel and supervisor stages of H1.  **MCP stays on
+  the other machine**: a small program there maps MCP tools onto these
+  packets and builds its tool list from the services the machine
+  reports, so the kernel parses no JSON.  Needs netcons in the driver
+  of each machine it serves (genet(4) next).
 - **B1 EFI boot**: an opt-in kernel that is its own EFI program (a
   PE/COFF header and a stub doing efiboot's work, from efiboot's code,
   not Linux's GPL stub), for firmware or another boot manager to start

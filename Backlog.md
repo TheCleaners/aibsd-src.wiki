@@ -254,6 +254,10 @@ The CTF tools are illumos's, with a BTF-based merge
   netcons(4) manual page yet, although the header and boot loader
   comments refer to one; and the receiving and signing tools are not
   in the tree ([Console and display](Console-and-display#the-network-console-output-that-survives-a-hang)).
+  Commands are text, and `input` feeds characters into ddb's line
+  editor, which loses leading characters and stops at the pager; the
+  structured command layer ([Roadmap H2](Roadmap#phase-3--developer-platform-and-buses))
+  replaces it with ddb commands as requests and tagged replies.
 - **Leak checks** for driver load/unload cycles: pool counters
   (`vmstat -m`) are too noisy with per-CPU caches; a kernel with
   allocation tracking would give a definite answer.
