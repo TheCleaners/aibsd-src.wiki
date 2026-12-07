@@ -169,7 +169,79 @@ resolution and tolerance is the same idea in its simplest form.
   handling in threads, ordered by priority, where measurements show the
   need.
 
+## aiBSD's own contributions
+
+Four ideas beyond the prior art above, and two smaller ones.  Adaptive
+timeouts and simulated time come first: the first is small and fixes a
+whole class of bugs, the second makes every later timing change faster
+to test and safer.  Deadline propagation lands with the deadline
+class, timing health with the self-healing work (roadmap H1).
+
+**1. Adaptive timeouts as a kernel service** (working name
+`adapt_timeout(9)`).  Each protocol carries its own retransmission or
+wait timer, mostly as a fixed constant: Bluetooth H5 waits a fixed
+250 ms for an acknowledgement over a link whose round trip is about a
+millisecond, and USB, NFS, SCSI, GPU fence waits and firmware loading
+have constants of their own.  A constant right for one link or device
+is wrong for the next ([the principle](Roadmap#principles)).  One
+primitive replaces them: a driver reports that an exchange was sent at
+T and answered at T', and the kernel keeps a smoothed round trip and
+its variance (the Jacobson/Karels estimator), ignores exchanges that
+were retransmitted (Karn's rule), backs off exponentially on loss, and
+returns the timeout to use, clamped between a minimum and a maximum.
+The minimum is one tick until layer 2 lands.  Each user's state is
+visible as sysctl nodes and DTrace probes.  Prior art: TCP's
+retransmission timeout, inside each TCP stack; no kernel offers it as
+a general facility.  First user `bthfive`; then btattach's command
+waits, USB control transfers, NFS, and DRM fence waits.
+
+**2. Deadline propagation, with stale data dropped.**  A deadline is
+attached to a buffer and travels down the stack with it: A2DP, L2CAP,
+HCI, the UART; likewise sockets and GPU job submission.  Each layer
+orders its queue by deadline and drops a buffer that has already
+missed its deadline instead of sending it late, so queueing delay
+cannot turn a short glitch into a growing gap.  The deadline class
+seeds it: a thread's deadline becomes its buffers'.  Prior art:
+research systems, and deadline propagation between RPC services (gRPC
+passes a deadline with each call); no mainstream kernel does it in its
+I/O paths.
+
+**3. Always-on timing health, with the culprit named.**  Every clock
+event records its lateness (when it ran minus when it was programmed
+for) in a cheap per-CPU histogram, always on.  When lateness crosses a
+threshold that adapts to the histogram, the kernel captures what held
+it up: the interrupt handler running, the holder of a spin lock, or a
+section with interrupts off, with its stack and duration.  The result
+is a structured report through ddb and netcons (roadmap H2) and input
+for the self-healing agent: latency becomes a health signal with a
+named cause.  Prior art: Linux's osnoise and timerlat tracers, which
+are opt-in and feed no repair.
+
+**4. Deterministic simulated time for testing.**  Subsystems run in a
+rump kernel on the build host ([Testing](Testing#a-rump-kernel-on-the-build-host))
+under a virtual clock that advances only by events, with seeded fault
+injection: bytes lost at a given rate, acknowledgements delayed or
+dropped, clock drift, reordering.  A timing bug then reproduces in
+seconds, and every timing fix becomes a deterministic regression test:
+H5's sequencing and link establishment, netbt's detection of stalled
+buffers, adaptive timeouts, TCP.  It also makes changes by an
+automated developer safer, since every timing change comes with a
+test that reproduces.  Prior art: deterministic simulation as
+FoundationDB uses it for a database; not done for a BSD kernel.
+
+**Smaller ones.**
+- **A guaranteed CPU reservation for the self-healing agent**, in the
+  deadline class, so that repair still runs when the system is
+  overloaded (roadmap H1).
+- **Wakeups aligned to the display's refresh** while a screen is on:
+  timers with slack fire with the next frame, so the CPU wakes once
+  per frame.  Partial prior art: Android's alarm alignment and macOS's
+  timer coalescing.
+
 ## Order
+
+Adaptive timeouts and simulated time (contributions 1 and 4) can go
+alongside step 1: they need nothing from the layers.
 
 1. **Measurement first**: a latency test after cyclictest (a thread
    sleeping with `nanosleep` or `clock_nanosleep` and recording how

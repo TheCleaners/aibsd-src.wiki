@@ -478,7 +478,11 @@ its own plan page when it starts.
   the sum of reservations setting the lowest CPU operating point.  A
   cyclictest-like latency test runs before and after each layer, on
   arm64 and amd64.  Prior art and licences (OpenBSD, FreeBSD, Zircon,
-  Haiku portable; XNU and Linux ideas only) are in the plan.  Users:
+  Haiku portable; XNU and Linux ideas only) are in the plan, with
+  [aiBSD's own contributions](Plan-high-resolution-timers-and-realtime#aibsds-own-contributions):
+  adaptive timeouts as a kernel service and deterministic simulated
+  time for tests first, then deadlines carried down the I/O stack and
+  always-on timing health that names the culprit.  Users:
   protocol timers that adapt to round trips measured in milliseconds
   (Bluetooth H5 retransmission, network retransmission timeouts),
   low-latency audio, input, `nanosleep` and `timer_create` precision,
@@ -878,7 +882,10 @@ its own plan page when it starts.
   kernel's memory by type; a statically partitioned supervisor beside
   the system, with an agent that can freeze, inspect and reset) are
   Phase 4.  Needs the persistent panic log, CTF throughout (T4's
-  `libctf`) and K10's records.
+  `libctf`) and K10's records.  K9 adds its inputs and guarantees:
+  timing health that names what delayed a clock event, a deadman
+  timer, and a CPU reservation that keeps the repair agent running
+  under overload ([plan](Plan-high-resolution-timers-and-realtime#aibsds-own-contributions)).
 - **H2 A command layer over netcons**: the transport for H1's
   structured ddb and what follows it.  netcons becomes a small
   authenticated message bus.  A request is a signed packet (Ed25519,
