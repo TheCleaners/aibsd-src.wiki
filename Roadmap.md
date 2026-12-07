@@ -297,6 +297,9 @@ The order follows from a few hard dependencies:
 - **The installer assistant** (H3) needs the local engine of H1's
   agent stages, D4's speech path (output and recognition) and the
   storage probing of I1, I3 and I4.
+- **Kernel observability** (O1) needs CTF for every kernel object
+  (T4) for its event types, and K9's first layer for accurate
+  profiles; K13, H2 and H1 read its stream.
 - **The netcons command layer** (H2) is H1's transport: structured ddb
   arrives through it; its `dmesg` service reads K13's interface.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
@@ -865,7 +868,29 @@ its own plan page when it starts.
   reader that falls behind a wrap learns how much it missed, and the
   device supports poll and kqueue.  syslogd keeps `/dev/klog`, and
   crash dumps stay readable (`dmesg -M`).  It feeds H2's `dmesg`
-  service.
+  service, and becomes a reader of O1's structured log records.
+- **O1 Kernel observability: one self-describing event stream,
+  exported as OpenTelemetry** ([plan](Plan-kernel-observability)).
+  Kernel messages are text in the message buffer; counters are spread
+  over sysctl, envsys, `evcnt` and vmstat; tracing is DTrace; nothing
+  ties them together or exports them in a standard form.  Instead:
+  compact binary events in per-CPU lock-free rings, each type
+  described by the kernel's own CTF data, so a reader needs no
+  manifests ([CTF for DTrace](CTF-type-data-for-DTrace), T4); messages
+  become structured log records, counters metrics, DTrace and static
+  probes trace spans, DTrace sampling profiles (accurate after K9's
+  first layer); a trace context set by a user thread follows its
+  system calls and the kernel work done for it, the same field that
+  carries K9's deadlines down the I/O stack; a daemon exports OTLP,
+  while `dmesg -w` (K13), the netcons command layer (H2) and the
+  self-healing agent (H1) read the native stream, which also carries
+  K9's timing-health reports.  Always-on sources stay cheap; costly
+  ones are switched on when wanted.  Prior art: Perfetto, ETW, macOS's
+  unified logging, Fuchsia's Inspect and FXT, illumos's FMA and kstat,
+  and OpenTelemetry's eBPF agents on Linux, all from user space or in
+  formats of their own; no production kernel emits OpenTelemetry
+  itself or carries all four signals in one correlated,
+  self-describing stream.
 - **N5 Enterprise Wi-Fi, complete**: wpa_supplicant already carries
   EAP-TLS, PEAP, TTLS, MSCHAPv2, GTC, MD5, LEAP, OTP and PSK (EAP-FAST
   and EAP-PWD are off); drivers select 802.1X key management in

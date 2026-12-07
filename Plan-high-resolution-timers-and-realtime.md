@@ -204,7 +204,8 @@ cannot turn a short glitch into a growing gap.  The deadline class
 seeds it: a thread's deadline becomes its buffers'.  Prior art:
 research systems, and deadline propagation between RPC services (gRPC
 passes a deadline with each call); no mainstream kernel does it in its
-I/O paths.
+I/O paths.  The per-request context that carries the deadline also
+carries the trace context of the [observability plan](Plan-kernel-observability#design).
 
 **3. Always-on timing health, with the culprit named.**  Every clock
 event records its lateness (when it ran minus when it was programmed
@@ -215,7 +216,8 @@ section with interrupts off, with its stack and duration.  The result
 is a structured report through ddb and netcons (roadmap H2) and input
 for the self-healing agent: latency becomes a health signal with a
 named cause.  Prior art: Linux's osnoise and timerlat tracers, which
-are opt-in and feed no repair.
+are opt-in and feed no repair.  The reports are events on the kernel's
+event stream ([observability plan](Plan-kernel-observability)).
 
 **4. Deterministic simulated time for testing.**  Subsystems run in a
 rump kernel on the build host ([Testing](Testing#a-rump-kernel-on-the-build-host))

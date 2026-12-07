@@ -35,6 +35,7 @@
 - [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
 - [Firmware](Firmware)
 - [State and events](Exporting-state-and-events)
+  - [Plan: kernel observability](Plan-kernel-observability)
 - [The console](Console-and-display)
 - [Power management](Power-management)
   - [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)

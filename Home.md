@@ -231,6 +231,8 @@ pointers, to be written out.
       what drivers declare (`MODULE_FIRMWARE`), sets, builds without it
 18. **[Exporting state and events](Exporting-state-and-events)** [written]
     - sysctl, drvctl/devpubd, sysmon vs sysfs, uevents, udev
+    - [Plan: kernel observability](Plan-kernel-observability) (O1):
+      one CTF-described event stream, exported as OpenTelemetry
 19. **[Power management](Power-management)** [written; Linux side abridged]
     - `pmf(9)` vs `dev_pm_ops` and runtime PM
     - [Plan: high-resolution timers and realtime scheduling](Plan-high-resolution-timers-and-realtime)
