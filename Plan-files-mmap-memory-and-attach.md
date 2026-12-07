@@ -383,12 +383,12 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    selection and paste); the pointer does not cross outputs.
 13. **Seats.**  A wsdisplay with its own keyboard mux and mouse is a
    text seat already; several are multiseat with configuration only.
-   Graphical sessions get theirs from a seat manager: `seatd` with a
-   wscons backend (its FreeBSD one is the model), so `libseat` users
-   (wlroots compositors such as sway and labwc) run unchanged; X keeps
-   using the USL emulation.  Needs item 6 and evdev.  This settles
-   the roadmap's open question for the seat manager in favour of
-   `seatd`.
+   Graphical sessions, Weston's by default, get theirs from a native
+   `libseat` backend on this console work: switching screens, handing
+   over the DRM master, opening and revoking devices for the session
+   in front, with no logind; `libseat` users run unchanged, and X keeps
+   using the USL emulation.  Needs item 6 and evdev
+   ([input and seats](Plan-input-and-seats#design)).
 
 14. **Screen reading**, with the console work rather than after it.
    NetBSD has no screen reader, braille or speech support today; Linux

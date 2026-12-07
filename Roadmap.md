@@ -1148,8 +1148,10 @@ its own plan page when it starts.
 ## Open questions
 
 - Which session tracker (a logind-like service, or something
-  NetBSD-native).  The seat manager is `seatd` with a wscons backend
-  ([plan, item 13](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
+  NetBSD-native).  Seats come from a native `libseat` backend on the
+  console work, with no logind
+  ([plan, item 13](Plan-files-mmap-memory-and-attach#console-and-display-roadmap);
+  [input and seats](Plan-input-and-seats#design)).
 - Whether D-Bus and the Wayland stack live in base or in pkgsrc, and
   likewise for Flang, MLIR and GCC's other front ends.
 - How far to follow upstream LLVM and GCC: each point release of the
