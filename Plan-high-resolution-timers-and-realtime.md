@@ -31,6 +31,19 @@ RISC-V SBI timer, and Xen's event timer.
 `callout_schedule` calls in the kernel, plus everything that waits a
 number of ticks: `mstohz`, `kpause`, `cv_timedwait`, `mtsleep`.
 
+**DTrace's cyclics.**  NetBSD already carries an older copy of
+illumos's cyclic subsystem, by way of FreeBSD
+(`external/cddl/osnet/dev/cyclic/`, with `cyclic_machdep.c` for i386,
+arm and mips); DTrace's `profile` and `tick` providers use it.  Its
+backend's `reprogram()` only records the requested expiry, and the
+cyclics are polled from `statclock()` through `cyclic_clock_func[]` in
+`kern_clock.c`.  So high-rate profile probes (`profile-997` and up)
+fire at the statclock rate in practice, not at the rate asked for.
+
+**Tick readers.**  About 100 places read the tick counter
+(`getticks()`, `hardclock_ticks`) to measure intervals or stamp
+events; they need a tick count even when no tick interrupt runs.
+
 **Realtime.**  `SCHED_FIFO` and `SCHED_RR` threads run above
 time-sharing ones, and turnstiles lend a waiter's priority to a lock
 holder for some lock types.  Nothing bounds the wakeup latency, and
@@ -46,11 +59,45 @@ nothing measures it.
 | XNU | `timer_call` with urgency classes (normal, critical, background) setting slack; `THREAD_TIME_CONSTRAINT_POLICY` (period, computation, constraint) | APSL; ideas only, no code |
 | Haiku | per-CPU sorted event lists and `arch_timer_set_hardware_timer`, a one-shot timer with no tick: the minimal form | MIT; portable |
 | Linux | hrtimers, `NO_HZ`, `SCHED_DEADLINE` (EDF with a constant-bandwidth server: runtime, deadline, period) | GPL; concepts only |
-| illumos | cyclics | not yet read; further prior art |
+| illumos | cyclics, `timeout_generic` callouts, a hybrid `lbolt`, a deadman timer; the RT, FX and SDC scheduling classes | CDDL, a file-level copyleft: CDDL files live as separate files under `external/cddl` (as ZFS and DTrace do), never in `sys/kern`; so design ideas, and the DTrace-side code already in the tree |
 
 OpenBSD's timeouts stay tick-scanned (`timeout_add_nsec` rounds up to
 ticks), so OpenBSD is the model for the clock interrupts only, and
-FreeBSD for the callouts.
+FreeBSD for the callouts.  The core timer layers stay under BSD and ISC
+licences.
+
+**What illumos shows** (`uts/common/os/cyclic.c`, `callout.c`,
+`clock.c`; `uts/common/disp/rt.c`, `fx.c`, `sysdc.c`):
+
+- **Cyclics**: per-CPU interval timers of arbitrary resolution on
+  timestamp-compare hardware, kept in a per-CPU array heap with a
+  deterministic downheap, fired by a wait-free `cyclic_fire()`.  A late
+  backend causes latency bubbles but never wrong results, and a
+  spurious fire is harmless.  Each cyclic fires at one of three levels
+  (high, lock, or low interrupt level).  A cyclic can be bound to a CPU
+  or a CPU partition, and is moved ("juggled") to another CPU when its
+  CPU goes offline or its binding changes; omnipresent cyclics fire on
+  every online CPU.  The backend interface is enable, disable,
+  reprogram (to an absolute time) and cross-call.
+- **Callouts** (`timeout_generic`): per-CPU tables in high-resolution
+  time, a heap plus a hash by ID.  Flags: round up, absolute, and
+  wall-clock (`HRESTIME`): wall-clock timers are re-sorted when the
+  time of day is set, which POSIX `TIMER_ABSTIME` on `CLOCK_REALTIME`
+  needs.  Two execution classes: realtime callouts run at low
+  interrupt level, normal ones in a taskq thread.  Callouts expiring
+  together share a list, grouped by a resolution and tolerance.
+- **Hybrid `lbolt`**: the old tick counter computed on demand from
+  high-resolution time; while callers read it heavily, a cyclic
+  increments it at the tick rate instead, and stops again when they
+  calm down.
+- **Deadman**: a cyclic that panics when the clock interrupt stops
+  advancing.
+- **Scheduling classes**: RT, fixed priorities with a tunable time
+  quantum per priority (`rt_dptbl`); FX, fixed priority; SDC (system
+  duty cycle), which gives CPU-heavy kernel threads (ZFS's compression
+  and checksum taskqs while syncing) a target duty cycle, the share
+  of time on CPU among the time they could run, so they cannot cause
+  latency bubbles for other threads.
 
 ## Design
 
@@ -66,12 +113,28 @@ alias with periodic work.  This is structurally closest to NetBSD's
 `kern_clock.c`.  Timer drivers without one-shot hardware keep periodic
 mode behind the same interface; the main ports switch first: the Arm
 generic timer, the x86 local APIC with TSC-deadline, RISC-V, Xen.
+From illumos's cyclics come the rules: events fire at one of three
+levels (high, lock, low interrupt level); an event can be bound to a
+CPU or a CPU partition and moves when its CPU goes offline or the
+binding changes (which the CPU partitioning of the self-healing work,
+roadmap H1, relies on); omnipresent events fire on every CPU; and a
+late or spurious interrupt may delay an event but never make it wrong.
+The cyclic backend under DTrace gets a real one-shot `reprogram()` on
+this layer, so profile probes fire at the rate asked for.  The tick
+counter keeps working without a tick as illumos's hybrid `lbolt` does:
+computed from the time on demand, incremented by an event only while
+it is read heavily.  A deadman event that panics when the clock stops
+advancing joins H1's reflexes.
 
 **2. High-resolution callouts** (machine-independent; FreeBSD).
 Callouts are kept in `sbintime_t` (or nanoseconds), each with a
 precision, and the earliest due is programmed through layer 1.  The
 tick interface stays, as a wrapper that converts ticks to time, so
-the existing callers change only where finer timing helps them.
+the existing callers change only where finer timing helps them.  From
+illumos's callouts: absolute times, wall-clock timers re-sorted when
+the time of day is set (for `TIMER_ABSTIME` on `CLOCK_REALTIME`), and
+two execution classes, callouts run at a low interrupt level and
+callouts run in a thread.
 
 **3. Slack and coalescing** (policy).  Every wait carries a deadline
 and a slack with a mode (early, late, centre), as Zircon's do; expiries
@@ -80,7 +143,8 @@ unless they ask for it.  Timers that user programs set get their slack
 from the thread's class, an urgency class (normal, critical,
 background) in the manner of XNU's `timer_call`.  A counter of
 coalesced expiries is exported, as Zircon's `timer.coalesced` is, so
-the effect can be measured.
+the effect can be measured.  illumos's grouping of callouts by a
+resolution and tolerance is the same idea in its simplest form.
 
 **Realtime.**
 - **A deadline class** beside `SCHED_FIFO` and `SCHED_RR`: earliest
@@ -92,6 +156,10 @@ the effect can be measured.
   exceed the CPUs' capacity.
 - **Priority inheritance that carries deadlines**: a lock holder runs
   with the parameters of the most urgent waiter (as Zircon's does).
+- **Duty-cycle limits for kernel work**: CPU-heavy kernel threads, such
+  as ZFS's compression and checksum taskqs, get a target duty cycle in
+  the manner of illumos's SDC class, so they cannot delay realtime
+  threads.
 - **Profiles by role** (audio, compositor, input) that programs ask
   for, rather than raw priorities.
 - **Power**: the sum of the reservations sets the lowest CPU operating
@@ -108,17 +176,20 @@ the effect can be measured.
    late it wakes, at each priority and under load), in the test suite,
    run before and after each layer on arm64 and amd64.
 2. Layer 1 on the Arm generic timer and the x86 local APIC, the other
-   ports periodic behind the same interface.
+   ports periodic behind the same interface; the cyclic backend's
+   one-shot `reprogram()`; the tick counter on demand.
 3. Layer 2, with the tick interface as a wrapper.
 4. Layer 3 and the coalescing counter.
 5. The deadline class, admission control and inheritance of deadlines;
-   then profiles by role.
+   duty-cycle limits for kernel threads; then profiles by role.
 
 ## Users
 
 Protocol timers that adapt to round trips measured in milliseconds
 (Bluetooth H5 retransmission, network retransmission timeouts), which
 are clamped to one tick until layer 2; low-latency audio; input;
-`nanosleep` and `timer_create` precision; and power: tickless idle lets
+`nanosleep` and `timer_create` precision; DTrace's profile probes,
+which the CTF and DTrace tooling and the GPU performance baselines
+rely on; and power: tickless idle lets
 CPUs reach and stay in deep idle states, which P1's suspend-to-idle
 needs.

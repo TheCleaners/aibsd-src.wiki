@@ -314,6 +314,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
   tick (`hz`): time, the scheduler's tick, accounting, and the callout
   wheel; called by about 100 machine-dependent timer drivers
   ([Plan K9](Plan-high-resolution-timers-and-realtime)).
+- **`external/cddl/osnet/dev/cyclic/`** — illumos's cyclic subsystem
+  (older copy, by way of FreeBSD), used by DTrace's `profile` and `tick`
+  providers; `{i386,arm,mips}/cyclic_machdep.c`: `reprogram()` only
+  records the expiry, the cyclics are polled from `statclock()` through
+  `cyclic_clock_func[]` (`kern/kern_clock.c`), so profile probes run at
+  the statclock rate ([Plan K9](Plan-high-resolution-timers-and-realtime)).
 - **`kern/kern_timeout.c`, `callout_halt()`** — `KASSERT(!cpu_intr_p())`;
   if the callout runs on another CPU, `callout_wait()` drops the
   `interlock` mutex, sleeps on the callout CPU's sleep queue and takes
