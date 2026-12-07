@@ -628,8 +628,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`usr.sbin/btattach/init_bcm43xx.c`, `init_bcm43xx()`** — Broadcom UART
   Bluetooth patch load: reset, Read Local Name (2 s poll); only if no
   name, `-n` or the board's single `*.<hw.model>.hcd` (`firmware_find`);
-  then download mode, the `.hcd` commands replayed, reset, clock and
-  baud, each reply awaited at most 1 s (`bcm43xx_cmd`);
+  then the speed raised before download mode when the controller takes
+  it, the `.hcd` commands replayed, the host back to the initial speed,
+  reset, the speed set again (the clock command only from 3 Mbaud).
+  Each reply awaited at most 1 s (`bcm43xx_cmd`, which returns the
+  status or -1 for silence); a refused reset is a warning, silence
+  fatal;
   `usr.sbin/btattach/firmload.c` searches `hw.firmware.path` from user
   space; files and per-board links in `external/broadcom/bcm43xx/Makefile`
   ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)).

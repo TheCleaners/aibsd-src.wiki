@@ -206,12 +206,33 @@ Broadcom and Cypress Bluetooth controllers on a UART (btattach(8)'s
 `bcm43xx` types, the controllers on Raspberry Pi boards among them)
 run from ROM until a **patch file** is loaded into their RAM.  A
 patch file (`.hcd`) is a run of HCI commands: vendor "write RAM"
-commands carrying the code, ending with "launch RAM".  btattach plays
-it to the controller after switching it into download mode, resets
-it, and only then sets the clock and the line speed and hands the
-line to the Bluetooth stack.  It waits at most a second for each of
-these commands' replies and reports `No answer to ...` instead of
-blocking.  The files are in
+commands carrying the code, ending with "launch RAM".  btattach
+resets the controller and reads its name (below), then loads the
+patch:
+
+- **Speed first.**  It asks the controller for the operating speed.
+  If the controller accepts, the patch goes over at that speed; if it
+  refuses, at the initial speed, which only makes the download slower.
+  When a speed change goes wrong, btattach finds the speed the
+  controller answers at by trying a reset at each.
+- **Download.**  The download-mode command (the minidriver), then the
+  file's commands one by one.
+- **Restart.**  Launching the patch restarts the controller at its
+  initial speed, so the host goes back to that speed, resets the
+  controller and sets the operating speed again before it hands the
+  line to the Bluetooth stack.
+- **Clock.**  The command selecting the UART's 48 MHz clock (`0xfc45`)
+  goes with a speed change only from 3 Mbaud up.  Below that the
+  default 24 MHz clock serves, and some controllers (BCM4345C5) refuse
+  the command.
+
+Each command waits at most a second for its Command Complete
+(`bcm43xx_cmd` returns the status, or -1 for silence).  A refused
+reset, answered with a failure status, draws only a warning: the
+controller is alive.  btattach gives up on silence; on a patch-file
+command refused or unanswered, which leaves a half-patched
+controller; and on a refused final speed, since the host would
+otherwise switch alone and leave a dead link.  The files are in
 `/usr/libdata/firmware/bcm43xx`, found through `hw.firmware.path` as
 the kernel's firmload(9) finds its own.
 
