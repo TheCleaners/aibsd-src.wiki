@@ -493,7 +493,8 @@ its own plan page when it starts.
   idle states, which P1's suspend-to-idle needs.  After K1, whose
   measurements (idle residency, wakeups) show what the tick costs;
   before the audio and desktop items that depend on it.
-- **K3 evdev**, after FreeBSD's.
+- **K3 evdev**, after FreeBSD's, beside wscons rather than instead of
+  it, with uinput ([plan](Plan-input-and-seats)).
 - **W1 Post-quantum, first steps** (urgent since the December 2026
   advice; small): wg(4)'s pre-shared key changeable on a live peer
   (a set-peer ioctl and `wgconfig set peer ... preshared-key`), so a
@@ -532,9 +533,14 @@ its own plan page when it starts.
   broker that holds a session's terminal so a client can detach and
   attach again (container and VM consoles; screens independent of
   displays).
-- **D2 Wayland**: libinput on evdev, a compositor (sway or labwc), the
-  wscons console handing over cleanly (screens independent of
-  displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
+- **D2 Wayland**: Weston as the default session, on upstream libinput
+  over K3's evdev; the wscons console handing over cleanly (screens
+  independent of displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
+  Input and seats ([plan](Plan-input-and-seats)): evdev fed by every
+  input driver beside wscons, HID multitouch for precision touchpads
+  (FreeBSD's hmt), a native libseat backend on the console work
+  (session switching, DRM master hand-over, device revocation, no
+  logind), and hotplug from devpubd and drvctl.
 - **D4 Accessibility**, part of the console work, not a later track
   ([plan, item 14](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)):
   wscons reports screen changes (new text, cursor movement, screen

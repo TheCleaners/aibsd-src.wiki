@@ -37,6 +37,7 @@
 - [State and events](Exporting-state-and-events)
   - [Plan: kernel observability](Plan-kernel-observability)
 - [The console](Console-and-display)
+  - [Plan: input and seats](Plan-input-and-seats)
 - [Power management](Power-management)
   - [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)
   - [Plan: timers and realtime](Plan-high-resolution-timers-and-realtime)

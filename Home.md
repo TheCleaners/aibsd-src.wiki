@@ -264,6 +264,8 @@ Also in Part III (unnumbered so the numbering below stays stable):
     root, takeover and give-back); the network console (output as
     UDP from the printing context, signed commands, polled USB
     Ethernet in ddb)
+- **[Plan: input and seats](Plan-input-and-seats)** (K3, D2): evdev beside
+  wscons, HID multitouch, a libseat backend, hotplug for Weston
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 

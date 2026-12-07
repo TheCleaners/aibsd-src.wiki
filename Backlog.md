@@ -303,6 +303,14 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 | No sound server | programs use audio(4) directly; desktop programs that expect PipeWire or PulseAudio fall back or stay silent | the sound server ([Roadmap M1](Roadmap#phase-2--the-desktop)) |
 | bwfm(4) receive sequence numbers on SDIO (`if_bwfm_sdio.c`) | one `rx seqnr expected ... got ...` mismatch logged under load, not reproduced; harmless so far | it repeats |
 
+## Input and seats
+
+| Stand-in | Now | Revisit when |
+|---|---|---|
+| Input events through wscons only | no evdev, so upstream libinput and compositors on it cannot run; wscons has no end-of-frame, touch-contact or multitouch-slot events | evdev beside wscons ([plan](Plan-input-and-seats), Roadmap K3) |
+| Touchpads | PS/2 touchpads (synaptics, elantech, alps) are turned into pointer motion in the kernel; HID multitouch (precision touchpads, touch screens) is not supported, only single-contact pointing | HID multitouch through hmt ([plan](Plan-input-and-seats#design)) |
+| Seats | no seat backend for graphical sessions: no device revocation or DRM master hand-over between sessions | the libseat backend on the console work ([plan](Plan-input-and-seats#design)) |
+
 ## Accessibility
 
 | Stand-in | Now | Revisit when |
