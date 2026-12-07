@@ -74,6 +74,9 @@ them and linked relatively.
      `ctfconvert`/`ctfmerge` from illumos, the BTF-based merge, strict
      and lenient conversion, how the kernel, fbt and libdtrace read CTF;
      section renumbering when rewriting ELF files
+   - [Plan: kernel languages](Plan-kernel-languages): C23, a C++23
+     subset as an experiment, exceptions and RTTI tied to ddb and CTF,
+     the Rust policy
 5. **Kernel configuration** [notes]
    - Config files, `include`/`no`, `options`, attachments
    - `config(8)`/`nbconfig`: `files.*`, `define`, `file`, `makeoptions`,
@@ -266,6 +269,10 @@ Also in Part III (unnumbered so the numbering below stays stable):
     Ethernet in ddb)
 - **[Plan: input and seats](Plan-input-and-seats)** (K3, D2): evdev beside
   wscons, HID multitouch, a libseat backend, hotplug for Weston
+- **[Plan: audio](Plan-audio)** (M1, M3): audio(4) underneath, PipeWire
+  on a native backend, realtime mixing, Bluetooth audio, codecs
+- **[Plan: Bluetooth host stack](Plan-Bluetooth-host-stack)** (M3): a
+  raw-HCI mode in netbt, Sapphire in user space, the candidates measured
 
 ## Part IV — Linux compatibility layer (`sys/external/bsd/{common,drm2}/include/linux`)
 

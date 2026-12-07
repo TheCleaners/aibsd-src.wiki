@@ -9,6 +9,7 @@
 - [Building](Building)
 - [32-bit libraries on amd64](32-bit-libraries-on-amd64)
   - [CTF: type data for DTrace](CTF-type-data-for-DTrace)
+  - [Plan: kernel languages](Plan-kernel-languages)
 - [Importing upstream projects](Importing-upstream-projects)
 
 **III — The kernel**
@@ -38,6 +39,8 @@
   - [Plan: kernel observability](Plan-kernel-observability)
 - [The console](Console-and-display)
   - [Plan: input and seats](Plan-input-and-seats)
+  - [Plan: audio](Plan-audio)
+  - [Plan: Bluetooth host stack](Plan-Bluetooth-host-stack)
 - [Power management](Power-management)
   - [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)
   - [Plan: timers and realtime](Plan-high-resolution-timers-and-realtime)

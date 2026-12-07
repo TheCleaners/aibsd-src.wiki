@@ -418,6 +418,21 @@ its own plan page when it starts.
   -c`'s choice, apart from all this.  The LLVM side starts in T1
   (versioned install, registration); the tool and the GCC side with
   T2.
+- **T8 Kernel languages** ([plan](Plan-kernel-languages)): the
+  standards baseline is what both GCC 16 and LLVM 23 implement.  Kernel
+  C moves to C23 with the switch to those compilers (`typeof`,
+  `constexpr`, `nullptr`, the `cleanup` attribute for lock guards).
+  Kernel C++ is an experiment first: C++23 minus a ban list
+  (exceptions and RTTI except under rules of their own, modules,
+  coroutines, thread-safe statics, the hosted library, and what clang
+  has not finished), a handful of core headers made C++-clean, runtime
+  support, a `ktl`-style library after Zircon's, and one leaf subsystem
+  (`adapt_timeout(9)`) written in C++ behind a C interface and
+  measured.  aiBSD's own: C++ exceptions contained at every `extern
+  "C"` boundary and tied to ddb, the panic log, DTrace and recovery,
+  and C++ type information carried by CTF instead of compiler RTTI.
+  Kernel Rust keeps its [policy](DRM-integration#rust-drivers) and is
+  revisited once GCC's Rust front end builds kernel code.
 - **G1 Mesa 26, virtio first** ([plan](Plan-Mesa-26)): generated glue (from meson); GL via
   virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
   3D in the VM.
@@ -585,8 +600,12 @@ its own plan page when it starts.
   the kernel's mixing stays the base, so programs that open
   `/dev/audio` keep working without it.  It gives per-application
   routing and volume, the Bluetooth audio of M3, and the screen-capture
-  video streams that Wayland's desktop portals hand to programs.  Needs
-  the Wayland session (D2) and D1's D-Bus.
+  video streams that Wayland's desktop portals hand to programs.  It
+  runs on a native audio(4) backend (clock-driven timing, latency
+  reporting, hotplug through devpubd), and its data thread is the first
+  user of K9's deadline class; a libsndio shim serves programs ported
+  to sndio ([plan](Plan-audio)).  Needs the Wayland session (D2) and
+  D1's D-Bus.
 - **M2 Display audio**: sound over HDMI and DisplayPort for the DRM
   drivers, through audio(4).  On AMD and Intel GPUs the audio is a
   separate HD Audio function that hdaudio(4) drives; what is missing
@@ -641,37 +660,38 @@ its own plan page when it starts.
     where the controller has it.  The H4 path keeps its safety net:
     btuart(4) validates packet headers and resynchronizes after a bad
     one, and netbt closes links whose ACL buffers are not returned.
-  - **Secure Simple Pairing and encrypted links**, before the LE work,
-    as every later step pairs: netbt and bthcid(8) pair only with legacy PINs
-    today (set per device with btpin(1)), and devices that require
-    SSP do not pair.  The host enables Simple Pairing Mode and Secure
-    Connections host support, and answers the IO-capability,
-    user-confirmation, passkey and out-of-band events: numeric
-    comparison and "just works" through an agent a desktop can drive,
-    passkey entry for keyboards.  The resulting authenticated keys are
-    stored with their type.  Once paired, links are encrypted by
-    default: bta2dpd(8), btdevctl(8) and the other profiles default to
-    the `encrypt` link mode, which needs a key.  Legacy PIN pairing
-    stays only for old devices that need it, since its keys are weak
-    (E0, and a short PIN can be found from a recorded pairing); SSP
-    keys come from P-256, and Secure Connections encrypts with
-    AES-CCM.  LE Secure Connections comes in SMP with the LE work
-    next.
-  - **LE in netbt**: scanning and LE connections, the ATT and SMP
-    fixed channels, SMP (pairing and keys) in the kernel, GATT in user
-    space, the address type (public or random) in `sockaddr_bt`, and
-    an LE scan in btconfig(8).  LE events reach the host only with bit
-    61 (LE Meta) set in HCI Set Event Mask, which the kernel does not
-    send today, so the controller's default mask applies.  LE Audio
-    builds on this.
-  - **An HCI user channel**: a socket that takes a controller away
-    from the kernel's stack for one program, for tools and stacks
-    that drive HCI themselves.
+  - **The host stack in user space** ([plan](Plan-Bluetooth-host-stack)):
+    netbt gains an exclusive raw-HCI mode that hands a controller to
+    one process while netbt steps aside (Linux's user channel);
+    transports, firmware loading and resynchronization stay in the
+    kernel.  On it, Fuchsia's host, Sapphire (Apache 2.0, about 60,000
+    lines of C++), and Fuchsia's protocol crates (AVDTP, AVCTP, RFCOMM,
+    HFP, OBEX), with aiBSD's raw-HCI backend, async runtime, A2DP and
+    HFP front ends into PipeWire, and codec glue.  netbt stays the
+    default until this replaces it.
+  - **Secure Simple Pairing and encrypted links** come with that host:
+    netbt and bthcid(8) pair only with legacy PINs today (set per
+    device with btpin(1)), and devices that require SSP do not pair.
+    The host answers the IO-capability, user-confirmation, passkey and
+    out-of-band events: numeric comparison and "just works" through an
+    agent a desktop can drive, passkey entry for keyboards; the
+    authenticated keys are stored with their type.  Once paired, links
+    are encrypted by default.  Legacy PIN pairing stays only for old
+    devices that need it, since its keys are weak (E0, and a short PIN
+    can be found from a recorded pairing); SSP keys come from P-256,
+    and Secure Connections encrypts with AES-CCM.
+  - **Low Energy** in the same host: scanning and connections, ATT,
+    SMP with LE Secure Connections, GATT (keyboards, mice, game
+    controllers).  netbt has none of it (it never sends HCI Set Event
+    Mask, so the LE Meta event stays masked).  LE Audio's profiles
+    (BAP and the rest) are aiBSD's own work later, with Android's
+    Floss as the reference.
   - **compat_linux `AF_BLUETOOTH`**: Linux programs' Bluetooth
-    sockets translated onto netbt.
+    sockets translated onto the raw-HCI mode.
 
   File transfer to phones and other computers: an OBEX client in base
-  over RFCOMM (object push and file browsing); there is none today.
+  over RFCOMM (object push and file browsing), on Fuchsia's OBEX
+  crate; there is none today.
   Needs M1 and F4.
 - **P1 Device power**, the largest gap for laptops and a large one for
   desktops:

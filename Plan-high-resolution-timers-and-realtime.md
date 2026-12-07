@@ -193,7 +193,9 @@ The minimum is one tick until layer 2 lands.  Each user's state is
 visible as sysctl nodes and DTrace probes.  Prior art: TCP's
 retransmission timeout, inside each TCP stack; no kernel offers it as
 a general facility.  First user `bthfive`; then btattach's command
-waits, USB control transfers, NFS, and DRM fence waits.
+waits, USB control transfers, NFS, and DRM fence waits.  It is also the
+candidate for the kernel's first C++ subsystem
+([kernel languages](Plan-kernel-languages#the-experiment)).
 
 **2. Deadline propagation, with stale data dropped.**  A deadline is
 attached to a buffer and travels down the stack with it: A2DP, L2CAP,

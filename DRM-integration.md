@@ -370,6 +370,11 @@ are mostly about the whole port list.  NetBSD itself does not plan
 kernel Rust; FreeBSD has userland Rust work and was preparing kernel
 interfaces as of 2025.
 
+The policy is revisited once GCC's Rust front end can build kernel
+code: rustc is LLVM-only, so kernel Rust today breaks the parity of GCC
+and LLVM.  The languages of the kernel as a whole (C23, a C++23 subset)
+are in [Plan: kernel languages](Plan-kernel-languages).
+
 ## Configuration and warnings: building like Kbuild
 
 Linux source is written for Linux's build system, and two of its
