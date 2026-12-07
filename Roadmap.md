@@ -294,6 +294,8 @@ The order follows from a few hard dependencies:
   the chip offloads SAE.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object,
   and netcons (done).
+- **The installer assistant** (H3) needs the local engine of H1's
+  agent stages, D4's speech path and the storage probing of I1 and I3.
 - **The netcons command layer** (H2) is H1's transport: structured ddb
   arrives through it; its `dmesg` service reads K13's interface.
 - **Developer tools**: lldb needs the kernel's debugging interfaces
@@ -495,7 +497,8 @@ its own plan page when it starts.
   espeak-ng and the audio stack and drives braille displays over USB
   and Bluetooth; boot messages and the installer are audible, so
   installing needs no sighted help.  On the desktop, AT-SPI and Orca
-  once D2's session exists.
+  once D2's session exists.  The installer assistant (H3) uses the
+  same speech path, with speech input added.
 - **D3 Service startup**, keeping rc.d scripts as the interface
   (pkgsrc ships them): boot time measured per script; a CI mode that
   runs the scripts in random orders the declared dependencies allow,
@@ -983,6 +986,26 @@ its own plan page when it starts.
   namespaces, with secmodel, npf and rlimits for the rest.  On it, self-contained application bundles in the
   manner of Flatpak.  Old binaries whose libraries base has replaced
   (`libc++.so.1` after T1) run in the sysroot of their release.
+- **H3 Installer assistant**: the local language-model engine of H1's
+  agent stages, also on the install media.  The installing person
+  states the intent in words or speech ("install on the larger disk,
+  keep the existing Windows partition, encrypt home"); the assistant
+  turns it into an explicit install plan (partitions, file systems,
+  sets, users), shows it, reads it back when speech is on, and applies
+  it only after confirmation.  The installer's own code performs every
+  step; the model never runs a destructive step itself.
+  - **Offline and local**: nothing leaves the machine, and no network
+    is needed at install time.
+  - **Grounded in probed facts**: the disks, the operating systems and
+    partitions already on them (what I1 and I3 read), the drivers that
+    attached and the firmware they need.
+  - **Optional**: a small quantized model; the installer never depends
+    on it.  The plain menus remain, and machines without enough memory
+    skip the assistant.
+  - **After installation** the same assistant is the way into H1's
+    repair: a request to fix something starts there.
+  - Needs the local engine, D4's speech path for speech in and out,
+    and the storage probing.
 - **Q1 Verified cores**: the kernel's small, central and concurrent
   algorithms proved rather than only tested, each against a written
   specification, proofs kept in the tree and rerun in CI:
