@@ -256,7 +256,7 @@ The order follows from a few hard dependencies:
 - **CPU power and scheduling** (K1) need measurement first: energy
   counters, latency and idle residency.  K1 and device power (P1)
   share that measurement and the idle path, and deep idle pays off
-  only with **tickless** timekeeping.
+  only with **tickless** timekeeping (K9, after K1 and before P1).
 - **Hardware error recovery** (K10) needs page retirement in UVM and
   a persistent record of fatal errors (the panic log); the memory
   decoding is per memory controller, so it follows the platforms the
@@ -448,6 +448,38 @@ its own plan page when it starts.
   more idle CPUs for less shared state.  Set per process, process
   group, jail-like container or NVMM guest; the scheduler places
   same-cookie work to fill units and measures the idle it costs.
+- **K9 High-resolution timers and realtime scheduling**.  Callouts
+  run on the periodic hardclock tick (`hz`, 100 on most ports): no
+  timer fires sooner than one tick (10 ms), every timeout is rounded
+  up to whole ticks, and the tick wakes idle CPUs, which costs power.
+  The timer core becomes tickless and event-driven:
+  - **One-shot per-CPU event timers** (the Arm generic timer, x86's
+    LAPIC in TSC-deadline mode, the HPET), each programmed for its
+    CPU's next expiry.
+  - **A high-resolution callout interface** in `sbintime_t` or
+    nanoseconds beside the tick one, which becomes a thin wrapper.
+  - **Coalescing**: each callout carries its precision (how late it
+    may fire), so expiries close together share one interrupt and idle
+    CPUs sleep long.
+  - **hardclock's and statclock's duties** (the scheduler's tick,
+    accounting, profiling) moved onto the event timers, so an idle CPU
+    takes no interrupt at all.
+  - **Realtime**: bounded wakeup latency for `SCHED_FIFO` and
+    `SCHED_RR` threads (preemption points; priority inheritance, which
+    turnstiles provide in part), interrupt handling in threads ordered
+    by priority where latency needs it, and a latency test after
+    cyclictest in the test suite that measures it.
+
+  Prior art: FreeBSD's eventtimers(4) and `callout_reset_sbt` (BSD
+  licence, the main model), illumos's cyclics, Linux's hrtimers and
+  `NO_HZ` (concepts only).  Users: protocol timers that adapt to
+  round trips measured in milliseconds (Bluetooth H5 retransmission,
+  network retransmission timeouts), low-latency audio, input,
+  `nanosleep` and `timer_create` precision, and power: tickless idle
+  is what lets CPUs reach and stay in deep idle states, which P1's
+  suspend-to-idle needs.  After K1, whose measurements (idle residency,
+  wakeups) show what the tick costs; before the audio and desktop
+  items that depend on it.
 - **K3 evdev**, after FreeBSD's.
 - **W1 Post-quantum, first steps** (urgent since the December 2026
   advice; small): wg(4)'s pre-shared key changeable on a live peer
@@ -662,9 +694,6 @@ its own plan page when it starts.
   - **Measured**: package power read from the CPU's energy counters
     (RAPL, added for K1) before and after each step, idle and under
     load.
-- **K9 Tickless timekeeping**: no periodic tick on idle CPUs, timers
-  programmed one-shot to the next event, so that CPUs reach and stay
-  in deep idle states; with P1, which needs long idle for s0ix.
 - **I1 Linux disks**: the disks a workstation shares with Linux, in
   the order installers make them.  ext4 read-write (FreeBSD's ext2fs
   feature code: extents, `metadata_csum`, `meta_bg`, ported into

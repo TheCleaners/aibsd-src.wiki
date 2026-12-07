@@ -206,5 +206,7 @@ number improves.  The numbers are the proof in its commit message.
    EEVDF meanwhile in the simulator only.
 8. Balancing between busy CPUs on clock-scaled load.
 
-Tickless operation is a separate milestone in phase 2, next to device
-power (P1), decided by the idle residency and wakeup counts of step 1.
+Tickless operation is a milestone of its own, roadmap K9
+(high-resolution timers and realtime scheduling), in phase 1 after
+this one; the idle residency and wakeup counts of step 1 show what the
+tick costs.
