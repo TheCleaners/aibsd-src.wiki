@@ -626,12 +626,18 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `XZ_SINGLE`: output buffer = dictionary); decompressed handles have
   `fh_vp == NULL` and read from `fh_data`.
 - **`usr.sbin/btattach/init_bcm43xx.c`, `init_bcm43xx()`** — Broadcom UART
-  Bluetooth patch load: reset, Read Local Name (2 s poll), else `-n`,
-  else the board's single `*.<hw.model>.hcd` (`firmware_find`); then
-  download mode, the `.hcd` commands replayed, reset, clock and baud;
+  Bluetooth patch load: reset, Read Local Name (2 s poll); only if no
+  name, `-n` or the board's single `*.<hw.model>.hcd` (`firmware_find`);
+  then download mode, the `.hcd` commands replayed, reset, clock and
+  baud, each reply awaited at most 1 s (`bcm43xx_cmd`);
   `usr.sbin/btattach/firmload.c` searches `hw.firmware.path` from user
   space; files and per-board links in `external/broadcom/bcm43xx/Makefile`
   ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)).
+- **`dev/fdt/fdt_serdev.c`, `fdt_serial_power_children()`** — powers a
+  UART's device-tree children (clocks, `reset-gpios`, `shutdown-gpios`,
+  `device-wakeup-gpios`); `arch/arm/fdt/plcom_fdt.c` calls it with RTS
+  deasserted and asserts RTS afterwards, so Broadcom Bluetooth
+  controllers start outside autobaud mode.
 - **`external/bsd/xz-embedded/`** — `dist/` pristine (0BSD);
   `conf/files.xz_dec` (attribute `xz_dec`); `include/xz_config.h`
   (portable configuration, `__always_inline` with `inline`); rump:

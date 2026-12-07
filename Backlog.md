@@ -291,7 +291,7 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 | Wi-Fi without protected management frames | net80211 has no 802.11w, so no driver offers WPA3 (SAE) or protected deauthentication; bwfm(4) sets the firmware's `mfp` mode to none | WPA3 and PMF ([Roadmap N4](Roadmap#phase-2--the-desktop)) |
 | Bluetooth A2DP | bta2dpd(8) sends SBC only, set up by hand per device through a pad(4) pseudo-device; nothing routes or switches audio by itself | Bluetooth audio ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
 | Bluetooth voice | btsco(4) carries HSP/HFP voice at 8 kHz mono (narrowband) | Bluetooth audio ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
-| Bluetooth on Zero 2 W boards with the SYN43430A1 controller | its patch file is not distributed (licence); it is fetched and installed by hand, and btattach run with `-n` ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)) | the file is offered under a licence that allows redistribution |
+| Bluetooth on Zero 2 W boards with the SYN43430A1 controller | its patch file is not distributed (licence); it is fetched and installed by hand ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)) | the file is offered under a licence that allows redistribution |
 | No sound server | programs use audio(4) directly; desktop programs that expect PipeWire or PulseAudio fall back or stay silent | the sound server ([Roadmap M1](Roadmap#phase-2--the-desktop)) |
 
 ## Beyond DRM

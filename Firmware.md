@@ -209,7 +209,9 @@ patch file (`.hcd`) is a run of HCI commands: vendor "write RAM"
 commands carrying the code, ending with "launch RAM".  btattach plays
 it to the controller after switching it into download mode, resets
 it, and only then sets the clock and the line speed and hands the
-line to the Bluetooth stack.  The files are in
+line to the Bluetooth stack.  It waits at most a second for each of
+these commands' replies and reports `No answer to ...` instead of
+blocking.  The files are in
 `/usr/libdata/firmware/bcm43xx`, found through `hw.firmware.path` as
 the kernel's firmload(9) finds its own.
 
@@ -222,15 +224,31 @@ same way, `<base>.<hw.model>.txt` before `<base>.txt`.  The installed
 per-board names are symbolic links to the chip files
 (`external/broadcom/bcm43xx/Makefile`).
 
-**Controllers that answer nothing yet.**  Some controllers start in a
-download mode in which, until their patch is loaded, they answer only
-HCI Reset and the download commands, not Read Local Name.  btattach
-waits at most 2 seconds for the name.  Without it, the chip name comes
-from `-n <name>`; without `-n`, the file is the board's only
+**Powering the controller.**  A Broadcom controller samples its CTS
+input, the host's RTS, while it powers up.  Asserted, it starts in
+autobaud (download) mode: until a patch is loaded it answers only HCI
+Reset and the download commands (`0xfc2e`, the minidriver; `0xfc4c`,
+write RAM; `0xfc4e`, launch) and stays silent on everything else, Read
+Local Name and Read Local Version included.  The kernel therefore
+powers the controllers it finds in the device tree, as children of
+their UART (such as `brcm,bcm43438-bt` with `shutdown-gpios`), in the
+order the controllers' datasheets give: the UART enabled with RTS
+deasserted, the child's clocks, reset and power lines brought up
+(`fdt_serial_power_children`, `sys/dev/fdt/fdt_serdev.c`), a pause
+while the chip sets up its pins, then RTS asserted
+(`sys/arch/arm/fdt/plcom_fdt.c`).  The controller signals that it is
+ready by asserting its own RTS, the host's CTS, within milliseconds.
+Powered this way it answers ordinary HCI commands before any patch,
+and reports its name, so btattach finds the file by name alone.
+
+**A controller that reports no name.**  One that something else
+powered up in autobaud mode stays silent on Read Local Name; btattach
+waits at most 2 seconds for it.  Then the chip name comes from
+`-n <name>`; without `-n`, the file is the board's only
 `*.<hw.model>.hcd`.  A board sold with either of two controllers has
-one file per controller, so its owner names the chip with `-n`: the
-Compute Module 4 (BCM4345C0 or BCM4345C5) and the Zero 2 W
-(BCM43430B0 or SYN43430A1).  btattach says so rather than guess.
+one file per controller, so in that case it needs `-n`: the Compute
+Module 4 (BCM4345C0 or BCM4345C5) and the Zero 2 W (BCM43430B0 or
+SYN43430A1).  btattach says so rather than guess.
 
 **What is shipped** (under Cypress's licence):
 
@@ -242,7 +260,7 @@ Compute Module 4 (BCM4345C0 or BCM4345C5) and the Zero 2 W
 | `BCM4345C0.hcd` | Pi 3 Model A+ and B+, Pi 4, Compute Module 4 (C0 controller), Pi 5, Pi 500, Compute Module 5 |
 | `BCM4345C5.hcd` | Pi 400, Compute Module 4 (C5 controller) |
 
-Only the Pi 400's path has run on hardware.
+Only the Pi 400 has run these paths on hardware.
 
 **What is not shipped.**  The patch for the Synaptics SYN43430A1
 controller, found on some Zero 2 W boards, comes under an end-user
@@ -251,9 +269,10 @@ products, for a limited term; it is not redistributed.  On such a
 board, download `SYN43430A1.hcd` from Raspberry Pi's bluez-firmware
 repository (`github.com/RPi-Distro/bluez-firmware`, under
 `debian/firmware/synaptics/`), install it as
-`/usr/libdata/firmware/bcm43xx/BCM43430A1.raspberrypi,model-zero-2-w.hcd`,
-and run btattach with `-n BCM43430A1`.  Zero 2 W boards with the B0
-controller use `-n BCM43430B0`; the Zero 3 W needs nothing extra.
+`/usr/libdata/firmware/bcm43xx/BCM43430A1.raspberrypi,model-zero-2-w.hcd`.
+Where a name must be given, these boards use `-n BCM43430A1`, and
+Zero 2 W boards with the B0 controller `-n BCM43430B0`; the Zero 3 W
+needs nothing extra.
 
 ## Try it
 
@@ -279,4 +298,5 @@ firmload(9), `sys/dev/firmload.c`;
 `distrib/sets/makesrctars` (`firmwaresrc.tgz`);
 `distrib/sets/lists/gpufw/mi`;
 btattach(8) (FIRMWARE), `usr.sbin/btattach/init_bcm43xx.c`,
+`sys/dev/fdt/fdt_serdev.c`, `sys/arch/arm/fdt/plcom_fdt.c`,
 `usr.sbin/btattach/firmload.c`, `external/broadcom/bcm43xx/Makefile`.
