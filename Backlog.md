@@ -179,6 +179,14 @@ Linux's vc4 drives the Raspberry Pi's display (module `vc4drm`,
 | MIPI DSI | `vc4_dsi.c` is not built and `vc4_dsi_driver` matches nothing (`vc4/vc4_netbsd.c`); HDMI does not need it, DSI panels such as the Pi's own touchscreen do | `drm_mipi_dsi.c` and a DSI bus that panel drivers attach to |
 | BCM2711 DVP and HDMI DDC (`sys/arch/evbarm/rpi/rpi_fw.c`) | rpidvp uses the HDMI clocks and resets as the firmware set them up; rpiddc answers EDID reads with the EDID the firmware read, instead of driving the DDC i2c controller | drive the DDC controller; revisit when EDID changes after hotplug or DDC traffic other than EDID (SCDC, which HDMI 2.0 needs above 340 MHz) are needed |
 
+Linux's v3d drives the 3D GPU of the BCM2711 and BCM2712 (module
+`v3ddrm`, `sys/external/bsd/drm2/v3d/`):
+
+| Stand-in | Now | Full capability |
+|---|---|---|
+| GPU memory in 4 KiB pages | v3d's super pages (64 KiB and 1 MiB GPU mappings) need shmem backed by transparent huge pages, which the shmem GEM helper here does not provide, so every buffer is mapped in 4 KiB pages | shmem backing in large physically contiguous pages, which needs contiguous allocation in UVM ([core change 20](#netbsd-core-changes)) |
+| debugfs and GPU statistics | debugfs is not built; the sysfs GPU statistics file shows nothing; Linux's per-client view, DRM's fdinfo, has no counterpart either (procfs has no `fdinfo`) | GPU usage per client and system-wide through sysctl or a device interface, with the other sysfs attributes ([Bridges](#bridges-to-netbsd-subsystems)) |
+
 ## Firmware
 
 GPU firmware comes from linux-firmware, per what the drivers declare,
