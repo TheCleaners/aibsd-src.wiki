@@ -200,6 +200,61 @@ whose files exist only as `name.xz`: its firmload has no xz support.
 Installing an aiBSD system from NetBSD's sets keeps working; mixing a
 NetBSD kernel with aiBSD's firmware does not.
 
+## Bluetooth patch files: btattach and Broadcom UART controllers
+
+Broadcom and Cypress Bluetooth controllers on a UART (btattach(8)'s
+`bcm43xx` types, the controllers on Raspberry Pi boards among them)
+run from ROM until a **patch file** is loaded into their RAM.  A
+patch file (`.hcd`) is a run of HCI commands: vendor "write RAM"
+commands carrying the code, ending with "launch RAM".  btattach plays
+it to the controller after switching it into download mode, resets
+it, and only then sets the clock and the line speed and hands the
+line to the Bluetooth stack.  The files are in
+`/usr/libdata/firmware/bcm43xx`, found through `hw.firmware.path` as
+the kernel's firmload(9) finds its own.
+
+**Naming.**  The scheme is Raspberry Pi's bluez-firmware:
+`<chip>.<hw.model>.hcd` for one board, else `<chip>.hcd`.  `<chip>`
+is the name the controller reports (HCI Read Local Name, such as
+`BCM4345C5`); `hw.model` is the board's device-tree compatible string,
+such as `raspberrypi,400`.  bwfm(4) picks its Wi-Fi NVRAM files the
+same way, `<base>.<hw.model>.txt` before `<base>.txt`.  The installed
+per-board names are symbolic links to the chip files
+(`external/broadcom/bcm43xx/Makefile`).
+
+**Controllers that answer nothing yet.**  Some controllers start in a
+download mode in which, until their patch is loaded, they answer only
+HCI Reset and the download commands, not Read Local Name.  btattach
+waits at most 2 seconds for the name.  Without it, the chip name comes
+from `-n <name>`; without `-n`, the file is the board's only
+`*.<hw.model>.hcd`.  A board sold with either of two controllers has
+one file per controller, so its owner names the chip with `-n`: the
+Compute Module 4 (BCM4345C0 or BCM4345C5) and the Zero 2 W
+(BCM43430B0 or SYN43430A1).  btattach says so rather than guess.
+
+**What is shipped** (under Cypress's licence):
+
+| File | Boards |
+|---|---|
+| `BCM43430A1.hcd` | Pi 3 Model B, Zero W |
+| `BCM43430B0.hcd` | Zero 2 W (B0 controller), Zero 3 W |
+| `BCM4343A2.hcd` | Compute Module 0 |
+| `BCM4345C0.hcd` | Pi 3 Model A+ and B+, Pi 4, Compute Module 4 (C0 controller), Pi 5, Pi 500, Compute Module 5 |
+| `BCM4345C5.hcd` | Pi 400, Compute Module 4 (C5 controller) |
+
+Only the Pi 400's path has run on hardware.
+
+**What is not shipped.**  The patch for the Synaptics SYN43430A1
+controller, found on some Zero 2 W boards, comes under an end-user
+tool licence that allows use only for configuring and testing
+products, for a limited term; it is not redistributed.  On such a
+board, download `SYN43430A1.hcd` from Raspberry Pi's bluez-firmware
+repository (`github.com/RPi-Distro/bluez-firmware`, under
+`debian/firmware/synaptics/`), install it as
+`/usr/libdata/firmware/bcm43xx/BCM43430A1.raspberrypi,model-zero-2-w.hcd`,
+and run btattach with `-n BCM43430A1`.  Zero 2 W boards with the B0
+controller use `-n BCM43430B0`; the Zero 3 W needs nothing extra.
+
 ## Try it
 
 - `sysctl hw.firmware.path`; list `/libdata/firmware/amdgpu`.
@@ -222,4 +277,6 @@ firmload(9), `sys/dev/firmload.c`;
 `share/mk/bsd.own.mk` (`FIRMWARESRCDIR`, `MK*FIRMWARE`,
 `FIRMWARE_MISSING`); `distrib/sets/Makefile` (`check_FIRMWARE`),
 `distrib/sets/makesrctars` (`firmwaresrc.tgz`);
-`distrib/sets/lists/gpufw/mi`.
+`distrib/sets/lists/gpufw/mi`;
+btattach(8) (FIRMWARE), `usr.sbin/btattach/init_bcm43xx.c`,
+`usr.sbin/btattach/firmload.c`, `external/broadcom/bcm43xx/Makefile`.
