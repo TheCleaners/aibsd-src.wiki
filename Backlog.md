@@ -296,8 +296,15 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 | Bluetooth on Zero 2 W boards with the SYN43430A1 controller | its patch file is not distributed (licence); it is fetched and installed by hand ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)) | the file is offered under a licence that allows redistribution |
 | Bluetooth pairing | legacy PIN pairing only: no Secure Simple Pairing in netbt or bthcid(8); the PIN is set per device with btpin(1); devices that require SSP do not pair | Secure Simple Pairing ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
 | Bluetooth link encryption | encryption is opt-in per program (`-m encrypt`); profiles set up by hand, such as bta2dpd(8), run authenticated but unencrypted unless asked; PIN-derived keys are weak | links encrypted by default with SSP keys ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
+| Bluetooth over a UART with H4 | btuart(4) speaks H4, which has no checksums or retransmission: a byte lost on the line desynchronizes the stream and can lose Number Of Completed Packets events; btuart resynchronizes after a bad header and netbt closes links whose ACL buffers are not returned, but data is lost | the H5 transport ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
 | No sound server | programs use audio(4) directly; desktop programs that expect PipeWire or PulseAudio fall back or stay silent | the sound server ([Roadmap M1](Roadmap#phase-2--the-desktop)) |
 | bwfm(4) receive sequence numbers on SDIO (`if_bwfm_sdio.c`) | one `rx seqnr expected ... got ...` mismatch logged under load, not reproduced; harmless so far | it repeats |
+
+## Accessibility
+
+| Stand-in | Now | Revisit when |
+|---|---|---|
+| Screen reading | no screen reader, braille or speech support; the console and the installer need sight | screen reading with the console work ([Roadmap D4](Roadmap#phase-2--the-desktop)) |
 
 ## Beyond DRM
 

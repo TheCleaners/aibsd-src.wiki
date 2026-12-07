@@ -487,6 +487,15 @@ its own plan page when it starts.
 - **D2 Wayland**: libinput on evdev, a compositor (sway or labwc), the
   wscons console handing over cleanly (screens independent of
   displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
+- **D4 Accessibility**, part of the console work, not a later track
+  ([plan, item 14](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)):
+  wscons reports screen changes (new text, cursor movement, screen
+  switches) to a reader in user space, with no speech synthesis in the
+  kernel; the reader, after BrlTTY's driver model, speaks through
+  espeak-ng and the audio stack and drives braille displays over USB
+  and Bluetooth; boot messages and the installer are audible, so
+  installing needs no sighted help.  On the desktop, AT-SPI and Orca
+  once D2's session exists.
 - **D3 Service startup**, keeping rc.d scripts as the interface
   (pkgsrc ships them): boot time measured per script; a CI mode that
   runs the scripts in random orders the declared dependencies allow,
@@ -543,10 +552,25 @@ its own plan page when it starts.
   beside btsco(4)'s narrowband; devices that connect by themselves and
   profiles switched as a call starts and ends, routed through M1.
   Then LE Audio (LC3, BAP, broadcast audio).  Bluetooth LE in general
-  (GATT: keyboards, mice, game controllers) belongs to the same work,
-  in this order:
-  - **Secure Simple Pairing and encrypted links**, first, as every
-    later step pairs: netbt and bthcid(8) pair only with legacy PINs
+  (GATT: keyboards, mice, game controllers) belongs to the same work.
+  The foundations, in order:
+  - **The three-wire UART transport (H5)** for controllers on a UART
+    that support it, as the Broadcom controllers of BCM2711 boards do.
+    H4, the plain UART transport, has no checksums and no
+    retransmission: one byte lost on the line desynchronizes the
+    stream, and a lost Number Of Completed Packets event leaks the
+    controller's buffers (audio then stutters; Linux shows the same
+    as `Frame reassembly failed (-84)`).  H5 adds sequence numbers,
+    acknowledgements, retransmission and an integrity check.  A
+    driver exists (`bthfive`, `sys/dev/bluetooth/bth5.c`, with
+    btattach(8)'s `bcm43xx-3wire` type) but is not in the evbarm
+    kernels; the work is to check it against these controllers, load
+    the patch file before the switch to H5, and make H5 the default
+    where the controller has it.  The H4 path keeps its safety net:
+    btuart(4) validates packet headers and resynchronizes after a bad
+    one, and netbt closes links whose ACL buffers are not returned.
+  - **Secure Simple Pairing and encrypted links**, before the LE work,
+    as every later step pairs: netbt and bthcid(8) pair only with legacy PINs
     today (set per device with btpin(1)), and devices that require
     SSP do not pair.  The host enables Simple Pairing Mode and Secure
     Connections host support, and answers the IO-capability,

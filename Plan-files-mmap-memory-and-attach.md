@@ -390,6 +390,19 @@ the usual NetBSD tools; Linux-style settings are the advanced option.
    the roadmap's open question for the seat manager in favour of
    `seatd`.
 
+14. **Screen reading**, with the console work rather than after it.
+   NetBSD has no screen reader, braille or speech support today; Linux
+   has speakup in the kernel (`drivers/accessibility/speakup`), BrlTTY
+   for braille and Orca for the desktop.  The kernel's part is an
+   interface in wscons that reports screen changes to a consumer in
+   user space: new text, cursor movement, screen switches.  Speech
+   synthesis stays out of the kernel.  A reader in user space (BrlTTY's
+   driver model is the reference) speaks through espeak-ng and the
+   audio stack and drives braille displays over USB and Bluetooth.
+   Boot messages and the installer are audible, so installing needs
+   no sighted help.  On the desktop, AT-SPI and Orca follow once the
+   Wayland session exists (roadmap D2).
+
 **Where the console stops.**  The kernel console is the surface for
 booting, administration and emergencies: it must work in a panic and
 in ddb, and stay small.  It provides independent screens per output,
