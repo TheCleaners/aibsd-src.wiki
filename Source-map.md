@@ -310,6 +310,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `MUTEX_NO_SPIN_ACTIVE_P(curcpu())` (`sys/mutex.h`; `ci_mtx_count` is
   minus the number of spin mutexes held, maintained in the MI
   `kern/kern_mutex.c`) and `curlwp->l_nopreempt == 0`.
+- **`kern/kern_clock.c`, `hardclock()`, `statclock()`** — the periodic
+  tick (`hz`): time, the scheduler's tick, accounting, and the callout
+  wheel; called by about 100 machine-dependent timer drivers
+  ([Plan K9](Plan-high-resolution-timers-and-realtime)).
 - **`kern/kern_timeout.c`, `callout_halt()`** — `KASSERT(!cpu_intr_p())`;
   if the callout runs on another CPU, `callout_wait()` drops the
   `interlock` mutex, sleeps on the callout CPU's sleep queue and takes

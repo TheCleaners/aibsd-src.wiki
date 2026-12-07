@@ -38,6 +38,7 @@
 - [The console](Console-and-display)
 - [Power management](Power-management)
   - [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)
+  - [Plan: timers and realtime](Plan-high-resolution-timers-and-realtime)
 
 **IV — Linux compat layer**
 - [The compat layer](Linux-compatibility-layer)

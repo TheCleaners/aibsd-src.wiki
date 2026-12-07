@@ -233,6 +233,8 @@ pointers, to be written out.
     - sysctl, drvctl/devpubd, sysmon vs sysfs, uevents, udev
 19. **[Power management](Power-management)** [written; Linux side abridged]
     - `pmf(9)` vs `dev_pm_ops` and runtime PM
+    - [Plan: high-resolution timers and realtime scheduling](Plan-high-resolution-timers-and-realtime)
+      (K9): clock interrupts, callouts in time, slack, a deadline class
     - Reading: Kunz, *Writing Drivers for NetBSD*
 
 Also in Part III (unnumbered so the numbering below stays stable):

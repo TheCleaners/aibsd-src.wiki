@@ -448,38 +448,44 @@ its own plan page when it starts.
   more idle CPUs for less shared state.  Set per process, process
   group, jail-like container or NVMM guest; the scheduler places
   same-cookie work to fill units and measures the idle it costs.
-- **K9 High-resolution timers and realtime scheduling**.  Callouts
-  run on the periodic hardclock tick (`hz`, 100 on most ports): no
-  timer fires sooner than one tick (10 ms), every timeout is rounded
-  up to whole ticks, and the tick wakes idle CPUs, which costs power.
-  The timer core becomes tickless and event-driven:
-  - **One-shot per-CPU event timers** (the Arm generic timer, x86's
-    LAPIC in TSC-deadline mode, the HPET), each programmed for its
-    CPU's next expiry.
-  - **A high-resolution callout interface** in `sbintime_t` or
-    nanoseconds beside the tick one, which becomes a thin wrapper.
-  - **Coalescing**: each callout carries its precision (how late it
-    may fire), so expiries close together share one interrupt and idle
-    CPUs sleep long.
-  - **hardclock's and statclock's duties** (the scheduler's tick,
-    accounting, profiling) moved onto the event timers, so an idle CPU
-    takes no interrupt at all.
-  - **Realtime**: bounded wakeup latency for `SCHED_FIFO` and
-    `SCHED_RR` threads (preemption points; priority inheritance, which
-    turnstiles provide in part), interrupt handling in threads ordered
-    by priority where latency needs it, and a latency test after
-    cyclictest in the test suite that measures it.
+- **K9 High-resolution timers and realtime scheduling**
+  ([plan](Plan-high-resolution-timers-and-realtime)).  Callouts run on
+  the periodic hardclock tick (`hz`, 100 on most ports): no timer fires
+  sooner than one tick (10 ms), every timeout is rounded up to whole
+  ticks, and the tick wakes idle CPUs, which costs power.  The timer
+  core becomes tickless and event-driven, in three layers:
+  - **Clock interrupts**, after OpenBSD's clockintr (ISC): a per-CPU
+    queue of clock events on one-shot timers behind an `intrclock`
+    interface (`rearm`, `trigger`); hardclock, statclock (with a
+    randomized period), the scheduler's tick and profiling become
+    events on it.  The Arm generic timer, the x86 local APIC with
+    TSC-deadline, RISC-V and Xen switch first; the other timer drivers
+    keep periodic mode behind the same interface.
+  - **High-resolution callouts**, after FreeBSD's `callout_reset_sbt`
+    and event timers: times in `sbintime_t` with a precision; the tick
+    interface (about 1,100 callers, and `mstohz`, `kpause`,
+    `cv_timedwait`, `mtsleep`) stays as a wrapper.
+  - **Slack and coalescing**: every wait has a deadline, a slack and a
+    mode (early, late, centre) after Zircon; none for kernel timers
+    unless asked; for user timers from the thread's urgency class
+    (normal, critical, background, the idea of XNU's `timer_call`); a
+    counter of coalesced expiries.
 
-  Prior art: FreeBSD's eventtimers(4) and `callout_reset_sbt` (BSD
-  licence, the main model), illumos's cyclics, Linux's hrtimers and
-  `NO_HZ` (concepts only).  Users: protocol timers that adapt to
-  round trips measured in milliseconds (Bluetooth H5 retransmission,
-  network retransmission timeouts), low-latency audio, input,
-  `nanosleep` and `timer_create` precision, and power: tickless idle
-  is what lets CPUs reach and stay in deep idle states, which P1's
-  suspend-to-idle needs.  After K1, whose measurements (idle residency,
-  wakeups) show what the tick costs; before the audio and desktop
-  items that depend on it.
+  The realtime side: a deadline class (EDF with a constant-bandwidth
+  server: runtime, deadline, period) beside `SCHED_FIFO` and
+  `SCHED_RR`, with admission control, priority inheritance that
+  carries deadlines, profiles by role (audio, compositor, input), and
+  the sum of reservations setting the lowest CPU operating point.  A
+  cyclictest-like latency test runs before and after each layer, on
+  arm64 and amd64.  Prior art and licences (OpenBSD, FreeBSD, Zircon,
+  Haiku portable; XNU and Linux ideas only) are in the plan.  Users:
+  protocol timers that adapt to round trips measured in milliseconds
+  (Bluetooth H5 retransmission, network retransmission timeouts),
+  low-latency audio, input, `nanosleep` and `timer_create` precision,
+  and power: tickless idle is what lets CPUs reach and stay in deep
+  idle states, which P1's suspend-to-idle needs.  After K1, whose
+  measurements (idle residency, wakeups) show what the tick costs;
+  before the audio and desktop items that depend on it.
 - **K3 evdev**, after FreeBSD's.
 - **W1 Post-quantum, first steps** (urgent since the December 2026
   advice; small): wg(4)'s pre-shared key changeable on a live peer
