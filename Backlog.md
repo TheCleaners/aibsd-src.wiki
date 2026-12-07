@@ -195,6 +195,8 @@ The Raspberry Pi platform code (`sys/arch/evbarm/rpi/`,
 | SD card detect on BCM2711 | an empty SD slot counts as an autoconfiguration error, because the card-detect line is not used | the next pass over sdhc(4) and the SD/MMC code |
 | Firmware mailbox replies (`rpi_property`) | only the buffer's status code is checked, as Linux and FreeBSD do; the firmware leaves the per-tag response bit clear on requests it carries out, so callers check their own status fields; verified on BCM2711 only | other Pi models can be tested |
 | Power-off through the `gpio-poweroff` line | the driver is in place for a Raspberry Pi 400, untested on hardware (powering off has to be watched at the board) | the next hands-on session with the board |
+| Firmware GPIO expander (rpifwgpio) | drives the lines that drivers ask for, but attaches no gpio(4) bus, so its lines have no names and no gpioctl(8) access, and nothing powers a chip off after detaching its driver | a gpio(4) bus with the `gpio-line-names`, the lines drivers hold (`BT_ON` by `fdt_serdev`, `WL_ON` by `mmc_pwrseq_simple`, `GLOBAL_SHUTDOWN` by `gpiopoweroff`) marked busy, and a detach-then-power-off control through drvctl; needed for radio control ([Roadmap P1](Roadmap#phase-2--the-desktop)) |
+| Bluetooth patch files other than BCM4345C5 | the shipped BCM43430A1, BCM43430B0, BCM4343A2 and BCM4345C0 files and their per-board links are checked for format only; only BCM4345C5 has run on hardware ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)) | boards with those controllers can be tested |
 
 ## Firmware
 
@@ -293,6 +295,7 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 | Bluetooth voice | btsco(4) carries HSP/HFP voice at 8 kHz mono (narrowband) | Bluetooth audio ([Roadmap M3](Roadmap#phase-2--the-desktop)) |
 | Bluetooth on Zero 2 W boards with the SYN43430A1 controller | its patch file is not distributed (licence); it is fetched and installed by hand ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)) | the file is offered under a licence that allows redistribution |
 | No sound server | programs use audio(4) directly; desktop programs that expect PipeWire or PulseAudio fall back or stay silent | the sound server ([Roadmap M1](Roadmap#phase-2--the-desktop)) |
+| bwfm(4) receive sequence numbers on SDIO (`if_bwfm_sdio.c`) | one `rx seqnr expected ... got ...` mismatch logged under load, not reproduced; harmless so far | it repeats |
 
 ## Beyond DRM
 

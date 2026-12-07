@@ -545,7 +545,23 @@ its own plan page when it starts.
   Then LE Audio (LC3, BAP, broadcast audio).  Pairing beyond bthcid's
   legacy PINs: Secure Simple Pairing and LE Secure Connections, to
   check and complete.  Bluetooth LE in general (GATT: keyboards, mice,
-  game controllers) belongs to the same work.  Needs M1 and F4.
+  game controllers) belongs to the same work, in this order:
+  - **LE in netbt**: scanning and LE connections, the ATT and SMP
+    fixed channels, SMP (pairing and keys) in the kernel, GATT in user
+    space, the address type (public or random) in `sockaddr_bt`, and
+    an LE scan in btconfig(8).  LE events reach the host only with bit
+    61 (LE Meta) set in HCI Set Event Mask, which the kernel does not
+    send today, so the controller's default mask applies.  LE Audio
+    builds on this.
+  - **An HCI user channel**: a socket that takes a controller away
+    from the kernel's stack for one program, for tools and stacks
+    that drive HCI themselves.
+  - **compat_linux `AF_BLUETOOTH`**: Linux programs' Bluetooth
+    sockets translated onto netbt.
+
+  File transfer to phones and other computers: an OBEX client in base
+  over RFCOMM (object push and file browsing); there is none today.
+  Needs M1 and F4.
 - **P1 Device power**, the largest gap for laptops and a large one for
   desktops:
   - **Runtime power management**: a framework in pmf(9) for idle
@@ -563,6 +579,26 @@ its own plan page when it starts.
   - **Suspend-to-idle (s0ix)**: current laptops have no S3, only
     "modern standby"; the AMD PMC and Intel PMC drivers and the
     low-power idle constraints.
+  - **Radio control** (Linux's rfkill): one kernel registry of radios
+    (Wi-Fi, Bluetooth, WWAN), each with a **soft block**, which the
+    driver carries out by telling the hardware or firmware to stop
+    transmitting (bwfm(4)'s `DOWN` command), and a **hard block**, the
+    state of a hardware line the system cannot override.  Shown and set
+    through sysctl and drvctl(8), and to user-space tools such as a
+    desktop's airplane mode.  Backends: board GPIO lines (on BCM2711
+    boards `BT_ON` and `WL_ON` on the firmware's GPIO expander; inside
+    the combined Wi-Fi and Bluetooth chip the two enable lines are
+    ORed for the shared regulators, so powering off either half
+    completely takes both low); M.2's `W_DISABLE1#` (Wi-Fi) and
+    `W_DISABLE2#` (Bluetooth), driven by laptop embedded controllers
+    and airplane-mode keys and reported by the laptop platform drivers
+    as hard blocks; ACPI power resources (`_PR3`, `_OFF`) for real
+    power removal on PCs, as in D3cold above.  Removing power detaches
+    the driver first, so that nothing talks to an unpowered chip.
+    Today there is only each driver's interface down and `gpiorfkill`
+    (`sys/dev/gpio/gpiorfkill.c`: one GPIO line as a sysctl switch, on
+    a gpio(4) bus).  On the Pi this needs the firmware's GPIO expander
+    (rpifwgpio) as a gpio(4) device first ([Backlog](Backlog#drivers)).
   - **Measured**: package power read from the CPU's energy counters
     (RAPL, added for K1) before and after each step, idle and under
     load.
