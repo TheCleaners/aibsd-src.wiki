@@ -542,10 +542,25 @@ its own plan page when it starts.
   absolute volume); HFP wideband (mSBC) and super-wideband (LC3-SWB)
   beside btsco(4)'s narrowband; devices that connect by themselves and
   profiles switched as a call starts and ends, routed through M1.
-  Then LE Audio (LC3, BAP, broadcast audio).  Pairing beyond bthcid's
-  legacy PINs: Secure Simple Pairing and LE Secure Connections, to
-  check and complete.  Bluetooth LE in general (GATT: keyboards, mice,
-  game controllers) belongs to the same work, in this order:
+  Then LE Audio (LC3, BAP, broadcast audio).  Bluetooth LE in general
+  (GATT: keyboards, mice, game controllers) belongs to the same work,
+  in this order:
+  - **Secure Simple Pairing and encrypted links**, first, as every
+    later step pairs: netbt and bthcid(8) pair only with legacy PINs
+    today (set per device with btpin(1)), and devices that require
+    SSP do not pair.  The host enables Simple Pairing Mode and Secure
+    Connections host support, and answers the IO-capability,
+    user-confirmation, passkey and out-of-band events: numeric
+    comparison and "just works" through an agent a desktop can drive,
+    passkey entry for keyboards.  The resulting authenticated keys are
+    stored with their type.  Once paired, links are encrypted by
+    default: bta2dpd(8), btdevctl(8) and the other profiles default to
+    the `encrypt` link mode, which needs a key.  Legacy PIN pairing
+    stays only for old devices that need it, since its keys are weak
+    (E0, and a short PIN can be found from a recorded pairing); SSP
+    keys come from P-256, and Secure Connections encrypts with
+    AES-CCM.  LE Secure Connections comes in SMP with the LE work
+    next.
   - **LE in netbt**: scanning and LE connections, the ATT and SMP
     fixed channels, SMP (pairing and keys) in the kernel, GATT in user
     space, the address type (public or random) in `sockaddr_bt`, and
