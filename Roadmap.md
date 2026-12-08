@@ -225,6 +225,24 @@ NICs that support it (Mellanox/NVIDIA ConnectX, Intel E800, Chelsio),
 with the keys handed to the driver per flow.  Current QuickAssist
 (4xxx) and AMD's CCP join the engines.
 
+The same rule holds for compression and for storage.  A kernel
+compression interface makes the same per-request choice between CPU
+code (LZ4, zstd, their SIMD forms) and an engine (Intel IAA,
+QuickAssist's compression, Apple's compression block); K14's memory
+compressor, squashfs, ZFS and network compression call it.  Both the
+crypto and the compression interface are asynchronous (submit, then
+complete), so an engine can take requests in batches.  Storage
+controllers that encrypt inline (the inline crypto engines of UFS and
+eMMC, NVMe with a key per I/O) take the key and the data-unit number
+with each I/O, as Linux's blk-crypto hands them: keyslots per device,
+and a software fallback where the device has none or runs out; cgd,
+swap and fscrypt-style file encryption are its users.  Self-encrypting
+drives (TCG Opal) are a separate layer, the whole drive unlocked at
+boot; policy may skip software swap encryption on them.  The rule:
+K14's encryption and compression, cgd and the file systems call these
+interfaces, never software code directly, and the choice between CPU
+and engine is measured per request size, not fixed.
+
 **Order for networking.**  Each step builds on the one before:
 
 1. `NET_MPSAFE` on by default;
@@ -257,7 +275,8 @@ The order follows from a few hard dependencies:
   counters, latency and idle residency.  K1 and device power (P1)
   share that measurement and the idle path, and deep idle pays off
   only with **tickless** timekeeping (K9, after K1 and before P1).
-- **Hardware error recovery** (K10) needs page retirement in UVM and
+- **Hardware error recovery** (K10) needs page retirement in UVM (on
+  K14's page relocation) and
   a persistent record of fatal errors (the panic log); the memory
   decoding is per memory controller, so it follows the platforms the
   workstation targets.
@@ -846,7 +865,8 @@ its own plan page when it starts.
     interrupts, with per-bank counts and thresholds.
   - **Recovery**: a poisoned page consumed in user space kills that
     process (`SIGBUS`, as Linux's memory-failure) and the page leaves
-    use; a clean page-cache page is dropped and reread; a deferred
+    use (retirement moves a page's contents off it with K14's page
+    relocation); a clean page-cache page is dropped and reread; a deferred
     error (poison not yet consumed) retires its page before anything
     touches it; repeated corrected errors in one page retire it
     preemptively.  Retired pages are remembered across boots (with the
@@ -882,6 +902,67 @@ its own plan page when it starts.
   - Testing: APEI's EINJ error injection where firmware offers it,
     the banks' injection registers on AMD, and QEMU's `mce` monitor
     command for the handler paths in the VM.
+- **K14 Physical memory: relocation, contiguous runs, compressed
+  memory.**  UVM today never moves a page: a contiguous allocation
+  scans the free lists and, allowed to wait, takes single pages while
+  waking the page daemon until a run happens to form
+  (`uvm_pglistalloc_contig_aggressive`, `sys/uvm/uvm_pglist.c`); one
+  wired or kernel page pins every run around it, and the loop can drain
+  free memory without succeeding.  Nothing compresses memory.
+  - **(a) Page relocation**: an in-use object or anon page moved to
+    another physical page: unmapped everywhere
+    (`pmap_page_protect(VM_PROT_NONE)`), copied, then put in the old
+    one's place with `uvm_pagereplace` (object pages, as loan breaking
+    does) or by swapping the anon's page, its dirty and queue state
+    carried over.  Wired, busy and loaned pages are refused.  The base
+    for the rest of K14, for K10's page retirement and for K6's
+    superpages.
+  - **(b) Contiguous allocation by relocation**, after FreeBSD's
+    `vm_page_reclaim_contig` (BSD-2-Clause): candidate runs in which
+    every page is free or relocatable are scanned, an unmovable page
+    skips ahead, the run's pages are relocated to pages outside it and
+    the run is claimed.  The effort is bounded and adapts to measured
+    scan cost and success.  It replaces the aggressive retry loop.
+  - **(c) Mobility grouping**: allocations classed as movable (object
+    and anon pages) or unmovable (kernel objects, pools, wired DMA
+    memory), with unmovable pages kept clustered, so the runs elsewhere
+    stay reclaimable.
+  - **(d) An optional contiguous area**, sized for the devices that
+    declare a need, which only movable pages may borrow; a contiguous
+    request moves or evicts the borrowers first, so no memory sits
+    idle (Linux's CMA; Zircon's page borrowing, MIT).
+  - **(e) Compressed memory in the page-out path**: anon pages
+    compressed into fixed-size segments, compacted as pages are freed,
+    working with or without a swap device.  The design model is XNU's
+    compressor (APSL: a design reference, no code) and Zircon's LZ4
+    compression of reclaimable pages (MIT); a zram-style block device
+    can sit on top if one is ever needed.  Segments going to swap are
+    compressed, then encrypted (ciphertext does not compress), whole,
+    so the per-page compressed sizes do not show on disk.  The
+    encryption is UVM's swap encryption (`sys/uvm/uvm_swap.c`), which
+    calls the common crypto interface rather than `aes_*` directly
+    ([crypto offload](#storage-and-networking-gaps)); on a swap
+    device whose controller encrypts inline, it hands the key and
+    data-unit number to the I/O instead of encrypting.  Compaction of
+    segments shares its machinery with (a).
+  - **(f) Users**: DRM scanout and GPU buffers on devices without an
+    IOMMU (vc4 and v3d on the Raspberry Pi), camera and video capture,
+    huge pages; through drm2's `dma_alloc_attrs` (bus_dmamem_alloc) and
+    the GEM DMA helper.
+  - What other systems do:
+
+    | System | Compressed memory | Swap encryption |
+    |---|---|---|
+    | NetBSD | none | opt-in (`vm.swap_encrypt`), AES-CBC in `uvm_swap.c` |
+    | FreeBSD | none (md(4) only elides sectors of one repeated byte) | geli on the swap device |
+    | OpenBSD | none | on by default |
+    | Haiku | none | none |
+    | Linux zram | a compressed RAM block device; optional writeback of idle pages to a backing device | dm-crypt under the backing device |
+    | Linux zswap | a compressed cache in front of swap; writeback decompresses and writes the plain page | dm-crypt under swap, on the plain page |
+    | XNU | the compressor is the anon pager: 64 KB segments, compaction, with or without swap | AES-XTS with per-boot keys on whole segments |
+    | Zircon | LZ4 compression of reclaimable anon pages into slots; no swap | (no swap) |
+    | Windows (documentation) | a compression store in the memory manager, paged to the page file | page-file encryption option |
+
 - **N1 Network throughput**, in the order of the
   [gaps above](#storage-and-networking-gaps): `NET_MPSAFE` on by
   default and what breaks fixed; software receive coalescing; TSO end
@@ -1058,7 +1139,8 @@ its own plan page when it starts.
 - **C3 Correctly rounded libm** (LLVM libc / CORE-MATH), measured
   against the current one.
 - **C4 Locale data** from current CLDR.
-- **K6 User superpages**, **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
+- **K6 User superpages** (contiguous runs for them come from K14's
+  relocation and contiguous allocation), **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
   **K8 AMX state**, OpenZFS (I3).
 - **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;
   one crypto interface choosing per request between the CPU and an
