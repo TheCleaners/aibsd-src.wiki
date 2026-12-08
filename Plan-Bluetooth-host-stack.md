@@ -21,7 +21,8 @@ for controller patch files.
   out-of-band flow-control bit correctly, keeps received
   acknowledgements from rewinding its transmit sequence numbers,
   acknowledges at once, walks its CRC correctly and counts link
-  quality.
+  quality.  How these layers work, from the UART up:
+  [Bluetooth over a serial line](Bluetooth-over-a-serial-line).
 - **Open**: H5 link establishment is unreliable at startup (several
   attempts may be needed), and H5's retransmission timer is a fixed
   250 ms; `adapt_timeout(9)`

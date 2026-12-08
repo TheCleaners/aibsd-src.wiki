@@ -647,11 +647,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `usr.sbin/btattach/firmload.c` searches `hw.firmware.path` from user
   space; files and per-board links in `external/broadcom/bcm43xx/Makefile`
   ([Firmware](Firmware#bluetooth-patch-files-btattach-and-broadcom-uart-controllers)).
-- **`dev/fdt/fdt_serdev.c`, `fdt_serial_power_children()`** — powers a
-  UART's device-tree children (clocks, `reset-gpios`, `shutdown-gpios`,
-  `device-wakeup-gpios`); `arch/arm/fdt/plcom_fdt.c` calls it with RTS
-  deasserted and asserts RTS afterwards, so Broadcom Bluetooth
-  controllers start outside autobaud mode.
+- **`dev/fdt/fdt_serdev.c`, `fdt_serdev_init()`, `fdt_serdev_power()`**
+  — power for a chip described as a UART's device-tree child, on the
+  tty's first open and off after its last close; see
+  [Bluetooth over a serial line](Bluetooth-over-a-serial-line#chips-behind-a-serial-port-and-their-power).
 - **`external/bsd/xz-embedded/`** — `dist/` pristine (0BSD);
   `conf/files.xz_dec` (attribute `xz_dec`); `include/xz_config.h`
   (portable configuration, `__always_inline` with `inline`); rump:
@@ -926,6 +925,62 @@ See [CTF](CTF-type-data-for-DTrace).
   (**gotcha**).  Spin mutexes may be the interlock.
 - **callout(9)** — `callout_stop()` returns true if the callout had
   already fired (it may be running); `callout_halt()` waits for it.
+
+### Serial Bluetooth ([Bluetooth over a serial line](Bluetooth-over-a-serial-line))
+
+- **`arch/evbarm/dev/plcom.c`** — `pwrite1()` stores to `DR` with one
+  32-bit write, never read-modify-write (a read pops the receive FIFO);
+  the PL011 receive path reads `DR` once for byte and error bits;
+  `plcom_pl011_txfill()` fills the transmit FIFO until full (the
+  interrupt fires on falling through the level); a stale RX/RT
+  interrupt is cleared through `ICR`; `plcomparam()` maps `CRTSCTS` to
+  `PL011_CR_RTSEN|CTSEN`, RX trigger 1/2 with it and 1/8 without, and
+  waits up to 100 ms for the transmit FIFO to drain before loading
+  new line settings; `plcomopen()`/`plcomclose()` call `sc_power` on
+  the first open and last close.
+- **`arch/arm/fdt/plcom_fdt.c`** — applies the `default` pinctrl state
+  (CTS and RTS included); `plcom_fdt_rts()`/`plcom_fdt_cts()` for the
+  power-up; no chip power on the console port.
+- **`dev/fdt/fdt_serdev.c`** — line names per binding (power
+  `shutdown-`, `enable-`, `powerdown-gpios`; wake `device-wakeup-`,
+  `device-wake-gpios`; `reset-gpios`; `vbat`, `vddio`, `vcc`, `vddxo`
+  supplies; up to 4 clocks), acquired at the first power-up (`ENXIO`
+  until their providers attach); on: RTS low, 10 ms off, supplies,
+  clocks, power (read back), wake, reset released after 10 ms, 50 ms
+  strap sampling, RTS high, CTS polled every 2 ms up to 1 s.
+- **`dev/bluetooth/btuart.c`** — H4; `btuart_hdrcheck()` checks headers
+  against what a controller sends and hunts for the next one after a
+  bad one (`BTUART_HUNT`, rescanning up to 64 dropped bytes);
+  `btuartstart()` trims sent bytes from the head of the chain
+  (`m_adj(sc->sc_txp, count)`).
+- **`dev/bluetooth/bth5.c`, `bth5.h`** — H5; CONFIG field: window bits
+  0–2, out-of-frame flow control bit 3; send window
+  `MIN(7, peer's)` (`sc_seq_txwin`); `bth5_start()` leaves reliable
+  packets queued while the window is full; one frame in flight;
+  immediate acknowledgement; retransmission every 250 ms, link
+  establishment restarted after 20; counters `hw.bthfiveN.rx_bad`,
+  `rx_out_of_seq`, `tx_timeouts`, `txwin`.
+- **`netbt/hci_link.c`, `hci_acl_complete()`** — returns the
+  completions that matched pending fragments, stops at a PDU with none
+  pending; `hci_event.c`, `hci_event_num_compl_pkts()` adds only those
+  and caps `hci_num_acl_pkts` at `hci_max_acl_pkts`; `hci_unit.c`,
+  `hci_txstall_arm()/_done()/_timeout()` — buffers out with data
+  waiting: wait 8 × the longest recent wait (2–20 s), then disconnect
+  links holding buffers.
+- **`sys/socketvar.h`, `sbspace()`, `sballoc()`** — two limits: bytes
+  (`sb_hiwat`) and storage (`sb_mbmax`, 2 × reservation, at most
+  `sb_max`); each mbuf charged `MSIZE` plus its whole cluster;
+  `kern/uipc_socket2.c`, `sbreserve()` refuses more than `sb_max_adj`.
+- **`usr.sbin/bta2dpd/bta2dpd/`** — `bta2dpd.c` (AVDTP commands and
+  responses, General Reject vs Reject, media channel set up once,
+  Delay Report in 1/10 ms), `avdtp.c` (`avdtpSendReject()`,
+  `avdtpSendGeneralReject()`), `sbc_encode.c` (`size_sndbuf()`,
+  absolute pacing with 60 ms lead and 250 ms resync, `stream_drain()`,
+  RTP timestamps in samples), `readahead.c` (reader thread, growing
+  ring).
+- **`usr.sbin/bthcid/client.c`, `lookup_pin()`** — PIN cache entries
+  used once and expiring; `config.c`, `lookup_key()`/`save_key()` —
+  `/var/db/bthcid.keys`, keyed by local then remote address.
 
 ## Rump kernels (`sys/rump`, `lib/librumpuser`)
 

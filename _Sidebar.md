@@ -35,6 +35,7 @@
 - [Memory and DMA](Memory-and-DMA)
 - [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
 - [Firmware](Firmware)
+- [Bluetooth over a serial line](Bluetooth-over-a-serial-line)
 - [State and events](Exporting-state-and-events)
   - [Plan: kernel observability](Plan-kernel-observability)
 - [The console](Console-and-display)

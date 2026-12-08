@@ -179,7 +179,8 @@ class, timing health with the self-healing work (roadmap H1).
 
 **1. Adaptive timeouts as a kernel service** (working name
 `adapt_timeout(9)`).  Each protocol carries its own retransmission or
-wait timer, mostly as a fixed constant: Bluetooth H5 waits a fixed
+wait timer, mostly as a fixed constant: Bluetooth H5
+([its layers](Bluetooth-over-a-serial-line#h5-bthfive)) waits a fixed
 250 ms for an acknowledgement over a link whose round trip is about a
 millisecond, and USB, NFS, SCSI, GPU fence waits and firmware loading
 have constants of their own.  A constant right for one link or device

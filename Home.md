@@ -232,6 +232,9 @@ pointers, to be written out.
     - `firmload(9)` vs `request_firmware()`; xz-compressed images
       (XZ Embedded, single-call); GPU firmware from linux-firmware per
       what drivers declare (`MODULE_FIRMWARE`), sets, builds without it
+    - [Bluetooth over a serial line](Bluetooth-over-a-serial-line):
+      PL011, chip power on open, H4 and H5, netbt buffer credits,
+      socket-buffer accounting, A2DP pacing in bta2dpd, pairing
 18. **[Exporting state and events](Exporting-state-and-events)** [written]
     - sysctl, drvctl/devpubd, sysmon vs sysfs, uevents, udev
     - [Plan: kernel observability](Plan-kernel-observability) (O1):

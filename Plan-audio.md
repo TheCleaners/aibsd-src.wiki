@@ -18,7 +18,9 @@ deadline class.
 - **bta2dpd(8)** reads a pad(4) loopback device and sends SBC over
   L2CAP.  Bluetooth is therefore a separate output device: a stream
   already playing cannot move to it, there is no routing or volume per
-  program, and no microphone or call profile.
+  program, and no microphone or call profile.  Its pacing and buffer
+  sizing are described in
+  [Bluetooth over a serial line](Bluetooth-over-a-serial-line#a2dp-from-bta2dpd).
 - **No sound server**: programs that speak PulseAudio, PipeWire or
   JACK have nothing to talk to.
 

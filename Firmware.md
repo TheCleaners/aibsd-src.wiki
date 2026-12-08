@@ -252,13 +252,14 @@ Reset and the download commands (`0xfc2e`, the minidriver; `0xfc4c`,
 write RAM; `0xfc4e`, launch) and stays silent on everything else, Read
 Local Name and Read Local Version included.  The kernel therefore
 powers the controllers it finds in the device tree, as children of
-their UART (such as `brcm,bcm43438-bt` with `shutdown-gpios`), in the
-order the controllers' datasheets give: the UART enabled with RTS
-deasserted, the child's clocks, reset and power lines brought up
-(`fdt_serial_power_children`, `sys/dev/fdt/fdt_serdev.c`), a pause
-while the chip sets up its pins, then RTS asserted
-(`sys/arch/arm/fdt/plcom_fdt.c`).  The controller signals that it is
-ready by asserting its own RTS, the host's CTS, within milliseconds.
+their UART (such as `brcm,bcm43438-bt` with `shutdown-gpios`), each
+time the tty is first opened, in the order the controllers' datasheets
+give: RTS deasserted, supplies, clocks, power and reset lines brought
+up, a pause while the chip samples its straps, then RTS asserted
+(`sys/dev/fdt/fdt_serdev.c`, called from
+`sys/arch/arm/fdt/plcom_fdt.c`).  The controller signals that it is
+ready by asserting its own RTS, the host's CTS, which the kernel polls
+([Bluetooth over a serial line](Bluetooth-over-a-serial-line#chips-behind-a-serial-port-and-their-power)).
 Powered this way it answers ordinary HCI commands before any patch,
 and reports its name, so btattach finds the file by name alone.
 
