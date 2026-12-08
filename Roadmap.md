@@ -238,7 +238,8 @@ with each I/O, as Linux's blk-crypto hands them: keyslots per device,
 and a software fallback where the device has none or runs out; cgd,
 swap and fscrypt-style file encryption are its users.  Self-encrypting
 drives (TCG Opal) are a separate layer, the whole drive unlocked at
-boot; policy may skip software swap encryption on them.  The rule:
+boot; policy may skip software swap encryption on them.  These
+interfaces are roadmap item K15.  The rule:
 K14's encryption and compression, cgd and the file systems call these
 interfaces, never software code directly, and the choice between CPU
 and engine is measured per request size, not fixed.
@@ -250,9 +251,8 @@ and engine is measured per request size, not fixed.
 3. TSO end to end, UDP segmentation offload, per-CPU transmit queues,
    socket-buffer autotuning, per-socket pacing;
 4. zero-copy send (`sendfile` and `MSG_ZEROCOPY`-style);
-5. kernel TLS from FreeBSD; the common crypto interface with
-   per-request choice of CPU or engine; inline NIC offload for TLS and
-   IPsec where drivers have it;
+5. kernel TLS from FreeBSD, on the common crypto interface (K15);
+   inline NIC offload for TLS and IPsec where drivers have it;
 6. a kernel QUIC transport, for SMB and NFS over QUIC;
 7. RDMA.
 
@@ -303,7 +303,12 @@ The order follows from a few hard dependencies:
   Mesa under `/emul/linux`.  Native namespaces therefore come before
   the gaming item, and C5's containers build on the same facility.
 - **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
-  first; kernel TLS and NIC offload need the common crypto interface.
+  first; kernel TLS and NIC offload need the common crypto interface
+  (K15).
+- **Offload interfaces and memory** (K15, K14): K15 comes first, with
+  cgd and swap encryption as its first users; K14's page relocation
+  (a) needs nothing before it, its compressed memory (e) needs K15,
+  and its proactive compaction (g) waits for (b)'s measurements.
 - **Audio** (M1–M3): the sound server needs the Wayland session and
   D-Bus; Bluetooth audio routes through it; display audio needs the
   display-to-audio link of core change 7, and on SoCs the ASoC and
@@ -902,6 +907,24 @@ its own plan page when it starts.
   - Testing: APEI's EINJ error injection where firmware offers it,
     the banks' injection registers on AMD, and QEMU's `mce` monitor
     command for the handler paths in the VM.
+- **K15 Crypto and compression offload interfaces**, the rule of
+  [crypto offload](#storage-and-networking-gaps) made into kernel
+  interfaces:
+  - one crypto interface that chooses per request between the CPU's
+    instructions and an engine, by what is present and what measures
+    faster for the request's size, and a compression interface with the
+    same choice (CPU code: LZ4, zstd and their SIMD forms; engines);
+    both asynchronous (submit, then complete), so engines take batches;
+  - the inline-encryption I/O path: the key and the data-unit number
+    travel with each I/O to controllers that encrypt inline, with
+    keyslots per device and a software fallback;
+  - first engines: QuickAssist (crypto and compression, the current
+    4xxx generation included), AMD's CCP and Intel IAA;
+  - first users: cgd and UVM's swap encryption, moved off their direct
+    `aes_*` calls.
+
+  K14's compressed memory (e) is built on it; kernel TLS and the NIC
+  offloads of N2 use it.
 - **K14 Physical memory: relocation, contiguous runs, compressed
   memory.**  UVM today never moves a page: a contiguous allocation
   scans the free lists and, allowed to wait, takes single pages while
@@ -940,8 +963,9 @@ its own plan page when it starts.
     compressed, then encrypted (ciphertext does not compress), whole,
     so the per-page compressed sizes do not show on disk.  The
     encryption is UVM's swap encryption (`sys/uvm/uvm_swap.c`), which
-    calls the common crypto interface rather than `aes_*` directly
-    ([crypto offload](#storage-and-networking-gaps)); on a swap
+    calls K15's crypto interface rather than `aes_*` directly, and the
+    compressor calls K15's compression interface; (e) depends on K15.
+    On a swap
     device whose controller encrypts inline, it hands the key and
     data-unit number to the I/O instead of encrypting.  Compaction of
     segments shares its machinery with (a).
@@ -949,6 +973,12 @@ its own plan page when it starts.
     IOMMU (vc4 and v3d on the Raspberry Pi), camera and video capture,
     huge pages; through drm2's `dma_alloc_attrs` (bus_dmamem_alloc) and
     the GEM DMA helper.
+  - **(g) Proactive compaction**: a low-priority background pass that
+    relocates pages to keep free contiguous runs available before a
+    request needs them.  Its trigger and pace are set by measurement,
+    from fragmentation and from how often contiguous requests fail; it
+    comes after (b) has shown how often reactive relocation falls
+    short.
   - What other systems do:
 
     | System | Compressed memory | Swap encryption |
@@ -1143,10 +1173,9 @@ its own plan page when it starts.
   relocation and contiguous allocation), **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
   **K8 AMX state**, OpenZFS (I3).
 - **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;
-  one crypto interface choosing per request between the CPU and an
-  engine (current QuickAssist, AMD's CCP); inline TLS and IPsec on
-  NICs that have it; a kernel QUIC transport for SMB and NFS over
-  QUIC.  **N3 RDMA**: verbs, `rdma_cm`, a software RoCE device for
+  inline TLS and IPsec on NICs that have it; a kernel QUIC transport
+  for SMB and NFS over QUIC.  It builds on K15's crypto interface and
+  its engines rather than introducing them.  **N3 RDMA**: verbs, `rdma_cm`, a software RoCE device for
   testing, and the bnxt and mlx5 RDMA sides.
 - **G5 GPU drivers beyond amdgpu**: radeon on older AMD GPUs, nouveau
   (and watching whether NVIDIA's newest GPUs need nova, which is
