@@ -17,8 +17,9 @@ describe.  Nothing there is built or installed.
 |---|---|---|
 | `uvm/PoolDrain.tla` | `uvm_pool_drain_all()` and the page daemon's pool drain thread (`uvmpd_pool_drain_thread`) | nobody is told "drained" without a whole drain begun after the request (Covered); what the thread publishes never runs ahead of what was asked (Bounded); without timeouts every requester is answered "drained", so no wakeup is lost and nothing deadlocks; with the bounded wait every requester is still answered (Answered) |
 | `uvm/ContigSpare.tla` | the pages a contiguous request sets aside while it waits for memory: `uvm_pglistalloc_contig`, `uvm_contig_take`, the turns, the use `uvm_page_relocate` makes of a page set aside ([Contiguous physical memory](Contiguous-physical-memory#waiting-for-memory-pages-set-aside)) | see below |
+| `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
-Both are written in **PlusCal**, the algorithm language that
+All are written in **PlusCal**, the algorithm language that
 translates to TLA+, in a comment at the top of the file, with the
 translation below it; **TLC** checks them.
 
@@ -54,6 +55,36 @@ for all of them at once, every request is also served; that takes a
 larger configuration, run by hand.  Not shown: that a request is
 served in the end while others keep allocating, which would need a
 statement of how fair the others are to it.
+
+**What ClockProLock shows.**  Three kinds of thread take the locks:
+a fault that hands a page to the policy with its object locked, shared
+or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
+rotation of the new-page queue, which moves another page's bit); the
+page daemon selecting a victim, which takes the policy's lock and a
+page's, then, with the policy's lock released, may sleep for the
+owner's lock; and a thread taking two pages' locks in address order
+(`uvm_pagelock2`).  For every interleaving: no deadlock; no thread
+takes a lock it holds; the policy's lock is never taken with a page's
+lock held; nobody sleeps for an owner's lock while holding the
+policy's lock or a page's (nor, but the page daemon, another owner's);
+every thread ends with all locks released.
+
+The rule it rests on: **code reached with the policy's lock held, and
+possibly a page's and an owner's lock too, may only *try* further
+locks** -- `mutex_tryenter` on a page's interlock,
+`uvmpd_tryownerlock` for the owner, which tells "the caller already
+holds it as writer" (not to be released) from "taken now" -- **and
+must not release the policy's lock to wait**.  Three variants that
+break the rule are kept, and each is rejected for its own fault:
+sleeping for the owner's lock (the owner may be the object the caller
+has locked: a lock taken against itself); taking the policy's lock
+again with a page's lock held (the order everyone else takes the
+other way round); waiting for a second page's lock (a deadlock
+against `uvm_pagelock2`).
+
+Page interlocks are initialized `MUTEX_NODEBUG` (`uvm_physseg.c`), so
+LOCKDEBUG sees no lock order that involves them; for those orders a
+model is the only check there is.
 
 ## Keeping a model true to the code
 
@@ -108,6 +139,10 @@ does both, `check-sync` and `run-models`
   back at once; no turns; a wakeup left out; the wrong value
   published.  A property that a broken variant passes is not testing
   what one thinks it tests.  These variants are kept outside the tree.
+- **Re-run the broken variants after every change to the model.**
+  Adding a process or a rule can make every variant fail for a new,
+  shared reason that hides the fault each was kept for; check that
+  each still fails, and for its own fault.
 
 ## The right tool for each part
 

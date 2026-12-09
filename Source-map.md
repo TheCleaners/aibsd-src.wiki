@@ -927,6 +927,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
   PDPOLICY_CLOCKPRO`): hot, cold and non-resident test pages;
   `uvmpdpol_pagerealize()` takes the policy lock, then the page's
   interlock; `uvmpdpol_pageisqueued_p()` by real queue membership.
+  `clockpro_movereferencebit()` only tries locks
+  (`uvmpd_tryownerlock()` in `uvm_pdaemon.c`: held already as writer,
+  or taken now); modelled in `tests/models/uvm/ClockProLock.tla`.
 - **`regress/sys/uvm/pdsim/`** — the policies in a user process over a
   reference trace: `pdsim.h` stands in for the kernel (mutexes that
   record their holder), `pdsim.c` drives a policy; README.
@@ -935,7 +938,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   platform device's own DMA mask.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
-  `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla` and their `.cfg` files,
+  `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`
+  and their `.cfg` files,
   `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,
   README.
 - **`sys/arch/x86/x86/bus_dma.c`, `_bus_dmamem_alloc_range()`** —

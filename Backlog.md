@@ -64,8 +64,24 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 35 | An exact unlocked look at a page just allocated | for an instant after allocation a page can look like a kernel page (no owner yet) to the unlocked candidate check, so a candidate worth waiting for (only another request's pages in it) goes uncounted in that search; a request fails over it only with repeated bad luck | the unlocked search is reworked or "failed" shows requests lost this way |
 | 36 | Counting a candidate lost to a busy page at the unlocked look | a page busy at the unlocked look rules its candidates out without being counted as a page in use (nor as another request's), so it does not lead to a repeated search the way a busy page met while moving does | the same |
 | 37 | Priority through the contiguous allocator's turns | a request waiting for its turn to search lends the request that has it no priority, as waiting on a mutex can: a high-priority thread can wait behind a low-priority one's search | the tickless timers and realtime latency work ([Roadmap K9](Roadmap#phase-1--toolchain-and-graphics-in-parallel)) measures it |
-| 38 | CLOCK-Pro's page state under one lock, and a measurement of CLOCK against CLOCK-Pro ([UVM internals](UVM-internals#two-policies-two-meanings-of-queued)) | CLOCK-Pro updates `pqflags` under two different locks; the two policies have only been compared in the simulator (`regress/sys/uvm/pdsim`, synthetic traces), not on a running kernel | the CLOCK-Pro kernel stage of the pre-push run is in use and the K14 census baseline gives a real workload |
+| 38 | CLOCK-Pro beyond an experimental option: its open faults and gaps are listed under [CLOCK-Pro page replacement](#clock-pro-page-replacement-experimental) | CLOCK-Pro (`options PDPOLICY_CLOCKPRO`) is opt-in and not fit to be relied on; CLOCK is the policy in use | someone wants CLOCK-Pro as more than an option |
 | 39 | The contiguous allocator's tags on 32-bit ports | the tag code (both halves of the 64-bit offset carry the tag, so a torn read is harmless) compiles -- a full i386 kernel builds, and the files build for 32-bit Arm -- but has never run; the 32-bit Arm GENERIC kernel does not build: `sys/external/bsd/drm2/linux/linux_xa.c` includes `<sys/cpu.h>` before the types arm's `armreg.h` needs | K14's 32-bit port run (step 4 of its order) |
+
+## CLOCK-Pro page replacement (experimental)
+
+CLOCK-Pro (`sys/uvm/uvm_pdpolicy_clockpro.c`, `options
+PDPOLICY_CLOCKPRO`) is an optional page replacement policy beside the
+default CLOCK, experimental here ([UVM internals](UVM-internals#two-policies-two-meanings-of-queued)).
+For every row: revisit when someone wants CLOCK-Pro as more than an
+option.
+
+| Gap | Now | Full capability |
+|---|---|---|
+| Queue flags under one lock | `pqflags` are updated in places without the page's interlock, racing with the intent flags set under it | every update of `pqflags` under the page's interlock (or provably separate bits) |
+| Missed reference bits under contention | moving a reference bit out of the pmap only tries the page's and the owner's lock, so under memory pressure about four in ten attempts miss and the bit waits for the next look | the page daemon's own hands wait for the owner's lock again, only the fault path tries; modelled first ([ClockProLock](Models-of-kernel-protocols)), then measured |
+| The algorithm unmodelled | hot and cold pages, the test period, the three hands, the adaptive cold target and non-resident tracking are not modelled, and the implementation has not been compared with the published description; only the trace simulator (`regress/sys/uvm/pdsim`) exercises it | a model of the algorithm and a reading against the paper |
+| CLOCK against CLOCK-Pro on real workloads | the two have been compared only in the simulator, on synthetic traces | measured on running kernels with real workloads (the K14 census baseline gives one) |
+| Tested only on request | the push gate builds and tests a CLOCK-Pro kernel only when asked | a CLOCK-Pro kernel in every pre-push run |
 
 ## Bridges to NetBSD subsystems
 

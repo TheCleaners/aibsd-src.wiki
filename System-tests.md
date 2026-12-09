@@ -30,9 +30,9 @@ The run also checks the protocol models: `tests/models/check-sync`
 (has a function a model describes changed?) and `run-models` (the
 model checker over every model;
 [Models of kernel protocols](Models-of-kernel-protocols)).  A second
-stage builds a kernel with the CLOCK-Pro page replacement policy
-(`options PDPOLICY_CLOCKPRO`), which nothing else builds, and runs the
-kernel, module and memory tests on it.  The run builds amd64 with GCC
+stage, run on request, builds a kernel with the CLOCK-Pro page
+replacement policy (`options PDPOLICY_CLOCKPRO`), which nothing else
+builds, and runs the kernel, module and memory tests on it.  The run builds amd64 with GCC
 only ([Backlog](Backlog#testing)).
 
 ## The dev VM: install once, then copy

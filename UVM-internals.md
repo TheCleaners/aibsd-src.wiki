@@ -449,7 +449,9 @@ change is not made, only **intended**:
 
 The page daemon's policy is chosen at kernel build time: CLOCK
 (`uvm_pdpolicy_clock.c`, the default) or CLOCK-Pro
-(`uvm_pdpolicy_clockpro.c`, `options PDPOLICY_CLOCKPRO`).  Both take
+(`uvm_pdpolicy_clockpro.c`, `options PDPOLICY_CLOCKPRO`).  CLOCK-Pro is
+an option, and experimental here: it has known open faults
+([Backlog](Backlog#clock-pro-page-replacement-experimental)).  Both take
 intents through `uvmpdpol_set_intent`, but they realise them
 differently and so answer `uvmpdpol_pageisqueued_p` differently:
 
@@ -469,7 +471,16 @@ use.  Its realisation of an intent takes the policy's lock and then
 the page's interlock (the lock order of the victim search), since
 `uvm_pageunlock` hands the intent over after letting go of the page;
 and its victim search releases the policy's lock before going round
-its loop again on a page that has lost its owner or is wired.
+its loop again on a page that has lost its owner or is wired.  Moving
+a page's reference bit out of the pmap (`clockpro_movereferencebit`)
+can be reached with the policy's lock, a page's and an owner's lock
+held, so it only tries the page's lock and the owner's
+(`uvmpd_tryownerlock`) and never waits
+([Models of kernel protocols](Models-of-kernel-protocols)).  A page it
+misses keeps its bit in the pmap for the next look; under memory
+pressure a large share of attempts miss (about four in ten in one
+pressure run).  That affects how well the policy chooses, not whether
+it is correct.
 
 So code that enqueues a page and then wants it cold must ask: under
 CLOCK the page counts as queued at once and must be deactivated as
@@ -500,9 +511,9 @@ memory, the page-ins were:
 | loop | 60000 | 24622 |
 | phase | 812 | 1297 |
 
-Since nothing else builds CLOCK-Pro, the pre-push run builds a kernel
-with it as a second stage and runs the kernel, module and memory tests
-on it ([System tests](System-tests#the-automated-run)).
+Nothing else builds CLOCK-Pro; the pre-push run builds a kernel with
+it and runs the kernel, module and memory tests on it when asked to
+([System tests](System-tests#the-automated-run)).
 
 ### Choosing a victim
 
