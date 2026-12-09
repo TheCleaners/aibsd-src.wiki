@@ -477,6 +477,7 @@ that were loaded.
 | `KASAN` (`makeoptions KASAN=1`) | out-of-bounds and use-after-free on kernel memory | large in time and memory; needs `no options SVS`; amd64, aarch64, arm |
 | `KCSAN` (`makeoptions KCSAN=1`) | data races between CPUs, by sampling | large; amd64 |
 | `KMSAN` (`makeoptions KMSAN=1`) | use of uninitialized memory | very large; needs `no options SVS`, `no options MODULAR` and at least 4 GB of RAM; amd64 |
+| `KMEM_PATTERN` | reads of never-set or freed kmem(9) memory, made deterministic | one `memset` per allocation and free; every port |
 | `KUBSAN` | undefined behaviour: signed overflow, bad shifts, misaligned access, out-of-range enum and bool values | moderate |
 | `HEARTBEAT` | CPUs or soft interrupts that stop making progress | negligible; on in `GENERIC` |
 | `KCOV` (`makeoptions KCOV=1`) | nothing by itself: per-thread code coverage for fuzzers | moderate |
@@ -604,6 +605,33 @@ Uninitialized Stack Memory In copyout():arg1 At Offset 12, Variable
 information leak, so these reports are security bugs.  Pools reuse
 constructed objects without the shadow seeing an allocation, so
 `options POOL_NOCACHE` helps KMSAN find more.
+
+### KMEM_PATTERN: the same wrong answer every time
+
+`options KMEM_PATTERN` (`sys/kern/subr_kmem.c`, options(4)) has
+kmem(9) fill new memory with a byte pattern before the caller gets it
+(0xa5 by default) and freed memory with another (0xdf);
+`kmem_zalloc()` still zeroes, and malloc(9), which sits on kmem, is
+covered too.  `options KMEM_PATTERN_NEW=` and `KMEM_PATTERN_FREED=` set
+other values.  It cannot be combined with KMSAN, whose view of the
+memory it would falsify.
+
+A read of a field that was never set, or of freed memory, then gives
+the same wrong answer on every run and every port, where it otherwise
+depends on what the memory last held -- often zero, or a value that
+is still valid, which hides the bug.  On 64-bit ports a pointer made
+of either default pattern is not an address, and its use faults.
+
+**Its limit:** code that tests one bit sees the bit as the pattern has
+it, and so takes only one of the two wrong branches.  A second kernel
+with the complementary pattern (`KMEM_PATTERN_NEW=0x5a`) takes the
+other.  The compilers' automatic initialisation of stack variables to
+a pattern has the same property.
+
+**Beside KMSAN:** KMSAN finds the same class precisely, and names the
+read, but exists for amd64 only, so code that runs only on other ports
+(arm's DMA loader, for one) never runs under it.  The pattern works on
+every port.  Neither sees code that the tests do not execute.
 
 ### KUBSAN: undefined behaviour
 

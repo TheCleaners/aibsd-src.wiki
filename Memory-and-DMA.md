@@ -598,29 +598,47 @@ fragmented machine than one that allocates them where it may not.
 ### Segments are part public, part private
 
 `bus_dma_segment_t` has `ds_addr` and `ds_len` for everyone and, behind
-them, fields private to the port.  A port's `bus_dmamap_load_raw()`
-may read those private fields in the segments it is given: arm's takes
-a segment for cache-coherent from one of them (`_ds_flags`,
-`_BUS_DMAMAP_COHERENT`), and `bus_dmamap_sync()` then skips that
-segment.  x86's loader reads only the address and the length.
+them, fields private to the port.  Who writes those private fields
+differs by port.  On arm, aarch64 and riscv nothing ever sets
+`_ds_flags` in a segment a caller holds: `bus_dmamem_alloc()` fills in
+the address, the physical address and the length only (m68k's
+allocator, by contrast, does set its flag field).  So the raw loader
+cannot learn anything from the caller's segment, and it does not try:
+`_bus_dmamap_load_raw()` passes "not coherent", and
+`_bus_dmamap_load_paddr()` marks a segment coherent only when it lies
+in a coherent range of the **tag**.  That is all there is to know about
+memory that has no mapping.
 
-**Rule: a segment not produced by `bus_dmamem_alloc()` is zeroed in
-full before its address and length are filled in.**  Code that builds
-segments by hand otherwise hands the loader whatever the memory held;
-on x86 that is invisible, on arm a random part of a buffer is never
-synced.  The sites that build segments by hand are `dma_map_sg` and
-`dma_map_page` in the Linux layer (`linux_dma.c`),
-`bus_dmamap_load_pages` (`bus_dma_hacks.h`, for TTM and sg tables) and
-the virtio glue (`linux_virtio_netbsd.c`); all of them zero the
-segments first.
+**Whether a raw-loaded segment is synced therefore depends on the tag
+alone, never on the caller's storage.**  A segment taken for coherent
+is skipped by every `bus_dmamap_sync()`; if that decision came from a
+field the caller never set, a random part of a buffer would go
+unsynced on a non-coherent device, and only where the storage happened
+to hold the flag.  Storage matters for this class of bug: segments
+inside a softc are zero because the softc is; arrays on the stack or
+from `kmem_alloc()` hold whatever was there before.
+
+**Rule: a segment not produced by `bus_dmamem_alloc()` is still zeroed
+in full before its address and length are filled in**, since other
+ports have other private fields.  The sites that build segments by
+hand are `dma_map_sg` and `dma_map_page` in the Linux layer
+(`linux_dma.c`), `bus_dmamap_load_pages` (`bus_dma_hacks.h`, for TTM
+and sg tables) and the virtio glue (`linux_virtio_netbsd.c`); all of
+them zero the segments first.
 
 **A raw-loaded map has no buffer address.**  `bus_dmamap_load_raw()`
 records segments only (`_dm_origbuf` is NULL), and they need not be
 contiguous.  On arm and aarch64 such a map is synced segment by
 segment through the direct map, from each segment's physical address
-(`arm32/bus_dma.c`); where a segment is not direct-mapped the sync
-panics with a message rather than work on an address that is not the
-segment's.
+(`arm32/bus_dma.c`).  A coherent segment is never synced and needs no
+address, so the direct-map check applies only to non-coherent ones.  A
+non-coherent raw segment that is not direct-mapped -- on 32-bit
+kernels without `__HAVE_MM_MD_DIRECT_MAPPED_PHYS`, or memory above the
+direct map -- panics with a message rather than be synced at a wrong
+address; it needs a temporary mapping
+([Backlog](Backlog#netbsd-core-changes)).  Loading a map raw also
+clears a bounce state left by an earlier load of the same map (a raw
+load never bounces).
 
 ### Why a skipped sync loses data on a non-coherent device
 
@@ -639,7 +657,8 @@ The damage is random in place and delayed in time, and lands in
 whatever the device reads next from those lines.  Nothing else cleans
 the cache on the way: the aarch64 pmap does not clean it when it
 enters an uncached mapping of a managed page, so the DMA sync is the
-only place this happens.
+only place this happens.  `tests/models/dma/FreshPage.tla` models it
+([Models of kernel protocols](Models-of-kernel-protocols)).
 
 **How to tell.**  A device that reads wrong memory only for freshly
 created buffers, at random, while long-lived buffers work, points at
@@ -687,11 +706,18 @@ offset, length and DMA address) describe discontiguous buffers.
   merge neighbouring entries.  Walks over DMA addresses use `nents` and
   each entry's DMA length (`for_each_sgtable_dma_sg`,
   `for_each_sg_dma_page`); walks over pages use `orig_nents` and the
-  entry's length.  The page iterators stop when the entry count they
-  were given is used up, not only at the end of the list: a DMA page
-  walk that ran on to the end of a merged table would visit entries
-  that are not part of the mapping (and write a GPU page table entry
-  for address 0).  An entry
+  entry's length.  A mapped entry's pages are counted by its DMA
+  address and length (`sg_dma_page_count`), a list entry's by its CPU
+  offset and length (`sg_page_count`); both iterator families (the
+  `for_each_sg*_page` macros and `__sg_page_iter_next` /
+  `__sg_page_iter_dma_next`) use the matching count, and stop when the
+  entry count they were given is used up, not only at the end of the
+  list: a DMA page walk that ran on to the end of a merged table would
+  visit entries that are not part of the mapping (and write a GPU page
+  table entry for address 0).  `tests/dev/drm/t_linux_misc`'s
+  `misc_sg_iter` walks a five-entry list mapped as two DMA entries with
+  both families, in full, from a page offset and over a leading part
+  only.  An entry
   made from a kernel buffer (`sg_set_buf`) that is not physically
   contiguous is refused ([above](#allocating-memory)).
 - **Coherent memory.**  `dma_alloc_coherent()` is `bus_dmamem_alloc` +

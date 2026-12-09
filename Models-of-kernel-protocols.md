@@ -17,11 +17,13 @@ describe.  Nothing there is built or installed.
 |---|---|---|
 | `uvm/PoolDrain.tla` | `uvm_pool_drain_all()` and the page daemon's pool drain thread (`uvmpd_pool_drain_thread`) | nobody is told "drained" without a whole drain begun after the request (Covered); what the thread publishes never runs ahead of what was asked (Bounded); without timeouts every requester is answered "drained", so no wakeup is lost and nothing deadlocks; with the bounded wait every requester is still answered (Answered) |
 | `uvm/ContigSpare.tla` | the pages a contiguous request sets aside while it waits for memory: `uvm_pglistalloc_contig`, `uvm_contig_take`, the turns, the use `uvm_page_relocate` makes of a page set aside ([Contiguous physical memory](Contiguous-physical-memory#waiting-for-memory-pages-set-aside)) | see below |
+| `dma/FreshPage.tla` | a new buffer page between its zero-fill through the cached direct map, the sync when the buffer is mapped for a device, the program's stores through an uncached mapping, and the CPU writing dirty lines back at any time ([Memory and DMA](Memory-and-DMA#why-a-skipped-sync-loses-data-on-a-non-coherent-device)) | see below |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
-All are written in **PlusCal**, the algorithm language that
-translates to TLA+, in a comment at the top of the file, with the
-translation below it; **TLC** checks them.
+The models of several threads are written in **PlusCal**, the
+algorithm language that translates to TLA+, in a comment at the top
+of the file, with the translation below it; a model with one thread
+(FreshPage) is written in TLA+ directly.  **TLC** checks them all.
 
 **What ContigSpare shows.**  Memory is a few pages cut into candidate
 runs; others allocate and free pages, movable or not, in any order;
@@ -55,6 +57,20 @@ for all of them at once, every request is also served; that takes a
 larger configuration, run by hand.  Not shown: that a request is
 served in the end while others keep allocating, which would need a
 statement of how fair the others are to it.
+
+**What FreshPage shows.**  What the program has written to a page
+stays in RAM (Kept), and once the buffer is mapped for the device the
+cache holds nothing of it that is still to be written back (Flushed).
+Both rest on the sync at map time (`dma_map_sg_attrs`:
+`bus_dmamap_sync` with `PREREAD | PREWRITE`) reaching every page.  The
+two ways to break that are rejected: a loader that takes "coherent"
+from a segment's stale memory, and no sync at map time.  Its constants
+name the code expressions they stand for (`TrustCallerFlag` for the
+loader's choice, `SegmentsZeroed` for the caller's segment storage,
+`SyncAtMap` for `(attrs & DMA_ATTR_SKIP_CPU_SYNC) == 0`); a second
+configuration checks the old loader with a caller that zeroes its
+segments.  It is written in TLA+ directly: there is one thread, and
+the cache.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared

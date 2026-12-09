@@ -28,7 +28,13 @@ full MIB path from the root (`CTL_HW, num, ..., CTL_CREATE`).  clk(9)'s
 `hw.clk` tree does this (`dev/clk/clk.c`).  Passing a stale pointer
 creates a node under freed memory: if the memory was reused the
 creation fails ("rnode ... wrong version"), if not, a stale copy of the
-parent is modified.
+parent is modified.  Even the idiom of reading `node->sysctl_num` at
+once from the returned pointer is not quite safe: `sysctl_createv()`
+hands the pointer back after it has dropped the tree lock, so a
+sibling's creation that moves the array can come in between.  The
+window is a few instructions, every driver that uses the idiom has
+it, and closing it needs the creation call itself to hand back the
+number ([Backlog](Backlog#netbsd-core-changes)).
 
 *Names programs parse.*  Some sysctl strings are read by programs,
 not just people, and their format is an interface.  `hw.model` is the
@@ -150,8 +156,8 @@ compositors listen for to reconfigure displays.
   is not on PCI but has a device tree node (its own or that of the
   device it stands on), `hw.drm2.ofinfo.<minor>` gives
   `platform:<path of the node> compatible=<the node's compatible
-  strings, separated by commas>`, readable by anyone like its PCI
-  counterpart, so that a description of an SoC GPU's device can be
+  strings, separated by commas>` (the list walked within the
+  property's length), readable by anyone like its PCI counterpart, so that a description of an SoC GPU's device can be
   built from it.
 - What Linux exposes in sysfs that users need (power profiles,
   backlight) needs a sysctl or ioctl route chosen case by case.

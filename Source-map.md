@@ -377,7 +377,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`kern/init_main.c`, `cold`**; **`sys/sleepq.h`,
   `sleepq_dontsleep()`** — sleeps return at once while cold or after
   a panic.
-- **`kern/subr_kmem.c`** — `kmem_cache[]` up to 1 KiB,
+- **`kern/subr_kmem.c`** — `KMEM_PATTERN` (`kmem_pattern()`: new memory filled with `KMEM_PATTERN_NEW`, freed with `KMEM_PATTERN_FREED`; excludes KMSAN; `opt_kmem.h` from `files.kern`); `kmem_cache[]` up to 1 KiB,
   `kmem_cache_big[]` up to 16 KiB, larger from `kmem_va_arena`;
   `KMEM_SIZE` size checks with `DIAGNOSTIC`.
 - **`arch/amd64/amd64/copy.S`** — `copyin`/`copyout` range checks
@@ -857,10 +857,16 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist
   (chained tables, iterators, building from pages), ported from
   FreeBSD's LinuxKPI.
-- **`sys/arch/arm/arm32/bus_dma.c`** — arm and aarch64 bus_dma: the
-  segments' private `_ds_flags` (`_BUS_DMAMAP_COHERENT`), syncs that
-  skip coherent segments, a raw-loaded map synced segment by segment
-  through the direct map.
+- **`sys/arch/arm/arm32/bus_dma.c`**, **`sys/arch/riscv/riscv/bus_dma.c`**
+  — `_bus_dmamap_load_raw()` passes "not coherent";
+  `_bus_dmamap_load_paddr()` takes coherence from the tag's ranges;
+  syncs skip coherent segments; a raw-loaded map synced segment by
+  segment through the direct map (coherent ones first excluded), its
+  bounce state cleared at load.
+- **`drm2/include/linux/scatterlist.h`** — `sg_page_count` /
+  `sg_dma_page_count`, `__sg_page_iter_next` /
+  `__sg_page_iter_dma_next`; test `tests/dev/drm/t_linux_misc`
+  (`misc_sg_iter`).
 - **`drm2/include/drm/bus_dma_hacks.h`, `bus_dmamap_load_pages()`** —
   hand-built segments, zeroed before the address and length are set
   (as in `linux_dma.c` and `linux_virtio_netbsd.c`).
@@ -948,8 +954,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   platform device's own DMA mask.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
-  `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`
-  and their `.cfg` files,
+  `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
+  `dma/FreshPage.tla` and their `.cfg` files,
   `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,
   README.
 - **`sys/arch/x86/x86/bus_dma.c`, `_bus_dmamem_alloc_range()`** —
