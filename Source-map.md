@@ -795,7 +795,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   "uvm contig" event counters, SDT probes `uvm:contig:{request,done}`,
   `vm.fragmentation` and its paced walker thread (`uvm_frag_thread()`,
   `uvm_frag_pace()`); `struct uvm_fragstat` in `uvm_extern.h`
-  ([Virtual memory](Virtual-memory#physical-runs-contiguous-allocation)).
+  ([Contiguous physical memory](Contiguous-physical-memory)): the
+  start hint per segment, the search under `uvm_pgfl_lock()`.
 - **`usr.bin/vmstat/vmstat.c`** — `-F`: the free-run table from
   `vm.fragmentation.stats`.
 - **`tests/modules/contig_tester/`, `tests/modules/t_contig.c`** — a
@@ -813,6 +814,62 @@ marked **(gotcha)** caused a bug or a wasted hour.
   and write-combining allocations.
 - **`sys/uvm/uvm_extern.h`** — `uao_create()`, `uvm_pglistalloc()`;
   **`share/doc/papers/bus_dma`** — Thorpe's paper.
+
+### UVM pages, free lists and queues ([UVM internals](UVM-internals))
+
+- **`sys/uvm/uvm_page.h`** — `struct vm_page` with its field-lock
+  markings (o, i, o&i) and the page-identity comment (its mention of a
+  red-black tree and `uvm_fpageqlock` is out of date); `PG_*` and
+  `PQ_*` flags, `PG_STAT`, `PG_SWAPBACKED`; `UVM_PAGE_STATUS_*`; the
+  free list and bucket cached in the low bits of `phys_addr`.
+- **`sys/uvm/uvm_page.c`** — `uvm_pageinsert_object()` /
+  `uvm_pageremove_object()` (per-kind counters, the vnode hold);
+  `uvm_pagealloc_strat()`, `uvm_pagealloc_pgfl()`,
+  `uvm_pagealloc_pgb()` (reserves checked per bucket);
+  `uvm_pagefree()`; `uvm_pagereplace()`, `uvm_pagerealloc()`;
+  `uvm_pagewire()` / `uvm_pageunwire()`; `uvm_pageactivate()` and
+  friends, `uvm_pageunlock()` (hands intents to the policy);
+  `uvm_pagewait()`, `uvm_page_unbusy()`; `uvm_page_rebucket()`,
+  `uvm_page_redim()` (NUMA or package buckets, the pfn stripe);
+  `uvm_pgfl_lock()`; `uvm_page_printit()` (ddb `show page`).
+- **`sys/uvm/uvm_page_status.c`** — `uvm_pagegetdirty()`,
+  `uvm_pagemarkdirty()`, `uvm_pagecheckdirty()`: three-valued
+  dirtiness, the radix-tree dirty tag, `pmap_clear_modify`.
+- **`sys/uvm/uvm_pglist.h`** — `uvm.page_free[]` → buckets → colours,
+  `PGFL_MAX_BUCKETS`, `uvm_freelist_locks[]`.
+- **`sys/uvm/uvm_pgflcache.c`** — the per-CPU free page cache
+  (`MAXPGS`, `FILLPGS`), `uvm_pgflcache_pause()` / `_resume()`
+  (counting, cross-call), `uvm_pgflcache_start()`.
+- **`sys/uvm/uvm_pdaemon.c`** — `uvmpd_trylockowner()` (from a page to
+  its owner's lock: interlock, try-lock, `rw_obj_hold`, re-check);
+  `uvmpd_scan_queue()`; `uvmpd_tune()` (`freemin`, `freetarg`);
+  `uvm_kick_pdaemon()`, `uvm_wait()`; `uvm_reclaimable()`.
+- **`sys/uvm/uvm_pdpolicy_clock.c`** — `uvmpdpol_selectvictim()`,
+  `uvmpdpol_scaninit()` (per-kind minimum and maximum shares),
+  `uvmpdpol_pagerealize()`, `uvmpdpol_flush()`, `uvmpdpol_idle()`,
+  `uvmpdpol_pageisqueued_p()`, `uvmpdpol_pageactivate_p()`; intents
+  set by `uvmpdpol_set_intent()` in `uvm_pdpolicy.h`.
+- **`sys/uvm/uvm_loan.c`** — loans O->K, A->K, O->A; `uvm_loanpage()`
+  (refuses wired pages, keeps the page queued), `uvm_unloanpage()`
+  (frees orphans), `uvm_loanbreak()`, `uvm_loanbreak_anon()`.
+- **`sys/uvm/uvm_fault.c`** — `upper_lock_type` / `lower_lock_type`,
+  `rw_tryupgrade` or restart; `pmap_enter` under the owners' locks.
+- **`sys/uvm/uvm_bio.c`** — UBC windows: `ubc_fault()` (managed
+  mappings); `UBC_FAULTBUSY` and `ubc_alloc_direct()` (unmanaged
+  access, pages kept busy).
+- **`sys/uvm/uvm_km.c`, `uvm_km_alloc()`** — pageable kernel memory in
+  `uvm_kernel_object`; wired kernel memory as unowned pages and
+  `pmap_kenter_pa`.
+- **`sys/uvm/uvm_object.c`, `uvm_obj_setlock()`**; **`sys/uvm/uvm_amap.c`,
+  `amap_copy()`** — shared object locks; amaps that share one lock.
+- **`common/lib/libc/gen/radixtree.c`** — `uo_pages`: 16-slot nodes
+  from `kmem_intr_alloc(KM_NOSLEEP)`, tags.
+- **`sys/arch/x86/x86/x86_machdep.c`, `x86_freelists[]`,
+  `x86_load_region()`** — amd64's free lists by address limit.
+- **`sys/uvm/uvm_swap.c`, `uvm_swapisfull()`** — "full" counts pages
+  that live only in swap.
+- **`sys/uvm/uvm_glue.c`, `uvm_scheduler()`** — the once-a-second
+  page daemon check; starts the per-CPU caches.
 
 ### CTF and DTrace's type data
 

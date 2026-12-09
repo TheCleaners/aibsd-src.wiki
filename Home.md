@@ -20,7 +20,9 @@ and partly written up; **[todo]** = not yet learned.
   [Debugging the kernel](Debugging-the-kernel),
   [Threads, processes and tasks](Threads-processes-and-tasks),
   [Devices and drivers](Devices-and-drivers), [PCI](PCI),
-  [Virtual memory](Virtual-memory), [Memory and DMA](Memory-and-DMA), [Firmware](Firmware),
+  [Virtual memory](Virtual-memory) ([UVM internals](UVM-internals),
+  [Contiguous physical memory](Contiguous-physical-memory)),
+  [Memory and DMA](Memory-and-DMA), [Firmware](Firmware),
   [Exporting state and events](Exporting-state-and-events),
   [Booting and kernel modules](Booting-and-kernel-modules),
   [The console](Console-and-display),
@@ -216,6 +218,14 @@ pointers, to be written out.
       a page, the page daemon (clock, intents), swap and where slots are
       recorded; Linux's mm side by side; how the compat layer sits on UVM
     - Reading: Cranor's UVM thesis; Gorman's Linux VM book
+    - In depth: **[UVM internals](UVM-internals)** [written] -- a
+      page's identity, owners and locks, busy/wired/loaned holds,
+      three-valued dirtiness, free lists, buckets and the per-CPU
+      cache, reserves, the lazy page-daemon queues and victim choice,
+      faults and managed mappings, objects' radix trees;
+      **[Contiguous physical memory](Contiguous-physical-memory)**
+      [written] -- `uvm_pglistalloc`'s paths and their limits, the
+      "uvm contig" counters, `vm.fragmentation`, the fragmentation test
 15. **[Memory and DMA](Memory-and-DMA)** [written]
     - `kmem(9)`, pools, UVM pages and objects, `bus_dma(9)`; Linux
       allocators, pages and folios, shmem, the DMA API; mapping memory

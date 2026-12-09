@@ -950,7 +950,7 @@ its own plan page when it starts.
       kernel cage (CDDL: a design reference, no code) and with
       DragonFly's contiguous allocation;
     - **instrumentation**, in place for contiguous requests
-      ([Virtual memory](Virtual-memory#measuring-it)): evcnt(9)
+      ([Contiguous physical memory](Contiguous-physical-memory#measuring-it)): evcnt(9)
       counters per outcome, pages the aggressive loop takes and
       latency buckets ("uvm contig"); SDT probes `uvm:contig:request`
       and `:done`; `vm.fragmentation`, free-run histograms per memory
@@ -961,7 +961,7 @@ its own plan page when it starts.
     - the repeatable fragmentation workload, in place: the
       `contig_tester` module pins every other page of each free list
       and `t_contig` prints the baseline
-      ([Virtual memory](Virtual-memory#testing-it-a-module-that-fragments-memory-on-purpose)).
+      ([Contiguous physical memory](Contiguous-physical-memory#testing-it-a-module-that-fragments-memory-on-purpose)).
   - **Counter visibility**, for K14's counters and every kernel counter
     after them:
     - aggregate counters are public;

@@ -32,6 +32,8 @@
 - [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
 - [PCI](PCI)
 - [Virtual memory](Virtual-memory)
+  - [UVM internals](UVM-internals)
+  - [Contiguous physical memory](Contiguous-physical-memory)
 - [Memory and DMA](Memory-and-DMA)
 - [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
 - [Firmware](Firmware)
