@@ -305,6 +305,12 @@ The order follows from a few hard dependencies:
 - **Networking** (N1, N2): every throughput step needs `NET_MPSAFE`
   first; kernel TLS and NIC offload need the common crypto interface
   (K15).
+- **Raspberry Pi** (R1–R9): V3D (R4) needs G1's Mesa 26 and, for
+  large buffers, K14; HDMI audio (R5) needs M2's bridge (core change
+  7); user-space GPIO (R3) needs rpifwgpio as a gpio(4) device, shared
+  with P1; the camera (R7) needs K14's contiguous buffers and a
+  capture interface libcamera can use; the A2DP comparison (R9) comes
+  after R6.
 - **Offload interfaces and memory** (K15, K14): K15 comes first, with
   cgd and swap encryption as its first users; K14's page relocation
   (a) needs nothing before it, its compressed memory (e) needs K15,
@@ -939,7 +945,27 @@ its own plan page when it starts.
     does) or by swapping the anon's page, its dirty and queue state
     carried over.  Wired, busy and loaned pages are refused.  The base
     for the rest of K14, for K10's page retirement and for K6's
-    superpages.
+    superpages.  **Step 0**, before any code:
+    - the survey completed with illumos's `page_relocate` and its
+      kernel cage (CDDL: a design reference, no code) and with
+      DragonFly's contiguous allocation;
+    - **instrumentation**: evcnt(9) counters for each relocation
+      outcome and each refusal reason, pages scanned per success, time
+      per relocation, and the latency of contiguous requests; a
+      fragmentation report through sysctl (free-run sizes per memory
+      segment, without addresses for non-root callers); SDT probe
+      points for dtrace;
+    - a repeatable fragmentation workload as the baseline, measured
+      before any change.
+  - **Counter visibility**, for K14's counters and every kernel counter
+    after them:
+    - aggregate counters are public;
+    - anything by physical address (maps of free runs, where pages
+      lie) is root-only, through kauth(9);
+    - each counter declares its scope, host-wide or per container;
+      inside a container (K12, C5) only the container's own figures
+      show, and host-wide ones are hidden or replaced by the
+      container's.
   - **(b) Contiguous allocation by relocation**, after FreeBSD's
     `vm_page_reclaim_contig` (BSD-2-Clause): candidate runs in which
     every page is free or relocatable are scanned, an unmovable page
@@ -1122,7 +1148,10 @@ its own plan page when it starts.
   may make namespaces (Linux allows user namespaces, which Steam
   relies on), and how IDs and paths are looked up per namespace.  The
   native interface comes first; `compat_linux`'s `unshare`, `setns`
-  and `clone` flags (X1) and C5's containers are built on it.
+  and `clone` flags (X1) and C5's containers are built on it.  Kernel
+  counters seen from inside a namespace follow K14's counter
+  visibility rule: per-container figures only, host-wide ones hidden
+  or replaced.
 - **X1 Linux binaries**: Linux programs run unmodified through
   `compat_linux`, measured rather than hoped for.  The syscall table
   brought to current Linux, x86_64 and aarch64 (and i386 through
@@ -1221,6 +1250,8 @@ its own plan page when it starts.
   namespaces, with secmodel, npf and rlimits for the rest.  On it, self-contained application bundles in the
   manner of Flatpak.  Old binaries whose libraries base has replaced
   (`libc++.so.1` after T1) run in the sysroot of their release.
+  Counters inside a container follow the visibility rule in
+  [K14](#phase-3--developer-platform-and-buses).
 - **H3 Installer assistant**: the local language-model engine of H1's
   agent stages, also on the install media.  The installing person
   states the intent in words or speech ("install on the larger disk,
@@ -1275,6 +1306,62 @@ its own plan page when it starts.
   GPU from Asahi's Rust DRM driver behind `MKDRM_GPL`, which brings
   kernel Rust support (opt-in, `MKRUST`, amd64 and aarch64 only); HWASan
   uses the CPUs' top-byte-ignore.
+
+### Raspberry Pi track (evbarm)
+
+The Pi 4 and Pi 400 (BCM2711) first.  The Zero 2 W and the Compute
+Module 4 share most of this work with the Pi 4; the Pi 5 (BCM2712)
+follows with R8.  Each item names the roadmap items it shares
+groundwork with.
+
+- **R1 A flash-and-boot image**: one image written to an SD card or
+  USB drive that boots as it is.  The VideoCore firmware and
+  `config.txt` on the boot partition (from F4's firmware sources);
+  the root file system grown to the medium on first boot (NetBSD's
+  `rc.d/resize_root`); Wi-Fi and ssh settings read on first boot from
+  a file on the boot partition.  Builds on NetBSD's embedded image
+  tooling (`distrib/utils/embedded/conf/rpi.conf`).
+- **R2 Device-tree overlays at boot**, for HATs: overlays named in
+  `config.txt` or in efiboot's `dtoverlay` command
+  (`sys/stand/efiboot/overlay.c`) applied before the kernel starts,
+  the overlay a HAT's ID EEPROM names, and overlays for common HATs in
+  the image; drivers then attach to what an overlay adds.
+- **R3 GPIO, I2C, SPI and PWM from user space**: gpio(4), iic(4),
+  spi(4) and the PWM drivers underneath, NetBSD's interfaces; on top, a
+  library compatible with libgpiod for programs written against it,
+  the same layering as elsewhere in the system (NetBSD's interfaces
+  underneath, a Linux-compatible API where software expects one).
+  Needs the firmware's GPIO expander (rpifwgpio) as a gpio(4) device,
+  which P1's radio control needs too ([Backlog](Backlog#drivers)).
+- **R4 V3D**: the kernel driver (`v3ddrm`, ported; its super pages
+  wait for K14's contiguous allocation, [Backlog](Backlog#drivers))
+  with Mesa's v3d (GL) and v3dv (Vulkan) in G1's Mesa 26, and G5's
+  real-hardware testing for Arm GPUs.  vc4's KMS is in place.
+  Contiguous buffers for both come from K14 (f).
+- **R5 Audio**: HDMI audio through vc4's HDMI block, on M2's bridge to
+  audio(4) ([core change 7](Backlog#netbsd-core-changes)), in place
+  of the firmware's audio path; the analogue headphone output on
+  boards that have one.
+- **R6 Wi-Fi under load beside Bluetooth**: bwfm(4) on SDIO carrying
+  sustained traffic while Bluetooth runs on the other half of the
+  same combo chip (shared antenna and coexistence), with the SDIO
+  receive sequence errors on the [Backlog](Backlog#wireless-audio-and-bluetooth)
+  resolved.  Shares the chip's power lines with P1's radio control and
+  M3's H5 transport, and its firmware with N4.
+- **R7 Camera**: a driver for the CSI-2 receiver (unicam), the camera
+  sensors' drivers on iic(4), and libcamera on them.  libcamera's
+  Linux backend speaks V4L2 and the media controller, which video(4)
+  does not offer: either an interface libcamera can use or a libcamera
+  backend for video(4).  Frame buffers come from K14 (f).
+- **R8 Pi 5**: drivers for the RP1 I/O controller behind PCIe (its
+  GPIO, UART, I2C, SPI, PWM, Ethernet and USB blocks, and the camera
+  and display interfaces), on the BCM2712's PCIe controller; V3D on
+  the BCM2712 through R4's driver.
+- **R9 A measured comparison**: A2DP playback on one board under
+  aiBSD and under the vendor's Linux distribution, an hour or more
+  each, with Wi-Fi traffic running, counting audio gaps and controller
+  restarts on both.  It records the comparison and claims nothing
+  beyond it.  Uses M3's transport work and R6.
 
 ## Open questions
 
