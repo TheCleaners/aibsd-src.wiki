@@ -518,6 +518,25 @@ force-includes it.  NetBSD's stays reachable as `file_t`.
   aborts it (`fd_abort`).  The `file_t` then holds the file's
   reference, dropped when NetBSD closes it; `dup` and `fork` share the
   `file_t`.
+- **One Linux file at several descriptors.**  A GEM buffer has one
+  dma-buf, and the dma-buf has one file, however often the buffer is
+  exported: each PRIME handle-to-fd for it calls `fd_install` with that
+  same file (the X server exports the buffers it shares with clients
+  more than once).  So every `fd_install` gives its descriptor a
+  `file_t` of its own that leads to the Linux file and holds one
+  reference to it, and the Linux file counts them (`f_bsdfiles`).  No
+  descriptor ever looks at another descriptor's `file_t`, so a
+  concurrent last close of the other cannot be raced with.  What Linux
+  keeps in its file is shared -- position, private data, the release
+  at the last reference -- while the non-blocking flag is each
+  descriptor's own and is copied into the Linux file before each read
+  and write.  One `file_t` cannot be shared the way `dup` shares it: a
+  `file_t` whose count has reached zero is on its way out before its
+  close operation runs, and there is no way to take a reference only
+  if it is still alive.  What keeps PRIME correct: `fget()` on either
+  descriptor returns the same Linux file, so an import through either
+  finds the same dma-buf and the import cache recognises the buffer.
+  The file layer's basic test installs one file at two descriptors.
 - **The ioctl window.**  NetBSD's `sys_ioctl` copies an ioctl's
   argument into a kernel buffer before calling the driver; Linux
   drivers expect a user pointer and copy themselves (`drm_ioctl`

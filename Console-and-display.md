@@ -428,6 +428,38 @@ logins follow the console:
 A getty already running on a line that stops being a console keeps
 running until its session ends ([Backlog](Backlog#bridges-to-netbsd-subsystems)).
 
+## X on the console
+
+**The built-in configuration.**  With no `xorg.conf` the X server
+lists candidate drivers (`xf86AutoConfig.c`; on NetBSD arm and x86: a
+PCI match if there is one, then `modesetting`, then `wsfb`) and probes
+them all.  On a PCI or platform device the first driver that claims
+the device shuts the others out.  A display controller that comes from
+the device tree is on neither bus; it is claimed with a *framebuffer
+slot* (`xf86ClaimFbSlot`, `xf86fbBus.c`).  In aiBSD's server a
+framebuffer slot claimed by one driver of the built-in configuration
+is refused to another driver of it; explicit configurations are
+untouched.  Without that rule, `modesetting` and `wsfb` both took the
+same display as screens 0 and 1, and a failure of the second screen
+ended the server though the first was running.
+
+**A graphics mode outlives its program.**  A screen that a program has
+put into `WSDISPLAYIO_MODE_DUMBFB` (or `MAPPED`) stays in that mode when
+the program dies, as long as anything else -- a getty -- keeps the
+screen open: the mode is reset on the last close only.  While the
+focused screen is in such a mode, `VT_ACTIVATE` fails, and a server
+waiting in `VT_WAITACTIVE` waits for good.  The symptom is
+"`xf86OpenConsole: VT_ACTIVATE failed`" and then nothing in the log.
+The remedy is to put the screen back into its text mode (from a
+program, or by rebooting) ([Backlog](Backlog#netbsd-core-changes)).
+
+**On the BCM2711** (the Raspberry Pi 4/400) the server starts with
+`modesetting` on the display device; glamor runs on the 3D core,
+paired through Mesa's kmsro
+([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core))
+and reports the hardware renderer; DRI2 and DRI3 come up, and GLX
+clients render directly, synchronised to the display's refresh.
+
 ## The terminal type of the console
 
 Programs learn what the terminal understands from `TERM`, which names

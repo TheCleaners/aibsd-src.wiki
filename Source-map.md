@@ -957,6 +957,15 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/linux/linux_irq.c`, `synchronize_irq()`** — a
   high-priority cross call; **`drm2/linux/linux_platform.c`** — the
   platform device's own DMA mask.
+- **`drm2/linux/linux_file.c`, `fd_install()`** — each installation
+  gets its own `file_t` holding one reference to the Linux file, which
+  counts them (`f_bsdfiles` in `include/linux/fs.h`); the non-blocking
+  flag copied per read and write.
+- **xsrc `external/mit/xorg-server/dist/hw/xfree86/common/xf86fbBus.c`,
+  `xf86ClaimFbSlot()`** — a framebuffer slot of the built-in
+  configuration refused to a second driver; **`xf86AutoConfig.c`** —
+  the NetBSD list of candidate drivers (PCI match, `modesetting`,
+  `wsfb`).
 - **xsrc `external/mit/libdrm/dist/xf86drm.c`, `drm_netbsd_ofinfo()`**
   — a non-PCI DRM device as a platform device from
   `hw.drm2.ofinfo.<minor>` (path, compatible list), used by
