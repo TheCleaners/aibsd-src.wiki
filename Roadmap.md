@@ -347,8 +347,8 @@ The order follows from a few hard dependencies:
   and the signal and unwinding fixes of T1's step 3; their test suites
   run with F2's machinery.
 - **LTO** (T4) needs T1's lld or T2's GCC, and CTF made from linked
-  binaries (on the clang path, a converter that takes clang's DWARF:
-  [Backlog](Backlog#build-tooling)); full CFI (T5) needs LTO.
+  binaries (the converter takes both compilers' DWARF); full CFI (T5)
+  needs LTO.
 
 ## Phases
 
@@ -409,8 +409,9 @@ its own plan page when it starts.
   and F1: generated glue; clang, lld, LLVM binutils,
   compiler-rt (one builtins library for both compilers), libunwind,
   libc++ on libc++abi with a futex wait backend (offered upstream).
-  Base builds with either compiler (the kernel not yet:
-  [Backlog core change 32](Backlog#netbsd-core-changes))
+  Base builds with either compiler; the kernel builds with clang on
+  amd64, i386 and aarch64, booted and tested on amd64 only so far
+  ([Backlog core change 32](Backlog#netbsd-core-changes))
   ([plan](Plan-LLVM-23)).
 - **T2 GCC 16**, as first-class as LLVM and alongside it: import
   mechanized like the others, with the wider component set (libatomic,
@@ -454,10 +455,10 @@ its own plan page when it starts.
   T2.
 - **T8 Kernel languages** ([plan](Plan-kernel-languages)): the
   standards baseline is what both GCC 16 and LLVM 23 implement, so the
-  experiment needs a clang-built kernel and CTF conversion of clang's
-  output first ([Backlog](Backlog#netbsd-core-changes) core change 32
-  and [ctfconvert on clang's DWARF](Backlog#build-tooling)), its C++
-  type information riding on CTF.  Kernel
+  experiment needs a clang-built kernel with CTF first: the converter
+  takes clang's DWARF; what remains is that kernel booted with CTF and
+  in the pre-push run ([Backlog](Backlog#netbsd-core-changes) core
+  change 32), its C++ type information riding on CTF.  Kernel
   C moves to C23 with the switch to those compilers (`typeof`,
   `constexpr`, `nullptr`, the `cleanup` attribute for lock guards).
   Kernel C++ is an experiment first: C++23 minus a ban list

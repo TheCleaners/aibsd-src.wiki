@@ -47,6 +47,9 @@ build of each port takes long.  The quick check compiles only the
 objects of interest, in a kernel build directory configured for that
 port, with that port's tool directory:
 
+In a kernel build directory, `HAVE_LLVM=yes` on the make command line
+selects clang instead of GCC.
+
 ```sh
 # once per port: its tools (build.sh -m evbarm -a aarch64 ... tools)
 $TOOLS_ARM64/bin/nbconfig -b $OBJ/compile/GENERIC64 -s $SRC/sys \

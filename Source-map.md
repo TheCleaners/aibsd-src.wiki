@@ -994,6 +994,11 @@ marked **(gotcha)** caused a bug or a wasted hour.
 
 See [CTF](CTF-type-data-for-DTrace).
 
+- **`external/bsd/elftoolchain/dist/libdwarf/libdwarf_attr.c`,
+  `_dwarf_attr_init()`** — form sizes as attributes are read
+  (`DW_FORM_strx2` two bytes); test `tests/usr.bin/ctfconvert`
+  (`h_strx2.S`, a DWARF 5 object whose names use `strx2`).
+
 - **`lib/libsa/loadfile_elf32.c`** — the boot loader keeps the
   kernel's `.SUNW_ctf` with the symbol table it loads.
 - **`kern/kern_ksyms.c`, `ksyms_addsyms_elf()`/`addsymtab()`** — finds

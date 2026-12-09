@@ -237,12 +237,10 @@ does and why:
   write version 3 ([Formats](#formats-and-their-limits)); a merge's
   type map holds 32-bit IDs.
 - **DWARF 5** (GCC 11 and later, Clang 14 and later write it by
-  default): GCC's is converted, verified across the kernel builds
-  (amd64, aarch64, i386, armv7).  With clang 23 most kernel objects
-  convert, DWARF 5 forms included, but about one in six does not
-  (mostly "failed to get die from offset N"); the cause is open
-  ([Backlog](Backlog#build-tooling)).  A compilation unit the converter
-  cannot take fails the file with its reason.
+  default) is converted for both compilers, verified on whole amd64
+  kernels of each (and GCC's on aarch64, i386 and armv7 too).  A
+  compilation unit the converter cannot take fails the file with its
+  reason.
 - **Command lines NetBSD's build uses**: `-g` keeps DWARF, otherwise
   the `.debug*` sections are stripped after conversion (illumos always
   keeps them, and its `ctfmerge` ignores `-g`); `ctfconvert -o` writes
@@ -496,6 +494,23 @@ Every accessor that reads constants (`dwarf_formudata()`,
 the form; elftoolchain's do (`dwarf_form.c`, `dwarf_attrval.c`).
 The same source converted from DWARF 4 and from DWARF 5 gives the same
 CTF: the version changes the encoding, not the types.
+
+**String indices come in sizes.**  DWARF 5 can name a string by its
+index in the unit's string-offsets table: `DW_FORM_strx1` (one byte),
+`strx2` (two), `strx3`, `strx4`, or a ULEB128 `strx`.  Clang uses
+`strx1` while a unit has at most 255 strings and `strx2` above that;
+GCC writes `strp` and `line_strp` offsets instead.  Every form's size
+must be exactly right, because attribute values are read in sequence:
+a form read one byte short shifts every later attribute of the DIE by
+one byte, and the DIEs after it too.  A `DW_AT_type` then comes out
+made of the last byte of `DW_AT_decl_line` and three bytes of the real
+reference, which shows up as "failed to get die from offset N", as
+unknown encodings, or as a crash -- only in units large enough to use
+the wider form.  elftoolchain reads `strx2` as two bytes
+(`_dwarf_attr_init`, `libdwarf_attr.c`); `tests/usr.bin/ctfconvert`
+converts a hand-written DWARF 5 object whose names use `strx2`.  With
+it a whole clang-built amd64 kernel converts and merges, to about as
+many types, functions and data objects as the GCC kernel.
 
 ## Try it
 
