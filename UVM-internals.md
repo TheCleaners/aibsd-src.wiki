@@ -116,6 +116,20 @@ else can free it, insert it, or move it to another owner.  The
 procedure also finishes an orphaned loan (below): a page with an anon
 but no object and no `PG_ANON` becomes the anon's.
 
+**Owners that are not UVM's.**  `uobject` and `uanon` do not always
+mean what UVM means by them.  The x86 pmap keeps each pmap's
+page-table pages in objects of its own (`pm_obj[]`, with the pager
+`pmap_pager`), all sharing a lock (`pm_dummy_lock`) that protects
+nothing, and it reuses a page-table page's `uanon` field to record the
+range of entries in use.  Such pages have no `PG_STAT` kind (their
+objects are neither vnodes nor anonymous objects) and are never put on
+a paging queue.  So code that starts from an arbitrary physical page
+must first ask whether the page is one the page daemon would meet --
+a kind and queued, read under the interlock -- before it takes the
+owner's lock or follows `uanon`.  The page daemon gets this for free,
+since it only starts from its queues; page relocation checks it
+explicitly ([Contiguous physical memory](Contiguous-physical-memory#moving-one-page-uvm_page_relocate)).
+
 ## Holding a page: busy, wired, loaned
 
 Three mechanisms keep a page in place, and they promise different
@@ -178,6 +192,12 @@ owner continues on the new one.
 | busy | owned by the holder | stable | stable while busy | skips it |
 | wired | may change | stable | stable | never sees it |
 | loaned | read-only everywhere | the owner may disown it | stays with the borrowers | may choose it; freeing it orphans it |
+
+Page relocation, which moves a page's contents and identity to another
+frame to make contiguous runs, moves exactly the pages that none of
+these hold and the page daemon could reclaim
+([Contiguous physical memory](Contiguous-physical-memory#relocation-making-a-run));
+it is stricter than the page daemon about loans and refuses them.
 
 ## The other flags
 
@@ -491,7 +511,12 @@ every pv-tracked mapping is gone, and any new mapping needs a fault,
 which needs the lock, and which looks the page up again in the amap
 or object.  This is the basis for everything that changes a page
 under a running system: loan breaking, `uvm_pagereplace`, the page
-daemon's pageout.
+daemon's pageout, page relocation.  It holds **provided the pmap has
+finished** when `pmap_page_protect` returns: on ports where another
+CPU's TLB entry can outlive the call until a later `pmap_update`, the
+page is not yet unreachable for writes, and code that copies the page
+at once must not run there
+([Page tables](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).
 
 **Managed and unmanaged mappings.**  `pmap_enter` records the mapping
 in the page's pv list, so `pmap_page_protect` and the modified and

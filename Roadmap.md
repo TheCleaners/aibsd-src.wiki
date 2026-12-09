@@ -932,20 +932,26 @@ its own plan page when it starts.
   K14's compressed memory (e) is built on it; kernel TLS and the NIC
   offloads of N2 use it.
 - **K14 Physical memory: relocation, contiguous runs, compressed
-  memory.**  UVM today never moves a page: a contiguous allocation
-  scans the free lists and, allowed to wait, takes single pages while
-  waking the page daemon until a run happens to form
-  (`uvm_pglistalloc_contig_aggressive`, `sys/uvm/uvm_pglist.c`); one
-  wired or kernel page pins every run around it, and the loop can drain
-  free memory without succeeding.  Nothing compresses memory.
-  - **(a) Page relocation**: an in-use object or anon page moved to
+  memory.**  A contiguous allocation searches for a free run, then,
+  for a request that may wait, makes one by relocating the pages in
+  the way, and last falls back to the aggressive loop, which takes
+  single pages while waking the page daemon until a run happens to
+  form ([Contiguous physical memory](Contiguous-physical-memory)).
+  Unowned kernel pages never move, and one of them spoils every run
+  around it.  Nothing compresses memory.
+  - **(a) Page relocation**, in place (`uvm_page_relocate`,
+    `sys/uvm/uvm_relocate.c`): an in-use object or anon page moved to
     another physical page: unmapped everywhere
     (`pmap_page_protect(VM_PROT_NONE)`), copied, then put in the old
     one's place with `uvm_pagereplace` (object pages, as loan breaking
     does) or by swapping the anon's page, its dirty and queue state
-    carried over.  Wired, busy and loaned pages are refused.  The base
-    for the rest of K14, for K10's page retirement and for K6's
-    superpages.  **Step 0**, before any code:
+    carried over.  A page moves exactly when the page daemon could
+    reclaim it; wired, busy and loaned pages are refused.  Off where
+    the pmap leaves remote TLB entries for a later `pmap_update`
+    ([Backlog](Backlog#netbsd-core-changes)).  The base for the rest of
+    K14, for K10's page retirement and for K6's superpages.  Still to
+    be run on a 32-bit port and on riscv64.  **Step 0**, before any
+    code:
     - the survey completed with illumos's `page_relocate` and its
       kernel cage (CDDL: a design reference, no code) and with
       DragonFly's contiguous allocation;
@@ -955,9 +961,9 @@ its own plan page when it starts.
       latency buckets ("uvm contig"); SDT probes `uvm:contig:request`
       and `:done`; `vm.fragmentation`, free-run histograms per memory
       segment with no addresses, walked by a paced kernel thread
-      (`vmstat -F`).  The counters for each relocation outcome and
-      refusal reason, pages scanned per success and time per
-      relocation come with (a) itself;
+      (`vmstat -F`); with (a), counters for pages relocated by kind,
+      candidates abandoned and each refusal reason, and failed
+      requests that could not wait;
     - the repeatable fragmentation workload, in place: the
       `contig_tester` module pins every other page of each free list
       and `t_contig` prints the baseline
@@ -974,13 +980,31 @@ its own plan page when it starts.
   - **(b) Contiguous allocation by relocation**, after FreeBSD's
     `vm_page_reclaim_contig` (BSD-2-Clause): candidate runs in which
     every page is free or relocatable are scanned, an unmovable page
-    skips ahead, the run's pages are relocated to pages outside it and
-    the run is claimed.  The effort is bounded and adapts to measured
-    scan cost and success.  It replaces the aggressive retry loop.
+    skips ahead, the run's free pages are taken first and the others
+    relocated to pages outside it, and the run is claimed.  **In place
+    for requests that may wait**
+    ([Contiguous physical memory](Contiguous-physical-memory#relocation-making-a-run)).
+    The remaining work, in this order:
+    1. **One unlocked scanner for every request**, free pages only for
+       requests that may not wait, replacing the free-run search under
+       every bucket lock and its per-segment start hint.
+    2. **A bounded wait-and-retry of relocation** in place of the
+       aggressive loop; its effort adapts to measured scan cost and
+       success.
+    3. **(c) below**: group unmovable allocations.
+    4. **Relocation for requests that may not wait**, if the "failed,
+       could not wait" counter shows the need.
   - **(c) Mobility grouping**: allocations classed as movable (object
     and anon pages) or unmovable (kernel objects, pools, wired DMA
     memory), with unmovable pages kept clustered, so the runs elsewhere
-    stay reclaimable.
+    stay reclaimable.  Measured reason: whatever owns many pages
+    allocates kernel memory among them as it grows (radix tree nodes,
+    anons, pool cache groups), so after memory has been filled most
+    runs of 16 pages can be made but few runs of 1024 pages contain no
+    unmovable page, and freeing the memory does not bring them back
+    ([Contiguous physical memory](Contiguous-physical-memory#what-relocation-cannot-do)).
+    Part of it: find out why pools keep the pages of freed objects --
+    a full pass of `pool_drain` over every pool gives none back.
   - **(d) An optional contiguous area**, sized for the devices that
     declare a need, which only movable pages may borrow; a contiguous
     request moves or evicts the borrowers first, so no memory sits

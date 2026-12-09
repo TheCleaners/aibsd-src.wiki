@@ -224,8 +224,10 @@ pointers, to be written out.
       cache, reserves, the lazy page-daemon queues and victim choice,
       faults and managed mappings, objects' radix trees;
       **[Contiguous physical memory](Contiguous-physical-memory)**
-      [written] -- `uvm_pglistalloc`'s paths and their limits, the
-      "uvm contig" counters, `vm.fragmentation`, the fragmentation test
+      [written] -- `uvm_pglistalloc`'s paths, page relocation (the
+      reclaim rule, the steps, what the pmap must promise), what
+      relocation cannot do, the "uvm contig" counters,
+      `vm.fragmentation`, the fragmentation and relocation tests
 15. **[Memory and DMA](Memory-and-DMA)** [written]
     - `kmem(9)`, pools, UVM pages and objects, `bus_dma(9)`; Linux
       allocators, pages and folios, shmem, the DMA API; mapping memory

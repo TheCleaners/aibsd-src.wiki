@@ -796,13 +796,27 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `vm.fragmentation` and its paced walker thread (`uvm_frag_thread()`,
   `uvm_frag_pace()`); `struct uvm_fragstat` in `uvm_extern.h`
   ([Contiguous physical memory](Contiguous-physical-memory)): the
-  start hint per segment, the search under `uvm_pgfl_lock()`.
+  start hint per segment, the search under `uvm_pgfl_lock()`;
+  relocation for waiting requests: `uvm_pglistalloc_contig_relocate()`
+  (contig lock, segment by segment), `uvm_contig_relocate_ps()`
+  (candidates, resume after a page that cannot move),
+  `uvm_contig_page_hint()` (unlocked look), `uvm_contig_take()` (free
+  pages first, then relocate, `PG_PGLCA`, refusal counted and
+  everything freed); `vm.contig.relocate` / `vm.contig.aggressive`.
+- **`sys/uvm/uvm_relocate.c`, `uvm_page_relocate()`** — move one page's
+  contents and identity to a new page: interlock pre-check (kind,
+  queued), owner try-lock, re-check, `pmap_page_protect(NONE)`,
+  dirtiness from `pmap_is_modified`, `pmap_copy_page`,
+  `uvm_pagereplace` or the anon's page swapped, new page inactive;
+  `uvm_page_relocate_safe`.  Results `UVM_RELOC_*` in `uvm_page.h`.
 - **`usr.bin/vmstat/vmstat.c`** — `-F`: the free-run table from
   `vm.fragmentation.stats`.
 - **`tests/modules/contig_tester/`, `tests/modules/t_contig.c`** — a
-  test-only module that fragments each free list on request
-  (`kern.contig_test`), and the test that checks the statistics and
-  prints a baseline.
+  test-only module that fragments each free list on request with
+  unmovable or movable, pattern-filled pages, and sweeps, verifies,
+  takes a census and drains pools (`kern.contig_test`); the cases
+  `report`, `counters`, `fragmented`, `straddle`, `relocate`,
+  `relocate_anon`, `relocate_file`.
 - **`sys/uvm/uvm_pdpolicy_clock.c`** — page-queue intents: dequeues are
   batched per CPU and realized later (`uvmpdpol_pagerealize`).
 - **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist
@@ -870,6 +884,16 @@ marked **(gotcha)** caused a bug or a wasted hour.
   that live only in swap.
 - **`sys/uvm/uvm_glue.c`, `uvm_scheduler()`** — the once-a-second
   page daemon check; starts the per-CPU caches.
+- **`sys/arch/x86/x86/pmap.c`** — page-table pages in `pm_obj[]` with
+  `pm_dummy_lock` and `uanon` reused (`pmap_ptp_range_set()`): owners
+  that are not UVM's; `pmap_pp_remove()` → `pmap_tlb_shootnow()`
+  (`x86_tlb.c`), which waits for the other CPUs.
+- **`sys/uvm/pmap/pmap.c`, `pmap_tlb.c`** — the common pmap:
+  `pmap_page_remove()`, `pmap_tlb_invalidate_addr()` (local, then
+  `pm_shootdown_pending` under `PMAP_TLB_NEED_SHOOTDOWN`),
+  `pmap_update()` → `pmap_tlb_shootdown_bystanders()` (IPIs, not
+  waited for); `riscv/riscv_tlb.c`, `tlb_invalidate_addr()` (SBI
+  remote fence); `aarch64/cpufunc_asm_armv8.S` (`tlbi ...is`).
 
 ### CTF and DTrace's type data
 
