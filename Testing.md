@@ -78,10 +78,9 @@ armv7 together cover most of the differences that matter:
   whether the macro is even defined.
 - **Headers per port.**  `<machine/...>` differs, and a declaration
   that one port's headers pull in by accident is missing on another.
-  On 32-bit Arm `<sys/cpu.h>` reaches `<arm/armreg.h>`, which uses
-  `bool` and `uint32_t` without including what defines them: a file
-  there includes `<sys/param.h>` or `<sys/types.h>` before
-  `<sys/cpu.h>` ([Backlog](Backlog#netbsd-core-changes)).
+  On 32-bit Arm `<sys/cpu.h>` reaches `<arm/armreg.h>`, which includes
+  `<sys/types.h>` for the `bool` and `uint32_t` its kernel-only inline
+  functions use, so no include order is required there.
 
 A kernel build directory belongs to the configuration it was made
 from.  When files are removed from the tree, or a configuration file is
