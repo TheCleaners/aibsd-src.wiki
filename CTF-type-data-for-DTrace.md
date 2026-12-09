@@ -512,6 +512,25 @@ converts a hand-written DWARF 5 object whose names use `strx2`.  With
 it a whole clang-built amd64 kernel converts and merges, to about as
 many types, functions and data objects as the GCC kernel.
 
+**A relocation may end exactly at the end of its section.**  In a
+relocatable DWARF 5 object from clang, `.debug_str_offsets` is a table
+of relocations against `.debug_str`, and its last entry ends the
+section.  On ports whose relocations carry the addend (RELA: amd64,
+aarch64) the field holds 0 until relocated.  A reader that skips a
+relocation with `offset + size >= bufsize` -- one that ends at the
+section's end included -- leaves that 0, and the unit's last string
+index resolves to offset 0 of `.debug_str`, the producer string:
+nothing fails, but one name per object is silently wrong (a typedef
+named "clang version ...").  elftoolchain applies it
+(`_dwarf_elf_apply_rel_reloc`, `_dwarf_elf_apply_rela_reloc`,
+`libdwarf_elf_init.c`, test `offset + size > bufsize`).  REL ports and
+GCC's objects (`strp`, no table) are not affected.  The same test
+object has its string offsets as relocations with the checked name
+last, so it covers both rules.  **A wrong-size read fails loudly; a
+skipped relocation does not**: a converter test has to compare a
+converted name or type, not only the exit status (this one checks that
+a variable's symbol gets its type).
+
 ## Try it
 
 - `ctfdump -t /netbsd | head` lists the kernel's types (`ctfdump(1)`);
