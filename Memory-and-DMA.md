@@ -460,6 +460,16 @@ it they use cached memory that the GPU snoops, Linux's own fallback.  On ARM, DR
 (`drm_arch_can_wc_memory()`): many ARM platforms ignore PCIe
 "no snoop", so uncached GPU access would lose coherency.
 
+Display drivers on ARM SoCs (vc4) do ask, for scanout and fbdev
+memory, through `dma_alloc_attrs(..., DMA_ATTR_WRITE_COMBINE)`.  On x86
+the compat layer changes the pages' cache attribute first
+(`set_pages_cache`), which only x86's pmap can do; on arm the attribute
+comes with the mapping instead: `bus_dmamem_map()` with
+`BUS_DMA_PREFETCHABLE` maps the pages write-combining, and nothing is
+changed beforehand (`linux_dma.c`).  The x86 path cannot work there:
+the attribute change fails, and with it every write-combining
+allocation (vc4's fbdev emulation would get no framebuffer).
+
 ## Memory pressure
 
 Linux subsystems register **shrinkers** that the memory manager calls

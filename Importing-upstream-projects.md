@@ -325,6 +325,14 @@ compile parameters; ninja gives the rest, as for CMake.  What differs:
   build-tree rpaths, and `-fuse-ld` are left to BSD make.
 - `both_libraries` (a static library made of a shared library's
   objects) becomes one library, static and shared.
+- `link_whole` of a static library into another puts the inner
+  library's objects into the outer archive, and ninja's link line
+  lists them from the inner library's objects directory
+  (`<archive>.p/`).  BSD make archives only a library's own objects,
+  so the outer library instead **carries** the inner ones
+  (`Target.carries`): whatever links it links them right after it,
+  whole where it links the carrier whole, transitively, and the inner
+  libraries count as dependencies of the outer one.
 - A custom target whose command runs no program of the build (a
   Python generator, such as libdrm's `gen_table_fourcc.py`) cannot run
   under `build.sh`; it is run at import time instead (next section).

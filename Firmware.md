@@ -296,6 +296,72 @@ Where a name must be given, these boards use `-n BCM43430A1`, and
 Zero 2 W boards with the B0 controller `-n BCM43430B0`; the Zero 3 W
 needs nothing extra.
 
+## Firmware as a service: the Raspberry Pi's VideoCore
+
+Not all firmware is a file a driver loads.  On the Raspberry Pi the
+VideoCore GPU boots first and keeps running a firmware that owns part
+of the hardware: some clocks, the power of on-board chips, a GPIO
+expander, the HDMI hardware's clock.  The ARM side asks it through a
+**mailbox** (`bcmmbox`, `sys/arch/arm/broadcom/bcm2835_mbox.c`) with
+**property requests**: a buffer of tagged requests, each answered in
+place (`rpi_property`, `sys/arch/evbarm/rpi/vcprop_subr.c`; tags in
+`vcprop.h`).  Drivers for those pieces are therefore clients of the
+firmware, and its rules become theirs:
+
+- **Requests where nothing may sleep.**  Powering off and the GPIO
+  lines behind the firmware ask from places that may not sleep or wait
+  for a lock, with the IPL raised.  `bcmmbox_request` notices a raised
+  IPL and then uses a buffer allocated at attach, the mailbox
+  registers directly and a bounded wait; `bcmmbox_read` polls there
+  too, deciding so before it takes the interrupt lock.
+  `rpi_property` keeps small requests (up to 128 bytes) on the stack
+  instead of allocating them.
+- **Success is the buffer's code.**  Each tag has a response bit, but
+  the firmware leaves it clear on requests it carries out without an
+  answer (setting a GPIO line's configuration, stopping its display
+  driver).  Only the buffer's code (`vcprop_buffer_success_p()`) says
+  whether the request was processed; a request's own status, where it
+  has one, is in its data, for the caller.
+- **Order of attachment.**  `bcmmbox` attaches at pass 2, so the
+  firmware's lines and clocks are there when the drivers asking for
+  them attach.
+- **GPIO lines** (`rpifwgpio`, compatible `raspberrypi,firmware-gpio`,
+  in `rpi_fw.c`): an expander the VideoCore drives.  On the Pi 400 its
+  lines switch the Bluetooth and Wi-Fi chips on, drive the power LED,
+  the SD card's supply and signalling voltage, and the board's power.
+  The firmware numbers them from 128; reads and read-modify-write
+  updates are serialized.  Drivers that need these lines, such as the
+  [chip power behind a serial port](Bluetooth-over-a-serial-line#chips-behind-a-serial-port-and-their-power),
+  look them up late, because the expander attaches after the UARTs.
+- **Clocks** (`rpifwclk`): enabling a firmware clock starts one that
+  is stopped, at its minimum rate.  With no display connected at boot,
+  the firmware leaves M2MC, the clock of both HDMI controllers' state
+  machines, stopped; its rate then reads 0, and the controllers'
+  registers hang the CPU when accessed.  M2MC's minimum, which the
+  firmware does not report, is taken as 120 MHz; the display driver
+  raises it for each mode.  The same controllers' hot-plug and CEC
+  interrupts come through the BCM2711's always-on block, a Broadcom
+  set-top-box second-level interrupt controller (`bcmstbintc`,
+  `sys/arch/arm/broadcom/bcmstb_intc.c`, ported from OpenBSD's, ISC
+  licence): 32 inputs behind one parent interrupt, every handler run
+  at the parent's level (`IPL_VM`), those not MP-safe under the kernel
+  lock.  The PWM clock is the firmware's too:
+  cprman offers it, with its rate set, read and started through the
+  property interface (`VCPROP_CLK_PWM`), and bcmpwm applies the device
+  tree's `assigned-clock-rates` before it reads the rate.
+- **Power off** (`gpiopoweroff`, `sys/dev/fdt/gpiopoweroff.c`, the
+  generic `gpio-poweroff` binding): driving the line active cuts the
+  board's power, with the binding's active, inactive and timeout
+  delays.  It registers as a power controller, and the last one
+  registered is asked first, so the line goes ahead of a watchdog's or
+  the firmware's halt.  The Pi 400 powers off this way, through a line
+  of the firmware's expander: a firmware request at raised IPL, which
+  is why the mailbox needs the path above.
+- **The xHCI's firmware** on the Pi 4 and 400: the VL805 USB 3
+  controller sits behind the PCIe controller, and the VideoCore loads
+  its firmware when told the controller was reset; `bcm2838pcie`
+  reports a failure of that request instead of ignoring it.
+
 ## Try it
 
 - `sysctl hw.firmware.path`; list `/libdata/firmware/amdgpu`.

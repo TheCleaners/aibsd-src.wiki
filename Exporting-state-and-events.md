@@ -48,6 +48,12 @@ devpubd(8) reads them and runs the hook scripts in
 (for `device-change`, the event's upper-case string keys also as
 `DEVPUBD_<key>` environment variables) — NetBSD's counterpart of udev,
 used to make device nodes and permissions or start services.
+devpubd runs by default.  Hooks that follow devices which appear
+after boot: `03-bluetooth` configures a Bluetooth controller that
+attaches once Bluetooth was started (a restarted serial controller, a
+USB adapter: [Bluetooth over a serial line](Bluetooth-over-a-serial-line#controllers-that-appear-after-boot)),
+and `04-getty` has init(8) read `ttys` again when a display or serial
+port attaches ([logins that follow the console](Console-and-display#logins-that-follow-the-console)).
 
 *Several listeners.*  Upstream keeps one queue and a read takes the
 event for everyone, so two listeners (devpubd and, say, a compositor

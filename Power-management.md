@@ -53,8 +53,23 @@ System suspend (`pmf_system_suspend()`, `kern_pmf.c`):
   own suspend and resume code — not its `dev_pm_ops`, but the
   driver-internal functions behind them (`amdgpu_do_suspend()` calls
   `drm_suspend_ioctl()` and `amdgpu_device_suspend()`).
-- Runtime PM calls are no-ops (`<linux/pm_runtime.h>`): devices stay
-  powered.  `struct dev_pm_info` is minimal.
+- **Runtime PM** (`linux_pm_runtime.c`) works for platform devices,
+  the ones `linux_pm_runtime_init()` gives state: each
+  `pm_runtime_get` counts a user, the first resumes the device (its
+  device-tree power domain on, then the driver's `runtime_resume`),
+  and after the last `pm_runtime_put` it is suspended
+  (`runtime_suspend`, then the domain off), at once for the `_sync`
+  variants, else from a work item after the autosuspend delay.
+  Transitions run under the device's lock, so a driver's callbacks
+  never overlap.  The status passes through `RPM_RESUMING` and
+  `RPM_SUSPENDING` around the callbacks, as on Linux, and returns to
+  the old state if a callback fails; `pm_runtime_suspended()` and
+  `pm_runtime_active()` answer from that status, so a device being
+  resumed is not suspended (vc4's HDMI and V3D resume code checks
+  exactly that), one being suspended is not active, and one with
+  runtime PM disabled counts as active.  Other devices (PCI GPUs) are
+  always active: users are not counted, resuming succeeds and
+  suspending is refused.
 - Hibernation is not supported by NetBSD.
 
 ## Further reading

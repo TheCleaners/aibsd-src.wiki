@@ -750,6 +750,23 @@ link speed) come with it.
   (`kconfig_netbsd.h`), as on every 64-bit Linux kernel: amdgpu maps
   the CPU-visible part of VRAM once only under it, and needs that
   mapping for memory training and VRAM access through the aperture.
+- **Device tree** (`<linux/of.h>`, `of_graph.h`, `linux_of.c`): Linux's
+  API over NetBSD's flattened device tree.  A `struct device_node` is
+  made for an FDT node on first use and kept for the kernel's life
+  (Linux code compares node pointers); properties point into the FDT
+  blob.  Addresses are the CPU's: platforms whose `bus_space`
+  translates device addresses itself (the Raspberry Pi's, from the
+  VideoCore's bus view) turn off the decoding of `reg` through the
+  parents' `ranges` (`fdtbus_set_decoderegprop`), so
+  `fdtbus_get_reg64` returns the untranslated bus address, while Linux
+  drivers hand what `of_*` returns to `ioremap` and their own resource
+  code.  The `of_*` interfaces therefore use `fdtbus_get_reg64_cpu()`,
+  which translates through every `ranges` whatever the platform
+  decodes.
+- **Threaded interrupt handlers** (`request_threaded_irq`,
+  `linux_irq.c`) run on a workqueue named `irq/<number>-<name>`, as
+  Linux names the thread, cut to what a thread name holds, so several
+  drivers' threads can be told apart.
 - **Allocation helpers**: `k{m,z}alloc_obj{,s}`, `kv*` variants,
   `GFP_KERNEL_ACCOUNT` (no memory cgroups: same as `GFP_KERNEL`).
 
@@ -764,7 +781,6 @@ attributes of [M0](Plan-files-mmap-memory-and-attach) are the model).
 
 | API | Why a stub | Users affected? |
 |---|---|---|
-| Device tree (`of.h`, `of_graph.h`, `video/of_*`) | x86 has none; NetBSD's ARM DRM drivers use NetBSD's own FDT code | no (x86) |
 | debugfs, sysfs, seq_file users | no equivalents; `struct seq_file` exists and `seq_puts`/`seq_printf`/`seq_write` write nowhere; `dma_resv_describe` is a no-op | no — developer tools |
 | Dynamic debug, kmsg_dump, kunit, cgroup_dmem, nomodeset | features NetBSD does not have | no |
 | `eventfd` | NetBSD has `eventfd(2)` but no in-kernel signalling API yet, so `DRM_IOCTL_SYNCOBJ_EVENTFD` returns EOPNOTSUPP | **yes** — compositors and Vulkan can wait on syncobjs through eventfds: **core change planned** (an in-kernel eventfd signal API) |

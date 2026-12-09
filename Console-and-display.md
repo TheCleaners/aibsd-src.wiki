@@ -202,6 +202,55 @@ hardware: have a way in that does not depend on the screen (SSH, a
 serial console, a second GPU).  The sysctl `hw.linux_pci.fail_next_probe`
 makes the next probe fail, to test this path.
 
+### On platform displays
+
+On most arm boards the display is not a PCI function but a platform
+device (vc4 on the Raspberry Pi), and nothing marks it `is_console`:
+the console starts on the firmware's framebuffer, through the early
+wsdisplay console or genfb, and the DRM driver that removes that
+framebuffer would otherwise leave no one to inherit it.  So the
+console passes to **the driver that took its framebuffer**
+(`sys/external/bsd/drm2/linux/linux_aperture.c`):
+
+- **Was the console on a firmware framebuffer?**
+  `wsdisplay_cnearly()` (`sys/dev/wscons/wsdisplay.c`) is true while
+  an early console display (`wsdisplay_preattach` or
+  `wsdisplay_cnattach`, with no wsdisplay attached yet) holds the
+  console.  `aperture_remove_all_conflicting_devices()` asks it before
+  evicting, and its eviction reports whether a genfb it detached had
+  the console.
+- **The heir.**  If either holds and no PCI display function carries
+  `is_console`, the removing driver is named the console's heir
+  (`linux_console_heir`, by driver name).  `linux_console_claim(name)`
+  then lets only that driver's drmfb take the console, whichever
+  display attaches first; a PCI function marked `is_console` keeps
+  precedence, as on x86.
+- **A failed probe or bind drops the claim.**  If the driver's platform
+  probe, or the bind of its component aggregate, fails after it named
+  itself, its drmfb never comes.  The glue reads a generation count
+  before the probe or bind (`linux_console_heir_gen()`) and, on
+  failure, drops the heir (`linux_console_heir_drop()`) only if this
+  thread named it meanwhile: another driver probing at the same time
+  may have named itself since.  Any display may then take the console.
+
+**The console port keeps its own device number.**  A serial console
+port used to write its device number at attach into whatever `cn_tab`
+pointed to.  When a display had already taken the console (a firmware
+framebuffer attached early), the number went into the display's entry
+and the port's own entry kept `NODEV`, so when the display handed the
+console back, or mirrored it to the port, the port could not be named.
+com(4) and plcom(4) now record it in their own `consdev`, and in
+`cn_tab` only if that names no device yet: `/dev/console` still opens
+the port until a display attaches.
+
+**Mirroring** (`options WSDISPLAY_MULTICONS`, in evbarm's GENERIC64).
+A display that takes the console over keeps the earlier console
+(`wsdisplay_ocn`, a serial port, say) as a second one: what is written
+to the console screen goes to both, and the earlier console's input is
+polled every 10 ms and fed to the screen.  `hw.wsdisplay.multicons`
+turns it off.  `kern.consdevs` (below) lists the mirrored device as a
+console device, so the serial port keeps its login.
+
 ## Terminals outlive the console display
 
 A user's session lives on a tty, and the tty belongs to a screen of a
@@ -327,6 +376,58 @@ one:
   explicitly.  So lines in an issue file must end in CR LF, or each
   line starts where the previous one ended.
 
+### Logins that follow the console
+
+Which device is the console differs from boot to boot on boards with
+both a serial port and a display: the serial port before the display
+driver attaches, the display after (and both while it mirrors), and a
+serial port may carry something else entirely, such as a Bluetooth
+controller.  No fixed `ttys(5)` fits: with the display's lines off
+there is no login on the screen; with the serial port's line on, the
+port gets a getty even when a controller sits behind it; with it off,
+the serial login goes away once the display takes the console.  So
+logins follow the console:
+
+- **`onifconsole`** (`ttys(5)`, after FreeBSD): a line marked so is on
+  while its device is a console device and off otherwise.  `off`
+  clears it.  `getttyent(3)` reports it as `TTY_ONIFCONSOLE` beside
+  `TTY_ON`.
+- **`kern.consdevs`** (`sys/dev/cons.c`) lists the devices that are a
+  console now: `cn_tab`'s first, then the hardware console's
+  (`cn_hw`), then the one a display mirrors to (asked through
+  `cn_set_mirror_func()`, which wsdisplay registers while it mirrors).
+- **init(8)** starts the getty of an `onifconsole` line only when its
+  device is in that list (falling back to `kern.consdev` on a kernel
+  without it).  A line whose device node exists but whose device does
+  not (`ENXIO`, `ENODEV`: a screen on a board without a display, a USB
+  serial port not plugged in) is **parked** quietly instead of being
+  respawned and failing.  Both are looked at again on `SIGHUP`.
+  Opening to check is done without blocking, and only for a line that
+  never ran, was parked, or whose getty ended at once: after a login
+  session, opening a serial port would wait out its hang-up time.
+- **The console entries stand down.**  `console` and `constty` name
+  whatever device the console is.  When that device has an entry of
+  its own that will run a getty, a second getty on the console entry
+  would fight it for the terminal, so the console entry stands down; a
+  session already running on it keeps the console of its time and is
+  not restarted when it ends.  Sessions removed from `ttys` that have
+  nothing running are freed.
+- **ttyflags(8) -a** leaves an `onifconsole` line alone unless it is a
+  console device: opening a port can power up what is behind it
+  ([Bluetooth over a serial line](Bluetooth-over-a-serial-line#chips-behind-a-serial-port-and-their-power)).
+- **devpubd's hook `04-getty`** sends init a `SIGHUP` when a
+  `wsdisplay`, `com`, `plcom` or `ucom` device attaches, so its line
+  gets a getty, and the console entry stands down when a display took
+  the console over.  init ignores the signal in single-user mode and
+  while `/etc/rc` runs.
+- **evbarm's `ttys`**: the display's screens `ttyE0` to `ttyE3` on;
+  the serial ports, `tty00`–`tty07` and the PL011 ones `plcom0`–`plcom3`,
+  `onifconsole`; `constty` on, `console` off.
+- ac(8) counts `onifconsole` lines as login lines.
+
+A getty already running on a line that stops being a console keeps
+running until its session ends ([Backlog](Backlog#bridges-to-netbsd-subsystems)).
+
 ## The terminal type of the console
 
 Programs learn what the terminal understands from `TERM`, which names
@@ -387,7 +488,11 @@ printing context, without the network stack:
 - **The tap.**  `cnputc` (`sys/dev/cons.c`) hands every console
   character to `cn_tap` as well as to the console device.  netcons
   appends it to a 64 KiB ring under a spin lock at high IPL; a newline
-  triggers a flush.
+  triggers a flush.  What programs write to `/dev/console` (init,
+  `/etc/rc`, a shell) does not pass through `cnputc`: `cnwrite` hands
+  it to the console's device driver.  So `cnwrite` copies it through a
+  buffer of its own, which `cn_writetap` sees before the device does;
+  netcons appends it to the same ring and flushes at each newline.
 - **The frame.**  The flush builds a complete Ethernet + IPv4 + UDP
   frame itself and gives it straight to the driver's `nco_send` hook:
   no mbufs, no routing, no ARP table, no soft interrupts.  Lines go from
@@ -536,7 +641,18 @@ an OpenSSH `ssh-ed25519` public key) and `noauth`
 (`netcons_set()` in `sys/arch/i386/stand/lib/exec.c`).  Without the
 record, as with a loader older than this support, the kernel has no
 host and no key: it broadcasts its output and refuses every command.
-The first interface whose driver registers carries the console.
+On arm the same words come from the kernel argument `netcons=` (boot
+arguments cannot hold spaces, so its words are joined by commas, which
+netcons also accepts as separators; `NC_HAVE_BOOTARGS` in
+`netcons.c`).  The first interface whose driver registers carries the
+console.
+
+**On bcmgenet** (`sys/dev/ic/bcmgenet.c`, the Raspberry Pi 4's
+Ethernet).  Console frames go out from buffers of the driver's own; a
+per-descriptor record says which transmit descriptor holds which
+buffer, so completion frees the right one, and that freeing happens
+under the transmit lock, which the console's sends also take.  Console
+frames are taken from the receive ring for `netcons_input`.
 
 Which console to rely on when the kernel stops, and what ddb prints
 there, is in [Debugging the kernel](Debugging-the-kernel#on-a-serial-console).

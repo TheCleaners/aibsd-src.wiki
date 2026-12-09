@@ -578,18 +578,49 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`external/bsd/drm2/linux/linux_aperture.c`** —
   `linux_pci_evict_firmware_fb()` (module load: detach genfb from the
   driver's functions), `aperture_remove_conflicting_pci_devices()`
-  (`wsdisplay_cnquiesce()` if `is_console`; detach genfb in the BARs).
+  (`wsdisplay_cnquiesce()` if `is_console`; detach genfb in the BARs);
+  `aperture_remove_all_conflicting_devices()` names the removing
+  driver the console's heir when `wsdisplay_cnearly()` held or an
+  evicted genfb had the console and no PCI function is `is_console`
+  (`linux_console_unclaim_for()`); `linux_console_claim(name)` lets only
+  the heir's drmfb take it; `linux_console_heir_gen()`/`_drop()` around
+  platform probe (`linux_platform.c`) and component bind
+  (`linux_component.c`) drop a heir this thread named if they fail.
+- **`dev/wscons/wsdisplay.c`, console handover on platforms** —
+  `wsdisplay_cnearly()` (early console display, no wsdisplay attached);
+  `WSDISPLAY_MULTICONS`: console screen output also to `wsdisplay_ocn`,
+  its input polled every 10 ms (`wsscreen_getc_poll`), sysctl
+  `hw.wsdisplay.multicons`; `wsdisplay_cn_mirror()` registered with
+  `cn_set_mirror_func()`.
+- **`dev/ic/com.c`, `arch/evbarm/dev/plcom.c`, console attach** — the
+  console port's `cn_dev` goes into its own `consdev`, and into
+  `cn_tab` only if that has `NODEV`.
 - **`external/bsd/drm2/linux/linux_pci.c`** —
   `linux_pci_driver_attach()` defers probe with `config_mountroot()`;
   `linux_pci_driver_match()` refuses functions whose probe failed;
   `linux_pci_give_back` detaches and rescans so genfb returns;
   sysctl `hw.linux_pci.fail_next_probe` (testing).
 - **`dev/cons.c`** — `cn_tap` (gets every character `cnputc` prints)
-  and `cn_tapgetc` (a second input source `cngetc` asks first).
+  and `cn_tapgetc` (a second input source `cngetc` asks first);
+  `cn_writetap` (sees `cnwrite`'s data, copied through a 256-byte
+  buffer; what the device did not take counts as not written);
+  sysctl `kern.consdevs` (`cn_tab`, `cn_hw`, the mirrored console;
+  duplicates and `NODEV` left out).
+- **Console logins** ([Console and display](Console-and-display#logins-that-follow-the-console))
+  — `include/ttyent.h` `TTY_ONIFCONSOLE`, `lib/libc/gen/getttyent.c`
+  (`off` clears it); `sbin/init/init.c` `is_console_device()`
+  (`kern.consdevs`, else `kern.consdev`), `SE_IFCONSOLE`, `SE_PARKED`
+  (open with `O_NONBLOCK`, `ENXIO`/`ENODEV` park), `console_sessions()`
+  (console entries stand down), `unlink_session()`;
+  `sbin/ttyflags/ttyflags.c` (`-a` skips non-console `onifconsole`
+  lines); `sbin/devpubd/hooks/04-getty`; `etc/etc.evbarm/ttys`;
+  `usr.sbin/ac/ac.c`.
 - **`net/netcons.c`, `net/netcons.h`** — network console: output ring
   (`netcons_putc`, `netcons_flush` builds Ethernet/IP/UDP frames),
   `netcons_input` (commands, ARP replies), `netcons_intr` (reset, ddb),
-  `netcons_configure` (words from `BTINFO_NETCONS`), driver hooks
+  `netcons_configure` (words from `BTINFO_NETCONS`, or on arm the
+  `netcons=` kernel argument, commas as separators,
+  `NC_HAVE_BOOTARGS`), `netcons_write` (the `cn_writetap`), driver hooks
   `struct netcons_ops`; options in `net/files.net`.  Ed25519 verify:
   `external/isc/libsodium/conf/files.libsodium` attribute
   `libsodium_sign`, `src/sodium_sign.c`.
@@ -609,6 +640,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   the next normal send; `usbnet_txeof` tries the TX lock when forcing;
   `netcons_input` in `usbnet_enqueue`/`usbnet_input`, `netcons_intr`
   from softint `unp_nc_si`.
+- **`dev/ic/bcmgenet.c`, netcons** — console frames from the driver's
+  own buffers, a per-descriptor record of which buffer each transmit
+  descriptor holds, freed under the transmit lock the console's sends
+  also take; console frames taken from the receive ring.
 - **`arch/i386/stand/lib/exec.c`, `netcons_set()`; `bootmenu.c`;
   `efiboot/boot.c`** — the boot loader's `netcons` command and boot.cfg
   line, passed on as `struct btinfo_netcons` (`x86/include/bootinfo.h`).
@@ -937,7 +972,14 @@ See [CTF](CTF-type-data-for-DTrace).
   `PL011_CR_RTSEN|CTSEN`, RX trigger 1/2 with it and 1/8 without, and
   waits up to 100 ms for the transmit FIFO to drain before loading
   new line settings; `plcomopen()`/`plcomclose()` call `sc_power` on
-  the first open and last close.
+  the first open and last close; transmit burst length
+  `uimax(fifolen * 3 / 4, 1)`; `PL011_IFLS_MASK` 0x3f (both fields).
+- **`dev/ic/com.c`** — `com_txsoft` calls the line discipline's
+  `l_start` except for the tty discipline and `COM_HW_SOFTIRQ` ports
+  (those call `comstart()`); `sc_power` on first open and last close;
+  `com_chip_rts()`/`com_chip_cts()`.  **`dev/fdt/com_serdev.c`** — the
+  `fdt_serdev` operations for com, used by `ns8250_uart.c` and
+  `dw_apb_uart.c` (not on the console port).
 - **`arch/arm/fdt/plcom_fdt.c`** — applies the `default` pinctrl state
   (CTS and RTS included); `plcom_fdt_rts()`/`plcom_fdt_cts()` for the
   power-up; no chip power on the console port.
@@ -952,21 +994,44 @@ See [CTF](CTF-type-data-for-DTrace).
   against what a controller sends and hunts for the next one after a
   bad one (`BTUART_HUNT`, rescanning up to 64 dropped bytes);
   `btuartstart()` trims sent bytes from the head of the chain
-  (`m_adj(sc->sc_txp, count)`).
-- **`dev/bluetooth/bth5.c`, `bth5.h`** — H5; CONFIG field: window bits
-  0–2, out-of-frame flow control bit 3; send window
-  `MIN(7, peer's)` (`sc_seq_txwin`); `bth5_start()` leaves reliable
-  packets queued while the window is full; one frame in flight;
-  immediate acknowledgement; retransmission every 250 ms, link
-  establishment restarted after 20; counters `hw.bthfiveN.rx_bad`,
-  `rx_out_of_seq`, `tx_timeouts`, `txwin`.
+  (`m_adj(sc->sc_txp, count)`); lost sync reported via `ratecheck`
+  every 10 s; `btuart_dead()`, `btuartpoll()` (`POLLHUP` once dead).
+- **`dev/bluetooth/bth5.c`, `bth5.h`** — H5; CONFIG offered `0x1f`:
+  window bits 0–2 (7), out-of-frame flow control bit 3, CRC ("data
+  integrity check") bit 4; send window `MIN(7, peer's)`
+  (`sc_seq_txwin`); `bth5_start()` holds reliable packets while the
+  link is down or the window full; `bth5_requeue_unacked()` on link
+  restart; one frame in flight; acknowledgement number set, not OR-ed,
+  into the header; retransmission every 250 ms, link establishment
+  restarted after 20, the timer not counting during XOFF or peer
+  sleep; `bth5_set_recovery()` → `hci_recovery` = 20 × 250 ms + 1 s;
+  `bth5_oof()` (XOFF pause ends by itself after 4 × the longest recent
+  one, 20–500 ms), `BTH5_OOF_OUTQ` 64; SLEEP/WAKEUP/WOKEN
+  (`bth5_wake_peer()`, 10 ms doubling to 320 ms); `BTH5_LE_ROUNDS` 10
+  unanswered rounds → `bth5_dead()`; `bth5poll()`; sysctl
+  `hw.bthfiveN.{rx_bad,rx_out_of_seq,tx_timeouts,xoff,txwin,state,rec,rec_prev,rec_frozen}`,
+  flight recorder `struct bth5_recbuf` (`BTH5_REC_N` 4096 records,
+  `BTH5_REC_*` events), `bth5_rec_last` handed to the next unit.
+  **`bcsp.c`** — tears down its sysctl nodes on detach; no dead hook.
 - **`netbt/hci_link.c`, `hci_acl_complete()`** — returns the
   completions that matched pending fragments, stops at a PDU with none
   pending; `hci_event.c`, `hci_event_num_compl_pkts()` adds only those
   and caps `hci_num_acl_pkts` at `hci_max_acl_pkts`; `hci_unit.c`,
   `hci_txstall_arm()/_done()/_timeout()` — buffers out with data
-  waiting: wait 8 × the longest recent wait (2–20 s), then disconnect
-  links holding buffers.
+  waiting: wait 8 × the longest recent wait (2–20 s, at least
+  `hci_recovery`; kept waiting while an ACL link pages, up to
+  `HCI_PAGE_MAX` 41 s), then disconnect links holding buffers;
+  `hci_cmd_watch()`/`hci_cmd_timeout()` — command watchdog,
+  clamp(10 × `hci_cmdlat`, 2 s, 10 s), at least `hci_recovery`, then
+  `hci_if->dead`; `hci_enable()` one at a time (`hci_enabling`,
+  `hci_detaching`), `hci_enable_unit()` 5 s per init step,
+  `HCI_INIT_TRIES` 3 resets; `hci_num_cmds(unit, num, answered)`.
+- **`usr.sbin/btattach/btattach.c`** — restart loop on `POLLHUP`
+  (backoff 1 s, doubling within a minute of the last restart, up to
+  64 s), `errors_to_syslog()`, `restart_failed()`, signal handling;
+  bcsp waits for a signal.  **`etc/rc.d/bluetooth`** — `configure`,
+  `/var/run/bluetooth.started`; **`sbin/devpubd/hooks/03-bluetooth`**;
+  `etc/defaults/rc.conf` `devpubd=YES`.
 - **`sys/socketvar.h`, `sbspace()`, `sballoc()`** — two limits: bytes
   (`sb_hiwat`) and storage (`sb_mbmax`, 2 × reservation, at most
   `sb_max`); each mbuf charged `MSIZE` plus its whole cluster;
@@ -975,12 +1040,59 @@ See [CTF](CTF-type-data-for-DTrace).
   responses, General Reject vs Reject, media channel set up once,
   Delay Report in 1/10 ms), `avdtp.c` (`avdtpSendReject()`,
   `avdtpSendGeneralReject()`), `sbc_encode.c` (`size_sndbuf()`,
-  absolute pacing with 60 ms lead and 250 ms resync, `stream_drain()`,
-  RTP timestamps in samples), `readahead.c` (reader thread, growing
+  absolute pacing with 60 ms lead and 250 ms resync, `SEND_WAIT_MS`
+  500 before a stuck link loses a packet, the end padded with silence,
+  `stream_drain()`, RTP timestamps in samples), `readahead.c` (reader thread, growing
   ring).
 - **`usr.sbin/bthcid/client.c`, `lookup_pin()`** — PIN cache entries
   used once and expiring; `config.c`, `lookup_key()`/`save_key()` —
   `/var/db/bthcid.keys`, keyed by local then remote address.
+
+### Raspberry Pi firmware services ([Firmware](Firmware#firmware-as-a-service-the-raspberry-pis-videocore))
+
+- **`arch/arm/broadcom/bcm2835_mbox.c`** — `bcmmbox_request` at raised
+  IPL: buffer from attach, registers directly, bounded wait;
+  `bcmmbox_read` polls there; attaches at pass 2.
+- **`arch/evbarm/rpi/vcprop_subr.c`, `rpi_property`** — requests up to
+  128 bytes on the stack; success by `vcprop_buffer_success_p()` only,
+  not the tag response bit.
+- **`arch/evbarm/rpi/rpi_fw.c`** — `rpifwgpio` (lines from 128,
+  serialized updates; config tags 0x00030043/0x00038043), `rpifwclk`
+  (a stopped clock started at its minimum; M2MC minimum 120 MHz).
+- **`arch/arm/broadcom/bcm2835_cprman.c`** — PWM clock via
+  `VCPROP_CLK_PWM`; **`bcm2835_pwm.c`** applies
+  `assigned-clock-rates` first.
+- **`arch/arm/broadcom/bcmstb_intc.c`** — `brcm,bcm2711-l2-intc`,
+  `brcm,bcm7271-l2-intc`; from OpenBSD (ISC); handlers at `IPL_VM`,
+  non-MP-safe ones under the kernel lock.
+- **`dev/fdt/gpiopoweroff.c`** — `gpio-poweroff` binding, registered as
+  a power controller (last registered asked first).
+- **`arch/arm/broadcom/bcm2838_pcie.c`** — reports a failed VL805
+  firmware-load request.
+- **`dev/fdt/fdt_subr.c`, `fdtbus_get_reg64_cpu()`** — `reg` translated
+  through every `ranges`, whatever `fdtbus_set_decoderegprop` says;
+  used by `external/bsd/drm2/linux/linux_of.c`.
+
+### Other kernel pieces
+
+- **`arch/aarch64/aarch64/kobj_machdep.c`** — relaxes
+  `R_AARCH64_ADR_GOT_PAGE` (to the symbol's page) and
+  `R_AARCH64_LD64_GOT_LO12_NC` (`ldr` → `add` of the low 12 bits);
+  unresolved symbols fail the load
+  ([Booting and kernel modules](Booting-and-kernel-modules#what-loadable-modules-ask-of-the-kernels-symbols)).
+- **`external/bsd/drm2/linux/linux_dma.c`** — `DMA_ATTR_WRITE_COMBINE`
+  on arm: `bus_dmamem_map(..., BUS_DMA_PREFETCHABLE)`, no
+  `set_pages_cache` ([Memory and DMA](Memory-and-DMA#caching-attributes)).
+- **`external/bsd/drm2/linux/linux_pm_runtime.c`** — `RPM_RESUMING` /
+  `RPM_SUSPENDING` around the callbacks, old state on failure;
+  `pm_runtime_suspended()`/`pm_runtime_active()` from the status
+  ([Power management](Power-management#aibsd)).
+- **`external/bsd/drm2/linux/linux_irq.c`** — threaded handlers'
+  workqueue named `irq/<number>-<name>`.
+- **`tools/import/nbimport/meson.py`, `desc.py`** — `Target.carries`
+  for `link_whole` of static libraries (`_carry()`,
+  `_object_archive()`)
+  ([Importing upstream projects](Importing-upstream-projects#meson-introspection-and-ninja)).
 
 ## Rump kernels (`sys/rump`, `lib/librumpuser`)
 

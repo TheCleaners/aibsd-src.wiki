@@ -210,6 +210,16 @@ table, which the boot loader hands over).  Three rules follow.
   the kernel walks the section between the linker-made symbols
   `__start_link_set_<set>` and `__stop_link_set_<set>`.  The entries
   are marked `__used` so the compiler keeps them.
+- **GOT references are relaxed.**  A module has no global offset
+  table, but on aarch64 the compiler reaches a weak symbol through one
+  even when the symbol is defined, as the end of a link set is
+  (`adrp x0, :got:sym; ldr x0, [x0, #:got_lo12:sym]`).  The loader
+  relaxes the pair as the static linker does
+  (`sys/arch/aarch64/aarch64/kobj_machdep.c`): the `adrp`
+  (`R_AARCH64_ADR_GOT_PAGE`) is pointed at the symbol's own page, and
+  the `ldr` (`R_AARCH64_LD64_GOT_LO12_NC`) becomes an `add` of its low
+  twelve bits.  A symbol that did not resolve cannot be relaxed (it
+  would need a GOT entry holding zero) and fails the load.
 - **CTF is made per object.**  Each object is converted
   (`COMPILE_CTFCONVERT` in `sys/conf/Makefile.kern.inc`) and the
   results merged over the linked kernel (`SYSTEM_CTFMERGE`) or module

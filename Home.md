@@ -233,8 +233,12 @@ pointers, to be written out.
       (XZ Embedded, single-call); GPU firmware from linux-firmware per
       what drivers declare (`MODULE_FIRMWARE`), sets, builds without it
     - [Bluetooth over a serial line](Bluetooth-over-a-serial-line):
-      PL011, chip power on open, H4 and H5, netbt buffer credits,
-      socket-buffer accounting, A2DP pacing in bta2dpd, pairing
+      PL011, chip power on open, H4 and H5 (flow control, low power,
+      flight recorder), netbt buffer credits and watchdogs, restarting
+      a stopped controller, socket-buffer accounting, A2DP pacing in
+      bta2dpd, pairing
+    - [Firmware as a service](Firmware#firmware-as-a-service-the-raspberry-pis-videocore):
+      the Raspberry Pi's VideoCore mailbox, its GPIO lines and clocks
 18. **[Exporting state and events](Exporting-state-and-events)** [written]
     - sysctl, drvctl/devpubd, sysmon vs sysfs, uevents, udev
     - [Plan: kernel observability](Plan-kernel-observability) (O1):
@@ -267,7 +271,9 @@ Also in Part III (unnumbered so the numbering below stays stable):
     console display (parking, adoption, `/dev/console` meanwhile);
     virtual terminals by default on x86; at boot, from the firmware's
     framebuffer to DRM (early console, match priorities, probe after
-    root, takeover and give-back); the network console (output as
+    root, takeover and give-back; on platform displays, the console's
+    heir and mirroring); logins that follow the console
+    (`onifconsole`, `kern.consdevs`); the network console (output as
     UDP from the printing context, signed commands, polled USB
     Ethernet in ddb)
 - **[Plan: input and seats](Plan-input-and-seats)** (K3, D2): evdev beside
