@@ -870,9 +870,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/include/drm/bus_dma_hacks.h`, `bus_dmamap_load_pages()`** —
   hand-built segments, zeroed before the address and length are set
   (as in `linux_dma.c` and `linux_virtio_netbsd.c`).
-- **`sys/dev/clk/clk.c`** — `hw.clk`: nodes kept by number and created
-  by full MIB path (sysctl node arrays are reallocated:
-  `sysctl_realloc()`, `SYSCTL_DEFSIZE` in `sys/sysctl.h`).
+- **`sys/kern/kern_sysctl.c`** — `sysctl_createv()` and
+  `sysctl_createv_num()` (the node's number, taken under the tree
+  lock), both on `sysctl_vcreatev()`; `sysctl_realloc()` doubling a
+  child array and freeing the old (`SYSCTL_DEFSIZE` in `sys/sysctl.h`);
+  sysctl(9) on how long a node's address is good.  Model:
+  `tests/models/kern/SysctlNode.tla`.
+- **`sys/dev/clk/clk.c`** — `hw.clk`: numbers from
+  `sysctl_createv_num()`, later nodes created by full MIB path.
 - **`drm2/include/linux/dma-mapping.h`, `drm2/linux/linux_dma.c`** —
   the DMA API on bus_dma, per Linux `struct device` (`dev->dma_nb`, set
   up by `linux_pci.c`): masks → tags, single and sg mappings, coherent
@@ -955,7 +960,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
-  `dma/FreshPage.tla` and their `.cfg` files,
+  `dma/FreshPage.tla`, `kern/SysctlNode.tla` and their `.cfg` files,
   `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,
   README.
 - **`sys/arch/x86/x86/bus_dma.c`, `_bus_dmamem_alloc_range()`** —

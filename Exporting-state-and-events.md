@@ -16,25 +16,36 @@ attach with `sysctl_createv()` (keeping a log to tear them down) and
 destroys them at detach (`sysctl_teardown()`).  Per-device tunables
 usually live under `hw.<device>`.
 
-*Node pointers are not stable.*  A node's children are one array,
-`SYSCTL_DEFSIZE` (8) entries at first, which `sysctl_realloc()`
-replaces by one twice the size when it fills, freeing the old one.
-The node pointer `sysctl_createv()` returns through its `rnode`
-argument is therefore good only until the parent gains enough further
-children.  Code that creates nodes later -- a driver whose clocks or
-sensors attach on first use, long after boot -- keeps the node's
-**number** (`sysctl_num`) instead and creates the later nodes by their
-full MIB path from the root (`CTL_HW, num, ..., CTL_CREATE`).  clk(9)'s
-`hw.clk` tree does this (`dev/clk/clk.c`).  Passing a stale pointer
-creates a node under freed memory: if the memory was reused the
-creation fails ("rnode ... wrong version"), if not, a stale copy of the
-parent is modified.  Even the idiom of reading `node->sysctl_num` at
-once from the returned pointer is not quite safe: `sysctl_createv()`
-hands the pointer back after it has dropped the tree lock, so a
-sibling's creation that moves the array can come in between.  The
-window is a few instructions, every driver that uses the idiom has
-it, and closing it needs the creation call itself to hand back the
-number ([Backlog](Backlog#netbsd-core-changes)).
+*Node addresses are not stable; node numbers are.*  A node's children
+are one array, `SYSCTL_DEFSIZE` (8) entries at first, which
+`sysctl_realloc()` replaces by one twice the size when it fills,
+freeing the old one: every child then has a new address.
+`sysctl_createv()` hands back the new node's address (its `cnode`
+argument) after it has given up the tree lock, so that address is good
+only until the parent gains enough further children -- which may be
+before the caller has looked at it.  sysctl(9) says so.
+
+- **Building a small subtree in one go at attach**, passing each new
+  node as the `rnode` of the next call, is fine: the address is used
+  at once and not kept.
+- **When a subsystem will add nodes below this one later** -- a
+  driver whose clocks or sensors attach on first use, long after
+  boot -- it calls **`sysctl_createv_num(log, cflags, rnode, &num,
+  ...)`**: the same call, with the new node's number stored through a
+  pointer, taken while the tree is locked.  It keeps the number and
+  later names the parent by its full path from the root (`CTL_HW, num,
+  ..., CTL_CREATE`).  clk(9)'s `hw.clk` tree does this
+  (`dev/clk/clk.c`).
+- Reading `node->sysctl_num` from the address after `sysctl_createv()`
+  has returned has a window of a few instructions in which a sibling's
+  creation can move the array; a kept address is wrong as soon as a
+  sibling arrives.  A stale address passed as `rnode` creates a node
+  under freed memory: the creation fails ("rnode ... wrong version")
+  if the memory no longer looks like the node, and otherwise a stale
+  copy of the parent is modified.
+
+`tests/models/kern/SysctlNode.tla` checks the rule
+([Models of kernel protocols](Models-of-kernel-protocols)).
 
 *Names programs parse.*  Some sysctl strings are read by programs,
 not just people, and their format is an interface.  `hw.model` is the

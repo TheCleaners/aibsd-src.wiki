@@ -18,6 +18,7 @@ describe.  Nothing there is built or installed.
 | `uvm/PoolDrain.tla` | `uvm_pool_drain_all()` and the page daemon's pool drain thread (`uvmpd_pool_drain_thread`) | nobody is told "drained" without a whole drain begun after the request (Covered); what the thread publishes never runs ahead of what was asked (Bounded); without timeouts every requester is answered "drained", so no wakeup is lost and nothing deadlocks; with the bounded wait every requester is still answered (Answered) |
 | `uvm/ContigSpare.tla` | the pages a contiguous request sets aside while it waits for memory: `uvm_pglistalloc_contig`, `uvm_contig_take`, the turns, the use `uvm_page_relocate` makes of a page set aside ([Contiguous physical memory](Contiguous-physical-memory#waiting-for-memory-pages-set-aside)) | see below |
 | `dma/FreshPage.tla` | a new buffer page between its zero-fill through the cached direct map, the sync when the buffer is mapped for a device, the program's stores through an uncached mapping, and the CPU writing dirty lines back at any time ([Memory and DMA](Memory-and-DMA#why-a-skipped-sync-loses-data-on-a-non-coherent-device)) | see below |
+| `kern/SysctlNode.tla` | what a subsystem may keep of a sysctl node it created, to add nodes below it later (`kern_sysctl.c`, `dev/clk/clk.c`) | see below |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
 The models of several threads are written in **PlusCal**, the
@@ -71,6 +72,18 @@ loader's choice, `SegmentsZeroed` for the caller's segment storage,
 configuration checks the old loader with a caller that zeroes its
 segments.  It is written in TLA+ directly: there is one thread, and
 the cache.
+
+**What SysctlNode shows.**  Threads each add a child to one parent,
+whose array of children moves (and the old one is freed) as it grows,
+and later name their child again to create nodes below it.  When the
+number comes from the creation call (`sysctl_createv_num`, taken under
+the tree lock), nobody reads a freed array (Live) and each thread
+holds its own child's number (Named).  The two broken ways are
+rejected: the number read from the returned address after the call,
+and the address kept and passed as a later `rnode`.  Written in
+PlusCal; its constants name the code expressions (`Cap`, the first
+array size, 8 in `sysctl_alloc`; `Keep`, which value the caller keeps:
+"num", "read" or "addr").
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared

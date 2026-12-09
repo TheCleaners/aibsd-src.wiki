@@ -621,6 +621,11 @@ the same wrong answer on every run and every port, where it otherwise
 depends on what the memory last held -- often zero, or a value that
 is still valid, which hides the bug.  On 64-bit ports a pointer made
 of either default pattern is not an address, and its use faults.
+Another example: a sysctl parent's freed array of children is filled
+with the freed pattern, so a stale node address reads a version and a
+number made of that pattern and is refused every time ("rnode ...
+wrong version"), not only once the memory has been reused
+([State and events](Exporting-state-and-events#netbsd)).
 
 **Its limit:** code that tests one bit sees the bit as the pattern has
 it, and so takes only one of the two wrong branches.  A second kernel
