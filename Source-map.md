@@ -789,6 +789,19 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `uvm_obj_unwirepages()`: bring an object's pages in and wire them;
   for anonymous objects also marks them dirty and frees their swap
   copy.
+- **`sys/uvm/uvm_pglist.c`** — `uvm_pglistalloc()`: the simple and
+  the contiguous path, the free-run scan (`uvm_pglistalloc_c_ps()`),
+  the aggressive loop (`uvm_pglistalloc_contig_aggressive()`);
+  "uvm contig" event counters, SDT probes `uvm:contig:{request,done}`,
+  `vm.fragmentation` and its paced walker thread (`uvm_frag_thread()`,
+  `uvm_frag_pace()`); `struct uvm_fragstat` in `uvm_extern.h`
+  ([Virtual memory](Virtual-memory#physical-runs-contiguous-allocation)).
+- **`usr.bin/vmstat/vmstat.c`** — `-F`: the free-run table from
+  `vm.fragmentation.stats`.
+- **`tests/modules/contig_tester/`, `tests/modules/t_contig.c`** — a
+  test-only module that fragments each free list on request
+  (`kern.contig_test`), and the test that checks the statistics and
+  prints a baseline.
 - **`sys/uvm/uvm_pdpolicy_clock.c`** — page-queue intents: dequeues are
   batched per CPU and realized later (`uvmpdpol_pagerealize`).
 - **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist

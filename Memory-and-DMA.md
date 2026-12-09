@@ -130,6 +130,9 @@ kmalloc": "contig new" (runs taken from UVM), "contig reused" (runs
 taken from the cache) and "contig fallback" (allocations above a page
 that got kmem memory).  A growing "contig fallback" in real use means
 scattered buffers reach devices, the case that compaction would fix.
+UVM counts every contiguous request itself, and `vmstat -F` shows how
+fragmented free memory is
+([Virtual memory](Virtual-memory#measuring-it)).
 
 **Devices see the segment limit too.**  A run is one segment to a
 device where vmalloc or fallback memory is one per page.  The virtio

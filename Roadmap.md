@@ -949,14 +949,19 @@ its own plan page when it starts.
     - the survey completed with illumos's `page_relocate` and its
       kernel cage (CDDL: a design reference, no code) and with
       DragonFly's contiguous allocation;
-    - **instrumentation**: evcnt(9) counters for each relocation
-      outcome and each refusal reason, pages scanned per success, time
-      per relocation, and the latency of contiguous requests; a
-      fragmentation report through sysctl (free-run sizes per memory
-      segment, without addresses for non-root callers); SDT probe
-      points for dtrace;
-    - a repeatable fragmentation workload as the baseline, measured
-      before any change.
+    - **instrumentation**, in place for contiguous requests
+      ([Virtual memory](Virtual-memory#measuring-it)): evcnt(9)
+      counters per outcome, pages the aggressive loop takes and
+      latency buckets ("uvm contig"); SDT probes `uvm:contig:request`
+      and `:done`; `vm.fragmentation`, free-run histograms per memory
+      segment with no addresses, walked by a paced kernel thread
+      (`vmstat -F`).  The counters for each relocation outcome and
+      refusal reason, pages scanned per success and time per
+      relocation come with (a) itself;
+    - the repeatable fragmentation workload, in place: the
+      `contig_tester` module pins every other page of each free list
+      and `t_contig` prints the baseline
+      ([Virtual memory](Virtual-memory#testing-it-a-module-that-fragments-memory-on-purpose)).
   - **Counter visibility**, for K14's counters and every kernel counter
     after them:
     - aggregate counters are public;

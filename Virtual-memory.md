@@ -215,6 +215,136 @@ Linux shrinkers, through the compat layer -- register hooks that the
 page daemon's pool-drain thread calls when memory is short, after
 `pool(9)` caches have given theirs back (`uvm/uvm_reclaim.c`).
 
+## Physical runs: contiguous allocation
+
+Most allocations want one page, anywhere.  Devices without an IOMMU
+want more: a run of physically contiguous pages, maybe aligned, maybe
+not crossing a boundary, maybe below an address limit (scanout
+buffers, DMA rings, `kmalloc` above a page:
+[Memory and DMA](Memory-and-DMA#runs-above-a-page)).  All of these go
+through `uvm_pglistalloc(size, low, high, alignment, boundary, rlist,
+nsegs, waitok)` (`sys/uvm/uvm_pglist.c`).
+
+**Two paths.**  A request goes to the **contiguous path** when it asks
+for fewer segments than pages (`nsegs < num`), for an alignment other
+than a page, or for a boundary; otherwise it goes to the **simple
+path**, which takes pages one by one within `[low, high)`.  So one page
+with default constraints never reaches the contiguous allocator.
+
+**The contiguous path**, in order:
+
+1. Drain the per-CPU free page caches (`uvm_pgflcache_pause()`), so
+   every free page is on the global free lists where a run can be
+   seen.  This is a cross-call to every CPU, so the path is for thread
+   context only, even when the caller will not wait.
+2. Scan the free lists, segment by segment
+   (`uvm_pglistalloc_c_ps()`), for a free run that meets the
+   constraints, under the free-list lock.
+3. If that fails and the caller may wait, the **aggressive loop**
+   (`uvm_pglistalloc_contig_aggressive()`): allocate pages one at a
+   time with `uvm_pagealloc()`, waiting on the page daemon when none
+   is free (`uvm_wait`), mark each one (`PG_PGLCA`) and look around it
+   for a complete marked run; free all the others when one forms.  It
+   goes on while `uvm_reclaimable()` says the page daemon can still
+   free something (swap not full, or enough file pages).
+
+**What it cannot do is move a page.**  A run is only ever found, never
+made.  One page that stays put (wired kernel memory, a pool page, a
+driver's DMA buffer) spoils every run that crosses it, and the
+aggressive loop can only collect pages that happen to come free.
+Against free lists fragmented by pinned pages it takes all free
+memory, drives the page daemon to evict the page cache, and still
+fails, after more than a second.  Page relocation, which moves an
+in-use page so that a run can be emptied, is the next step
+([Roadmap K14](Roadmap#phase-3--developer-platform-and-buses)).
+
+### Measuring it
+
+**Event counters** (`vmstat -e`, group "uvm contig"), aggregates
+readable by anyone:
+
+| Counter | Counts |
+|---|---|
+| requests | contiguous requests |
+| free run found | served by the free-list scan |
+| aggressive loop succeeded | served by the aggressive loop |
+| aggressive loop pages taken | pages the loop allocated while searching: the pressure it put on the system |
+| failed | requests that got no run |
+| latency under 1 ms, 10 ms, 100 ms, 1 s; 1 s or more | every request, failed ones included |
+
+Latency runs from the cache drain to the answer, sleeps for memory
+included.  **SDT probes** for dtrace carry each request and its
+outcome: `sdt:uvm:contig:request` (pages, alignment, boundary,
+waitok) and `sdt:uvm:contig:done` (error, path, nanoseconds).
+
+**`vm.fragmentation`**: free memory by run length.  `stats` is an
+array of `struct uvm_fragstat` (`uvm_extern.h`), one per physical
+segment: its pages (`uf_npages`), free pages (`uf_nfree`), longest
+free run (`uf_maxrun`), its free list (`uf_freelist`), and
+`uf_runs[32]`, a histogram in which entry *k* counts free runs of
+2<sup>*k*</sup> to 2<sup>*k*+1</sup>−1 pages (the last entry open-ended).
+It holds no addresses, so it is public; anything that would show where
+free runs or pages lie belongs to root, through kauth, by the counter
+visibility rule of [Roadmap K14](Roadmap#phase-3--developer-platform-and-buses).
+`vmstat -F` prints the table with the snapshot's age.
+
+**A statistic anyone may read must not cost in proportion to memory
+per read.**  Counting runs means looking at every page's `PG_FREE`
+flag, a walk proportional to RAM.  So reads never walk; they copy the
+last snapshot, and the walking is done by one kernel thread on terms
+of its own:
+
+- **On demand.**  The thread (`fragwalk`) sleeps until a read finds
+  the snapshot older than `vm.fragmentation.interval` (milliseconds,
+  default 1000); that read returns the old snapshot at once and the
+  next one gets the new.  Only the very first read waits for a walk.
+  `vm.fragmentation.age` says how old the snapshot is (−1 before the
+  first).
+- **Paced by its own run time.**  The walk may use
+  `vm.fragmentation.budget` percent of one CPU (default 1).  After
+  each chunk of 65,536 pages it adds the chunk's CPU time, as the
+  thread's own run time (`addrulwp`: time spent waiting for a CPU does
+  not count), times (100 − budget)/budget to a sleep debt, and sleeps
+  it off once the debt reaches a tick; the debt is capped at a second.
+  However often anyone reads, walking costs at most that share of a
+  CPU.
+- **Time-sharing.**  The thread is a time-sharing kernel thread
+  (`KTHREAD_TS`), so even an unpaced walk leaves user threads the CPU.
+- **Refresh.**  Writing 1 to `vm.fragmentation.refresh` (privileged)
+  asks for an unpaced walk and waits for it; tests use it.
+- **No lock, no hot-path cost.**  The flags are read without the
+  free-list lock: on a busy system the snapshot is approximate, but
+  every free page counted lands in exactly one counted run, so the
+  numbers always add up.  Allocation and free do nothing extra.
+
+### Testing it: a module that fragments memory on purpose
+
+Fragmentation does not happen on cue, so the tests make it
+(`tests/modules/contig_tester/`, `tests/modules/t_contig.c`).  A
+test-only kernel module, `contig_tester`, offers sysctl operations
+under `kern.contig_test`:
+
+- `fragment` = *P*: pin every even-numbered page of *P* percent of
+  **each** free list, highest list first, freeing the odd ones.  It
+  allocates with `uvm_pagealloc_strat(..., UVM_PGA_STRAT_ONLY, list)`
+  so that each list is fragmented; ordinary allocations fragment only
+  the list they prefer, and the small DMA-capable lists would then
+  absorb every request.  It stops short of the free reserves.
+- `alloc` = *N*: one contiguous request of *N* pages (negative: may
+  wait), timed;
+- `release` = 1: free the pinned pages;
+- `result`: what the last operation did (`ok <ns>`, `<errno> <ns>`, or
+  what `fragment` pinned).
+
+t_contig checks that `vm.fragmentation.stats` adds up exactly (the
+free-page count lies within the bounds the run histogram allows, and
+the longest run is no longer than the free pages), that requests are
+counted, and prints a baseline: requests of growing size,
+waiting and not, with half of each free list fragmented.  At
+securelevel 1 modules cannot be loaded after boot, so on such a system
+the tester is listed in `/etc/modules.conf` to load at boot, and the
+test uses a tester that is already loaded.
+
 ## Swap
 
 Swap is the backing store of anonymous memory: partitions or files
