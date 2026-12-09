@@ -386,7 +386,14 @@ Also in Part III (unnumbered so the numbering below stays stable):
     - Stress tests that exercise their path; event counters
     - Real hardware booted diskless: shared system, per-machine
       overlays, SSH first, clean boots
-31. **What each kind of test finds** [written]
+31. **[Models of kernel protocols](Models-of-kernel-protocols)** [written]
+    - Small PlusCal/TLA+ models checked exhaustively (`tests/models`):
+      the pool drain handshake, a contiguous request's set-aside pages
+    - Keeping a model true to the code: MANIFEST and `check-sync`,
+      invariants asserted in the code, labels and constants named after
+      the code; broken variants that each property must reject; the
+      tool by fit
+32. **What each kind of test finds** [written]
     - Contracts, locking, randomized models, postconditions, stress
       loops, a second kernel, pmap stress, module loading
 

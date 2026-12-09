@@ -12,6 +12,10 @@ aiBSD follows NetBSD's three layers:
 3. **System tests** — boot a freshly built image and run the installed
    test suite in it (what NetBSD's `anita` automates).
 
+Beside them, kernel protocols whose correctness depends on the order
+in which threads act are modelled and checked exhaustively for a few
+threads ([Models of kernel protocols](Models-of-kernel-protocols)).
+
 ## Compile testing while code does not build yet
 
 `sys/external/bsd/drm2/tools/probe` is a temporary, local-only aid

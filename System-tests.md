@@ -26,6 +26,15 @@ marked disposable, so a VM used for interactive work is never wiped.
 A run takes about a minute after the build.  The VM itself is
 described in [Building](Building#the-test-vm).
 
+The run also checks the protocol models: `tests/models/check-sync`
+(has a function a model describes changed?) and `run-models` (the
+model checker over every model;
+[Models of kernel protocols](Models-of-kernel-protocols)).  A second
+stage builds a kernel with the CLOCK-Pro page replacement policy
+(`options PDPOLICY_CLOCKPRO`), which nothing else builds, and runs the
+kernel, module and memory tests on it.  The run builds amd64 with GCC
+only ([Backlog](Backlog#testing)).
+
 ## The dev VM: install once, then copy
 
 Between full runs, a persistent VM keeps its installation, and only

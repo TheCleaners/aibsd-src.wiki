@@ -459,12 +459,50 @@ differently and so answer `uvmpdpol_pageisqueued_p` differently:
 | "queued" | by the pending intent, else the queue flags | only if the page is really on a queue (`clockpro_getq`) |
 | a new page enqueued (`uvm_pageenqueue`) | goes with the active pages unless also deactivated | goes in cold (speculative), by itself |
 
+CLOCK-Pro is Jiang, Chen and Zhang's improvement of CLOCK ("CLOCK-Pro:
+An Effective Improvement of the CLOCK Replacement", USENIX Annual
+Technical Conference 2005): besides the usual hand, it keeps the
+reuse distance of pages in mind -- hot and cold resident pages, and
+non-resident "test" entries for cold pages recently evicted -- so that
+a page referenced once in a scan is evicted before pages in steady
+use.  Its realisation of an intent takes the policy's lock and then
+the page's interlock (the lock order of the victim search), since
+`uvm_pageunlock` hands the intent over after letting go of the page;
+and its victim search releases the policy's lock before going round
+its loop again on a page that has lost its owner or is wired.
+
 So code that enqueues a page and then wants it cold must ask: under
 CLOCK the page counts as queued at once and must be deactivated as
 well; under CLOCK-Pro it does not yet, and a deactivation intent would
 overwrite the enqueue, which is then lost.  Page relocation does
 exactly this check (`uvm_page_relocate`: enqueue, then deactivate only
 if `uvmpdpol_pageisqueued_p` already says queued).
+
+### Running the policies outside the kernel: pdsim
+
+`regress/sys/uvm/pdsim` runs the kernel's own policy files
+(`uvm_pdpolicy_clock.c`, `uvm_pdpolicy_clockpro.c`, built with
+`PDSIM`) over a trace of page references, in a user process, on a
+simulated memory of a given number of pages.  `pdsim.h` stands in for
+the rest of the kernel, for one thread on one CPU, with mutexes that
+record their holder, so the policies' lock assertions are checked as
+they run; `pdsim.c` drives a policy as `uvm_pageunlock`, `uvm_pagefree`
+and the page daemon do, and reports references and page-ins.  It builds
+on any host with any make (its README says how).  It compares the
+policies' choices, not kernels: one page at a time, file pages only,
+no dirty pages, one CPU.  On synthetic traces with 400 pages of
+memory, the page-ins were:
+
+| Trace (synthetic) | CLOCK | CLOCK-Pro |
+|---|---|---|
+| scan | 35209 | 20388 |
+| skew | 38927 | 31279 |
+| loop | 60000 | 24622 |
+| phase | 812 | 1297 |
+
+Since nothing else builds CLOCK-Pro, the pre-push run builds a kernel
+with it as a second stage and runs the kernel, module and memory tests
+on it ([System tests](System-tests#the-automated-run)).
 
 ### Choosing a victim
 
@@ -545,14 +583,17 @@ at the start of each round.
 
 The page daemon frees until free memory reaches `freetarg` (and a pass
 runs on to four times that).  A request that needs more at once than
-the target allows can say so: it adds the pages it needs to
-`uvm_extrapages`.  The daemon's main loop notices the change and
-re-tunes (`uvmpd_tune`), which swaps `uvm_extrapages` to zero and adds
-it to `freetarg`; on the next round the variable has changed again
-(back to zero), so the target is re-tuned to normal.  The raise lasts
-for one pass.  Amap allocation that fails without waiting uses it for
-the memory of its arrays; the contiguous allocator uses it for the
-pages a run needs to move to.
+the target allows can say so through `uvm_extrapages`.  The daemon's
+main loop notices the change and re-tunes (`uvmpd_tune`), which swaps
+`uvm_extrapages` to zero and adds it to `freetarg`; on the next round
+the variable has changed again (back to zero), so the target is
+re-tuned to normal.  The raise lasts for one pass.  Amap allocation
+that fails without waiting adds the memory of its arrays.  The
+contiguous allocator raises it to a **maximum** instead
+(`uvm_contig_want_free`, a compare-and-swap loop): to what the largest
+waiting run still takes beyond the target, not the sum of every
+waiter's wish, since waiters are served one after another from the
+same memory.
 
 ## Faults and mappings
 
@@ -655,7 +696,8 @@ pages and finds idle pool pages among them.
 once, invalidates its cache, and frees every empty page above the
 pool's minimum, whatever its age (`pool_reclaim1(pp, true)`).  While it
 works on a pool it holds two references, dropped afterwards with a
-broadcast on `pool_busy`:
+broadcast on `pool_busy` (`pool_drain_hold` / `pool_drain_rele`, which
+`pool_drain` uses too, for its one pool):
 
 - `pr_refcnt` on the pool: `pool_destroy` waits, under
   `pool_head_lock`, until it is zero before it takes the pool off the
@@ -664,15 +706,27 @@ broadcast on `pool_busy`:
   the same way before taking the cache apart.  A cache already off its
   list is being destroyed, and its pool is skipped.
 
+Both are needed because draining invalidates the cache, which uses the
+cache's per-CPU structures on every CPU, and destroying a cache waits
+for the cache's own reference, frees those structures, and only then
+waits for the pool's: the pool's reference alone would let a cache be
+taken apart under the drain.
+
 **Why it runs in the drain thread.**  Draining runs the pools' drain
 hooks -- the mbuf pools' `mb_drain`, which calls every protocol's
 `pr_drain` and every interface's `if_drain` under the kernel lock --
 and the caches' destructors, and these take locks of their own, which
 an arbitrary caller might already hold.  So `uvm_pool_drain_all()`
 does not drain itself: it asks the page daemon's `pooldrain` thread,
-which holds no lock, and sleeps until that pass is done (a request
-counter and a done counter under `uvmpd_pool_drain_lock`).  It may
-sleep.
+which holds no lock and serves such a request first in its round,
+before the buffer cache and the reclaim hooks (a request counter and a
+done counter under `uvmpd_pool_drain_lock`).  The thread's other work
+takes locks too, so a caller holding one of them could wait for ever;
+the wait is therefore **bounded**, by four times what such waits have
+taken lately (a second the first time; the estimate follows the
+longest recent wait and decays by an eighth on each success), and the
+function **says whether the pools were drained**.  Before the drain
+thread exists it returns false at once.  It may sleep.
 
 **The cost.**  The caches fill again with items on new pages, which
 the pools must allocate as they are used; a pool used from interrupt

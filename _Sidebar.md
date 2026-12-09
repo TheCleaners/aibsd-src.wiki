@@ -60,6 +60,7 @@
 **VI — Testing**
 - [Testing](Testing)
   - [System tests](System-tests)
+  - [Models of kernel protocols](Models-of-kernel-protocols)
 
 **VII — Upstreams**
 - [Working with upstreams](Working-with-upstreams)

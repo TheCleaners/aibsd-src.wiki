@@ -583,6 +583,18 @@ bus_dmamap_unload(dmat, map);
 The `sync` calls are not optional even on cache-coherent machines:
 they are where bounce buffers are copied and barriers issued.
 
+**Where `bus_dmamem_alloc` gets its pages.**  It asks
+`uvm_pglistalloc` for them, with the tag's address range, alignment
+and boundary, and waiting exactly when `BUS_DMA_NOWAIT` is not given
+(`x86/x86/bus_dma.c`).  A request that may wait therefore takes the
+whole contiguous path: free runs, then runs made by relocating movable
+pages, and, when memory is short, the wait path that sets free pages
+aside so that each wait brings it nearer
+([Contiguous physical memory](Contiguous-physical-memory#waiting-for-memory-pages-set-aside)).
+A request with `BUS_DMA_NOWAIT` gets free runs only.  A driver that
+can allocate its buffers where it may sleep gets far more out of a
+fragmented machine than one that allocates them where it may not.
+
 **Linux: the DMA API.**  Everything takes the `struct device`:
 `dma_set_mask_and_coherent(dev, DMA_BIT_MASK(n))` once;
 `dma_alloc_coherent(dev, size, &dma_addr, gfp)` for shared memory;

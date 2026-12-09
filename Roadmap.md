@@ -943,7 +943,12 @@ its own plan page when it starts.
   - **In place**: instrumentation (Step 0 below); page relocation (a)
     for requests that may wait; one unlocked search for every request;
     waiting, searching again and draining the pools by cause, in place
-    of the aggressive loop where pages are relocated.
+    of the aggressive loop where pages are relocated, with pages set
+    aside while a request waits for memory, requests giving way to each
+    other and searching in turns; models of the set-aside pages and of
+    the pool drain handshake ([Models of kernel protocols](Models-of-kernel-protocols)).
+    Its limits are on the [Backlog](Backlog#netbsd-core-changes) (rows
+    33-39).
   - **Next, in this order**:
     1. **A census baseline**: the tester's census gains a "droppable"
        class (pages the page daemon could free outright), and
@@ -1139,6 +1144,18 @@ its own plan page when it starts.
   packets and builds its tool list from the services the machine
   reports, so the kernel parses no JSON.  Needs netcons in the driver
   of each machine it serves (genet(4) next).
+- **H4 A standing watcher**, beside H1's agent rather than a track of
+  its own: a process that follows the system's statistics and running
+  metrics and flags what is anomalous *for this machine*, against
+  baselines it keeps in a store of its own.  Inputs: the per-subsystem
+  event counters and censuses (K14's among them), DTrace with CTF
+  types, envsys(4) sensors.  It acts only through the same typed,
+  allow-listed actions as H1's agent, and reports through the kernel
+  message buffer (O1's event stream) and H2's channels.  Live patching
+  is the far end of its action list, on the kernel code-patching
+  groundwork ([core change 22](Backlog#netbsd-core-changes) for
+  aarch64).  Every invariant proved under Q1 is an exact thing for it
+  to watch at run time.
 - **B1 EFI boot**: an opt-in kernel that is its own EFI program (a
   PE/COFF header and a stub doing efiboot's work, from efiboot's code,
   not Linux's GPL stub), for firmware or another boot manager to start
@@ -1339,7 +1356,14 @@ its own plan page when it starts.
     and memory safety.
   - Order: the specifications and models first (they also document),
     then code-level checking where the code is stable; a change to a
-    proved component carries its proof update.
+    proved component carries its proof update.  The way models are
+    kept in step with the code (`tests/models`: MANIFEST, `check-sync`,
+    invariants asserted in the code) is in place, with the first two
+    models ([Models of kernel protocols](Models-of-kernel-protocols)).
+  - **Inherited code** after aiBSD's own: instrument and model the
+    code that comes from NetBSD as well -- UVM, the locking
+    primitives, driver and protocol state machines -- starting with a
+    sourced survey of how other kernels verify themselves.
 - **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
   to 1.9.9, GPL since 2.0, which as a separate program does not touch
   the system's licensing), platform drivers from OpenBSD's (ISC), the
@@ -1376,8 +1400,16 @@ groundwork with.
 - **R4 V3D**: the kernel driver (`v3ddrm`, ported; its super pages
   wait for K14's contiguous allocation, [Backlog](Backlog#drivers))
   with Mesa's v3d (GL) and v3dv (Vulkan) in G1's Mesa 26, and G5's
-  real-hardware testing for Arm GPUs.  vc4's KMS is in place.
-  Contiguous buffers for both come from K14 (f).
+  real-hardware testing for Arm GPUs.  As it stands: vc4 drives the
+  display, and its buffers already come through K14's waiting
+  contiguous path; `v3ddrm` is built and has not run on hardware;
+  Mesa's aarch64 configuration has no v3d, vc4 or kmsro drivers yet
+  (its driver list is the x86 one); buffer sharing by dma-buf has only
+  run within one device.  Next, in this order: per-size statistics of
+  contiguous requests (`vm.contig.stats`, shown by `vmstat -F`); the
+  first load of `v3ddrm` on hardware; Mesa's drivers for aarch64;
+  dma-buf between vc4 and v3d; then an EGL/GBM program, and X with
+  glamor.
 - **R5 Audio**: HDMI audio through vc4's HDMI block, on M2's bridge to
   audio(4) ([core change 7](Backlog#netbsd-core-changes)), in place
   of the firmware's audio path; the analogue headphone output on

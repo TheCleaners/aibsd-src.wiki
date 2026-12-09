@@ -801,13 +801,19 @@ marked **(gotcha)** caused a bug or a wasted hour.
   candidate's end); `uvm_contig_take_free()` (all bucket locks only to
   re-check and take) and `uvm_contig_take()` (free pages first, the
   up-front memory check, relocation, refusal counted, everything freed
-  on failure); the aggressive loop (`uvm_pglistalloc_contig_aggressive()`)
+  on failure); the wait path: `struct uvm_page_spare` (in
+  `uvm_page.h`), `uvm_contig_spare_add()` / `_trim()` (the cap),
+  tags in `pg->offset` (`UVM_CONTIG_SPARE_TAG`, `_HELD_TAG`,
+  `_FRESH_TAG`; doubled on 32-bit), `uvm_contig_other()` (giving way
+  by tag), `uvm_contig_turn_enter()` / `_exit()` (turns in front of
+  the contig lock), `uvm_contig_want_free()` (`uvm_extrapages` as a
+  maximum); the aggressive loop (`uvm_pglistalloc_contig_aggressive()`)
   where pages are not relocated; "uvm contig" event counters, SDT
   probes `uvm:contig:{request,done}`, `vm.contig.relocate`;
   `vm.fragmentation` and its paced walker thread (`uvm_frag_thread()`,
   `uvm_frag_pace()`); `struct uvm_fragstat` in `uvm_extern.h`
   ([Contiguous physical memory](Contiguous-physical-memory)).
-- **`sys/uvm/uvm_relocate.c`, `uvm_page_relocate()`** — move one page's
+- **`sys/uvm/uvm_relocate.c`, `uvm_page_relocate(pg, spare)`** — move one page's
   contents and identity to a new page: interlock pre-check (kind,
   queued), owner try-lock, re-check, `pmap_page_protect(NONE)`,
   dirtiness from `pmap_is_modified`, `pmap_copy_page`,
@@ -824,19 +830,25 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `pool_drain_all()` (every pool, every empty page, `pr_refcnt` and
   `pc_refcnt` held), `pool_destroy()` and
   `pool_cache_bootstrap_destroy()` waiting on `pool_busy`,
-  `pool_cache_invalidate()`.
+  `pool_drain_hold()` / `pool_drain_rele()` (both references, for
+  `pool_drain` and `pool_drain_all`), `pool_cache_invalidate()`.
 - **`sys/uvm/uvm_pdaemon.c`, `uvm_pool_drain_all()`** — asks the
-  `pooldrain` thread (`uvmpd_pool_drain_thread()`) for a full drain and
-  waits; `uvm_wait_prepare()` / `uvm_wait()` (the ticket);
+  `pooldrain` thread (`uvmpd_pool_drain_thread()`, which serves it
+  first in its round) for a full drain and waits, bounded by four times
+  `uvmpd_pool_drain_all_lat`; returns whether the pools were drained,
+  false before the thread exists; `uvm_wait_prepare()` / `uvm_wait()` (the ticket);
   `uvm_extrapages` in `uvmpd_tune()`.  Results `UVM_RELOC_*` in `uvm_page.h`.
 - **`usr.bin/vmstat/vmstat.c`** — `-F`: the free-run table from
   `vm.fragmentation.stats`.
 - **`tests/modules/contig_tester/`, `tests/modules/t_contig.c`** — a
   test-only module that fragments each free list on request with
   unmovable or movable, pattern-filled pages, fills, starves and
-  squeezes memory, and sweeps, verifies, takes a census and drains
-  pools (`kern.contig_test`); the cases `report`, `counters`,
-  `fragmented`, `straddle`, `relocate`, `relocate_wait`, `unmovable`,
+  squeezes memory, sets up requests that must wait and be served
+  (`served`, `served2`, `served_same`), and sweeps, verifies, profiles
+  what pages would cost to free, takes a census and drains pools
+  (`kern.contig_test`); the cases `report`, `counters`, `fragmented`,
+  `straddle`, `relocate`, `relocate_served`, `relocate_served_two`,
+  `relocate_served_same`, `relocate_wait`, `unmovable`,
   `relocate_anon`, `relocate_file`.
 - **`sys/uvm/uvm_pdpolicy_clock.c`** — page-queue intents: dequeues are
   batched per CPU and realized later (`uvmpdpol_pagerealize`).
@@ -909,6 +921,21 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `pm_dummy_lock` and `uanon` reused (`pmap_ptp_range_set()`): owners
   that are not UVM's; `pmap_pp_remove()` → `pmap_tlb_shootnow()`
   (`x86_tlb.c`), which waits for the other CPUs.
+- **`sys/uvm/uvm_pdpolicy_clockpro.c`** — CLOCK-Pro (`options
+  PDPOLICY_CLOCKPRO`): hot, cold and non-resident test pages;
+  `uvmpdpol_pagerealize()` takes the policy lock, then the page's
+  interlock; `uvmpdpol_pageisqueued_p()` by real queue membership.
+- **`regress/sys/uvm/pdsim/`** — the policies in a user process over a
+  reference trace: `pdsim.h` stands in for the kernel (mutexes that
+  record their holder), `pdsim.c` drives a policy; README.
+- **`tests/models/`** — models of kernel protocols
+  ([Models of kernel protocols](Models-of-kernel-protocols)):
+  `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla` and their `.cfg` files,
+  `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,
+  README.
+- **`sys/arch/x86/x86/bus_dma.c`, `_bus_dmamem_alloc_range()`** —
+  `uvm_pglistalloc` with the tag's range, waiting unless
+  `BUS_DMA_NOWAIT`.
 - **`sys/arch/aarch64/aarch64/cpufunc_asm_armv8.S`** — TLB
   invalidation by broadcast instructions (`tlbi ...is`, `dsb ish`).
 

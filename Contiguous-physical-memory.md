@@ -91,9 +91,8 @@ When no free run fits, a request that may wait has a run made for it:
 the scanner looks for a run in which every page is either free or could
 be moved, takes the free ones, and moves the contents and identities of
 the others elsewhere (`uvm_contig_take`, `sys/uvm/uvm_pglist.c`;
-`uvm_page_relocate`, `sys/uvm/uvm_relocate.c`).  The relocation pass
-holds the contig lock (`uvm_pglistalloc_contig_lock`), so one runs at
-a time.
+`uvm_page_relocate`, `sys/uvm/uvm_relocate.c`).  Relocation passes
+run one at a time, in turns ([below](#between-requests-giving-way-and-turns)).
 
 ### Moving one page: `uvm_page_relocate()`
 
@@ -128,8 +127,11 @@ The steps, for page `pg`:
 5. **Allocate the new page** with `uvm_pagealloc()`, asking for the
    old page's frame colour (`UVM_FLAG_COLORMATCH` with an offset of
    that colour), so a page cached in a given cache colour stays in it
-   where one is free; none at all: `UVM_RELOC_NOMEM`.  Nothing here
-   sleeps for memory.
+   where one is free.  A caller that passes pages it has set aside
+   (`spare`) gets one of those, of whatever colour, when none can be
+   allocated, and for such a caller the allocation is not tried out of
+   the reserve (only while free memory is above `reserve_kernel`).
+   None at all: `UVM_RELOC_NOMEM`.  Nothing here sleeps for memory.
 6. **Unmap the old page everywhere**:
    `pmap_page_protect(pg, VM_PROT_NONE)`.  From here a fault on the
    page waits for the owner's lock and then finds the new page.
@@ -199,63 +201,188 @@ declared once its pmap has been checked and run
 
 ### Taking a run: `uvm_contig_take()`
 
-1. **The free pages first**: under all bucket locks, the run's free
-   pages are taken off the free lists and marked `PG_PGLCA`, so the
-   replacement pages allocated next cannot come from inside the run.
-2. **Enough memory, or nothing**: unless the free memory above the two
-   reserves covers every page that has to move, the run is refused at
-   once, counted as "no memory", before any page has moved.  So no run
-   is half moved and then abandoned for want of memory, and a caller
-   that is a kernel thread -- to which `uvm_pagealloc` gives the kernel
-   reserve automatically -- does not put user pages into that reserve.
-3. **Then each other page is relocated** in turn.  A page reported free
-   since the look is taken from the free list if it still is (up to
-   three tries; a page that keeps changing is counted busy).
+1. **The free pages first**, under all bucket locks: the run's free
+   pages are taken off the free lists, so the replacement pages
+   allocated next cannot come from inside the run.  A page this
+   request has set aside (below) counts as free and is taken too.
+   Another request's page ends the candidate: it is "in use for now".
+2. **The look at free memory**: unless the pages set aside, counted in
+   full, plus the free memory above the two reserves cover every page
+   that still has to move, the run is refused at once, counted as "no
+   memory", before any page has moved.  A run with nothing left to move
+   needs neither.  So no run is half moved for want of memory.
+3. **Then each other page is relocated** in turn, to a newly allocated
+   page or, when none can be had, to one the request set aside.  A
+   page whose owner is locked is tried again at once, twice (the page
+   daemon, looking at the same pages, holds an owner's lock for a
+   moment at a time).  A page reported free since the look is taken
+   from the free list if it still is (up to three tries; a page that
+   keeps changing is counted busy).  A page that another request set
+   aside since the first step is in use for now.
 4. **A page that will not move ends the candidate**: the refusal is
    counted by reason and recorded for the decision below (owner locked
-   or page busy: *transient*; no memory: *nomem*); the pages held so
-   far are freed -- pages already relocated stay in their new places
-   and their old frames go back to the free lists -- and the scan
-   resumes after the refusing page.  No memory ends the whole search:
-   no other candidate will do better.
-5. When every page is held, the run goes to the caller in order.
+   or page busy: *transient*; another request's page: *other*; no
+   memory: *nomem*), and the scan resumes after the refusing page.
+   What becomes of the pages gathered so far depends on why:
+   - **for want of memory** -- or, once the request has been short of
+     memory, for a page in use at that moment -- they are **set aside**
+     (pages already relocated stay in their new places; the frames
+     they left are kept by the request), within the two bounds below;
+   - otherwise they go back to the free lists.
+
+   No memory ends the whole search: no other candidate will do
+   better.
+5. When every page is gathered, the run goes to the caller in order.
+
+## Waiting for memory: pages set aside
+
+A request that may wait and found too little free memory to move a
+run's pages to does not merely wait and look again: what the page
+daemon frees, others take too, and a request that only looked each
+time whether enough was free at once could look for ever.  Instead it
+**keeps what it gets**:
+
+- **Setting pages aside.**  It allocates free pages, while free memory
+  is above the two reserves, into a list of its own (`struct
+  uvm_page_spare`), up to as many as the run has pages.  Relocation
+  takes one of those when it cannot allocate (`uvm_page_relocate(pg,
+  spare)`, of whatever colour).  From then on the request also keeps
+  what it has gathered of a run it cannot finish yet (step 4 above).
+  Nobody takes these pages from under it, so **every wait brings it
+  nearer**.
+- **When it gives up.**  Only when the page daemon has nothing to free
+  (`uvm_reclaimable()` false), when the run needs more than could be
+  freed at all (more than free memory, what is set aside and all
+  pageable pages together, beyond the reserves), or when there is no
+  page daemon yet -- and, if memory was freed since it last tried to
+  set some aside, only after one more search.
+- **Otherwise it waits** for the page daemon (`uvm_wait` on a ticket
+  taken before the round's scans, so a wakeup during the scans is not
+  missed: [the ticket protocol](UVM-internals#waiting-for-memory-the-ticket-protocol)),
+  having raised the daemon's target to what the run still takes
+  (`uvm_contig_want_free`: [UVM internals](UVM-internals#asking-for-more-than-the-target))
+  and given the per-CPU free page caches back to the other CPUs for
+  the wait.
+
+**Two bounds** keep a waiting request from holding too much:
+
+- **The cap**: pages set aside and pages gathered for a run together
+  are never more than the run asked for.  As a run fills, pages set
+  aside elsewhere are freed (`uvm_contig_spare_trim`).  The driver
+  asserts it after every search (`KASSERT(spare.n <= num)`, and the
+  sum where a run is abandoned).
+- **The reserve rule**: the request keeps nothing that it took out of
+  the reserve.  The free pages of a run are taken whatever is left, as
+  any run's are; but when the run is abandoned and its pages would be
+  set aside, those that came off the free lists for it are given back
+  as far as free memory is below `reserve_kernel`, the level an
+  ordinary allocation leaves.  And relocation for a request with pages
+  set aside does not allocate out of the reserve (it allocates only
+  while free memory is above `reserve_kernel`), which a kernel thread,
+  given the reserve automatically by `uvm_pagealloc`, would otherwise
+  take.
+
+Two levels of free memory are in play, and kept apart:
+`reserve_kernel`, where an ordinary allocation stops, and
+`reserve_pagedaemon + reserve_kernel`, the level the request's own
+looks at free memory leave untouched.
+
+### Whose page: marks and tags
+
+A page set aside has no owner and so no offset in one; the request
+uses both fields.  It is marked `PG_PGLCA` and carries a **tag** in
+`pg->offset`: the address of the request's `struct uvm_page_spare`,
+with the low bits saying which kind of page it is:
+
+| Tag | Page |
+|---|---|
+| `UVM_CONTIG_SPARE_TAG` | set aside |
+| `UVM_CONTIG_HELD_TAG` (`| 1`) | gathered for the run being made |
+| `UVM_CONTIG_FRESH_TAG` (`| 3`) | gathered, and came off the free lists for it (the pages the reserve rule may give back) |
+
+The tag is written before the mark, and the mark published with a
+release store, so whoever sees the mark without a lock goes by the tag.
+Several requests may gather pages at once: each takes its own for
+free where they lie in a run; another request's page is a page in use
+for now.  The aggressive loop marks its pages `PG_PGLCA` too, but at
+offset zero, and leaves tagged pages alone.  On 32-bit ports the
+offset is two words and cannot be read at once, so both halves carry
+the tag: a read torn between two values is neither this request's tag
+nor none.
+
+### Between requests: giving way and turns
+
+**Waiting for another request.**  A request that only another
+request's pages kept from a run searches again after a pause that
+doubles each time, up to an eighth of a second, for as long as the
+other is there; the other ends by its own rules.  A candidate that
+also has a page of the kernel's own, which will not move, is not
+waited for.
+
+**Giving way.**  Two requests that each hold pages of the run the
+other is after would wait for each other.  The tags order them: the
+one with the higher tag **gives way** -- it frees everything it has
+set aside, and sets nothing aside again before it has searched without
+meeting the other.
+
+**Turns.**  Requests that relocate search one at a time, in the order
+they come to it (`uvm_contig_turn_enter` / `uvm_contig_turn_exit`: a
+ticket and a condition variable in front of
+`uvm_pglistalloc_contig_lock`); a request that searches again goes to
+the back.  The mutex alone would not do: it is handed to nobody, so a
+request that releases it and takes it again without having slept can
+keep another out for as long as it goes on.  Any order with bounded
+waiting would serve; first come, first served is the simplest, and
+since it is per search, requests that are all active in effect take
+turns.  The trade-off: waiting for a turn lends the request that has
+it no priority, as waiting on a mutex can.
 
 ## When no run is found or made: deciding by the cause
 
 `uvm_pglistalloc_contig` repeats a round until it has a run or a
 reason to stop.  Each round, the scans record why they failed
-(`struct uvm_contig_why`: `nomem`, and the count of candidates lost to
-a page in use just then):
+(`struct uvm_contig_why`: `nomem`, the candidates lost to a page in
+use just then, those lost to another request's pages, and whether this
+request must give way):
 
 1. **A free pass**, unless free memory is down to the two reserves.
    A request that may not wait stops here (the page daemon is kicked).
-2. **A relocation pass**, where pages are relocated
+2. **A relocation pass**, in its turn, where pages are relocated
    (`vm.contig.relocate` and `PMAP_PAGE_PROTECT_SYNC`).
 3. **Then, by the cause**:
-   - **No memory to move pages to**: unless nothing is reclaimable
-     (`uvm_reclaimable()`), wait for the page daemon and search again.
-     The wait tells the daemon how much is wanted (`uvm_extrapages +=
-     num`: it raises the free target for one pass,
-     [UVM internals](UVM-internals#asking-for-more-than-the-target)),
-     gives the per-CPU caches back to the other CPUs for its
-     duration, and uses a ticket taken before the round's scans, so a
-     wakeup that came during the scans is not missed
-     ([the ticket protocol](UVM-internals#waiting-for-memory-the-ticket-protocol)).
-     It gives up after two waits running that leave no more free
-     memory than at the start of their round: others take what the
-     page daemon frees as fast as it frees it.
+   - **Another request in the way**, or this one must give way: give
+     way if so, pause and search again (above).
+   - **No memory to move pages to**: set pages aside and search again;
+     if none can be had, wait for the page daemon or give up (above).
    - **Pages in use at that moment** (owner locked, page busy): one
      tick's pause and search again, as long as each search loses
-     strictly fewer candidates that way than the one before.
+     fewer candidates that way than any before it, or the request has
+     more set aside than it ever had.  Each repeat betters one of the
+     two, so the repeats end.
    - **Otherwise only unmovable pages are in the way.**  Many of them
      are the pools' own, held for items since freed: have every pool
      give back its idle pages (`uvm_pool_drain_all()`,
      [UVM internals](UVM-internals#pools-why-their-memory-comes-back-slowly)),
      once per request, and search again -- but only if the pools hold
      at least a run's worth (`num` pages) more than when last drained,
-     or than their least since (`uvm_contig_poolfloor`).  Past that,
-     nothing the caller could wait for would help: `ENOMEM`.
-   A wait or a drain resets the transient count.
+     or than their least since (`uvm_contig_poolfloor`).  The wait for
+     the drain is bounded; if the pools were not drained in time, the
+     floor stays as it was.  Past that, nothing the caller could wait
+     for would help: `ENOMEM`.
+   A wait or a drain resets the count of transient losses.  Whatever
+   is still set aside when the request returns is freed.
+
+### What is not isolated while a run is cleared
+
+Nothing reserves a block while a request is clearing it.  Pages a
+request has emptied and then frees -- when it gives way, or when it
+gives a run up before it has ever been short of memory -- go back to
+the general free lists, where any allocation can take them, including
+one that will never move.  A request can thus lose its own work to a
+kernel allocation that lands in the middle of the run.  Grouping
+unmovable allocations into regions of their own, the next step of the
+work ([Roadmap K14](Roadmap#phase-3--developer-platform-and-buses)), is
+what addresses it ([Backlog](Backlog#netbsd-core-changes)).
 
 ### The aggressive loop, where pages are not relocated
 
@@ -330,8 +457,9 @@ readable by anyone:
 | anon pages relocated, anonymous object pages relocated, file pages relocated | pages moved to make runs, by kind |
 | relocation runs abandoned | candidates given up because a page would not move |
 | relocation refused: owner locked, page busy, page wired or loaned, no memory, page not movable | why: one count per abandoned candidate, for the page that ended it ("no memory" includes runs refused up front) |
-| waits for memory to relocate to | waits for the page daemon after a relocation pass ran out of memory |
+| waits for memory to relocate to | waits for the page daemon after a relocation pass ran out of memory and nothing could be set aside |
 | searches repeated: pages in use | rounds repeated after a tick because pages were busy or their owners locked |
+| searches repeated: another request's pages | rounds repeated after a pause because another request's pages were in the way (or this one gave way) |
 | searches repeated: pools drained | rounds repeated after `uvm_pool_drain_all()` |
 | aggressive loop runs | requests that fell through to the aggressive loop (where pages are not relocated) |
 | aggressive loop succeeded | served by the aggressive loop |
@@ -442,6 +570,18 @@ under `kern.contig_test`:
 - `straddle` = *N*: build a free run that begins below the point where
   the search of its segment starts and ends above it, and ask for
   exactly that run without waiting.
+- `served` = *N*: set the conditions for a request that must wait and
+  must then be served: take every free page as a page of an anonymous
+  object, pick a run of them, make those pages movable and give them
+  contents, and ask for that run while a thread takes the first pages
+  the page daemon frees.  Nothing stands in the way but the want of
+  memory.  `served2` does it with two requests at once, each for a run
+  of its own; `served_same` has both ask for the same run, each giving
+  it back at once.  The competing thread stops before a run is given
+  back and reports how many pages of a run it took.
+- `profile` = 1: what each page would cost to free -- nothing (free),
+  dropping a clean file page, moving it, or it cannot be freed -- and,
+  for aligned blocks of nine sizes, the costliest page in each.
 - `census` = *N*: read without locks, what memory holds (free,
   movable, unowned, wired, loaned, busy, not queued) and, for each run
   of *N* pages, the first kind in it that cannot move; *N* = 1 shows
@@ -465,11 +605,20 @@ under `kern.contig_test`:
 | `relocate` | with 90% of each free list held by movable pages, waiting requests of 2 to 1024 pages succeed; a sweep of 16-page runs relocates at least a quarter of the pages held; every page keeps its contents |
 | `relocate_anon` | a process's anonymous memory, placed in the gaps between the held pages and checked and rewritten in a loop while a sweep runs, never reads a wrong value, and the sweep relocates at least an eighth of it |
 | `relocate_file` | a file's pages, written through a shared mapping and synced, read back unchanged after a sweep that relocated at least an eighth of them |
+| `relocate_served` | a waiting request for a run of 64 pages finds memory short (the case fails if that never happens) and is served all the same, and every page of the run is found elsewhere with every word of its contents |
+| `relocate_served_two` | the same with two requests at once, each for a run of its own |
+| `relocate_served_same` | two requests for the same run, which each give back at once: both are served, neither losing to what the other has gathered of it |
 | `relocate_wait` | with a file's clean pages for the page daemon to free, 10% of free memory held as movable pages, every other free page taken and a thread competing for what the daemon frees, a waiting request of 256 pages either succeeds or fails with `ENOMEM` -- both are accepted, since which happens depends on where the movable pages lie and how the page daemon gets on -- and in neither case hangs or costs a page its contents |
 | `unmovable` | with every free list fragmented by unowned pages (`fragment` 100), a waiting request of 4096 pages succeeds or fails without the aggressive loop running: the cause-driven loop gives up instead of taking the system's free memory |
 
 The sweeps ask for runs of 16 pages, which most of the time hold no
-unmovable page ([above](#what-relocation-cannot-do)).  The relocation cases skip where `vm.contig.relocate` is absent
+unmovable page ([above](#what-relocation-cannot-do)).  In the served
+cases, a round in which the competing thread took pages of the run is
+void and repeated (twice at most): a page it takes never moves, so the
+request would be right to fail.  That happens when a request frees
+pages it had emptied, on giving way or on giving a run up before it
+was short of memory ([above](#what-is-not-isolated-while-a-run-is-cleared)).
+The relocation cases skip where `vm.contig.relocate` is absent
 or off.  At securelevel 1 modules cannot be loaded after boot, so on
 such a system the tester is listed in `/etc/modules.conf` to load at
 boot, and the tests use a tester that is already loaded.
@@ -480,6 +629,10 @@ boot, and the tests use a tester that is already loaded.
 >   longest free run and free runs by length.
 > - `vmstat -e | grep 'uvm contig'`: requests, paths, pages relocated
 >   by kind, refusals by reason, failures, latency.
+> - `ps -o wchan` / `top`: a contiguous request waiting for memory
+>   shows `pglcontig`, one pausing to search again for pages in use
+>   `pglretry`, for another request's pages `pglother`, and for its
+>   turn to search `pglturn`; the pool drain wait is `pooldrall`.
 > - `sysctl vm.contig.relocate`: whether pages are relocated (read-only
 >   off where the port has not declared its pmap fit).
 > - `sysctl vm.fragmentation`: the snapshot's age and the tunables;

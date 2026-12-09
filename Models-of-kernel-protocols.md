@@ -1,0 +1,134 @@
+# Models of kernel protocols
+
+*Part VI of the [system development guide](Home).*
+
+Some kernel code is right or wrong only by the order in which threads
+do things: a handshake between a requester and a worker thread, a set
+of requests that share pages and locks.  A test shows that the runs it
+happened to make came out right.  A **model** shows it for every order
+the model allows: a small description of the protocol, checked
+exhaustively by a model checker for a few threads and a few pages.
+`tests/models` holds such models, kept in step with the code they
+describe.  Nothing there is built or installed.
+
+## What is there
+
+| Model | Describes | Shows |
+|---|---|---|
+| `uvm/PoolDrain.tla` | `uvm_pool_drain_all()` and the page daemon's pool drain thread (`uvmpd_pool_drain_thread`) | nobody is told "drained" without a whole drain begun after the request (Covered); what the thread publishes never runs ahead of what was asked (Bounded); without timeouts every requester is answered "drained", so no wakeup is lost and nothing deadlocks; with the bounded wait every requester is still answered (Answered) |
+| `uvm/ContigSpare.tla` | the pages a contiguous request sets aside while it waits for memory: `uvm_pglistalloc_contig`, `uvm_contig_take`, the turns, the use `uvm_page_relocate` makes of a page set aside ([Contiguous physical memory](Contiguous-physical-memory#waiting-for-memory-pages-set-aside)) | see below |
+
+Both are written in **PlusCal**, the algorithm language that
+translates to TLA+, in a comment at the top of the file, with the
+translation below it; **TLC** checks them.
+
+**What ContigSpare shows.**  Memory is a few pages cut into candidate
+runs; others allocate and free pages, movable or not, in any order;
+several requests search, move pages, set pages aside and wait, in any
+order, and a wait may return at any time.  For every such run:
+
+- **Cap**: a request never has more pages than the run it asked for,
+  set aside and gathered together, but for a moment under the lock.
+- **The reserve rule**: a request keeps no page of an abandoned run
+  that it took off the free lists while that left free memory below
+  the reserve (asserted at the step that abandons a run).
+- **OneAtATime**: pages are gathered for a run only under the lock.
+- **Whole**: a request that is served has one whole candidate run,
+  every page of which it gathered itself.
+- **NoLeak**: a request that has returned has nothing set aside.
+- **GaveWay**: a request that met a page of a request with a lower tag
+  has nothing set aside from then until it searches again.
+- A request does not give up over pages that cannot move after a
+  search in which a candidate had nothing against it but another
+  request's pages (asserted at the step that reads what the search
+  found); and it does not wait for another request over a candidate
+  that also has such a page.
+
+And where nothing is in the requests' way but each other (the `quiet`
+and `same` configurations), assuming only weak fairness -- a thread
+that can run does -- **every request returns**: none waits for another
+for ever, none searches for ever, none is kept from searching, also
+when all of them are after the same run.  That rests on giving way and
+on the order of the turns, and on nothing else.  With enough memory
+for all of them at once, every request is also served; that takes a
+larger configuration, run by hand.  Not shown: that a request is
+served in the end while others keep allocating, which would need a
+statement of how fair the others are to it.
+
+## Keeping a model true to the code
+
+A model that no longer describes the code proves nothing about it.
+Three things hold the two together:
+
+1. **`MANIFEST`** names the functions each model describes and records
+   the SHA-256 of each function's text (from the line before the name,
+   as style(9) writes definitions, to the closing brace).
+   **`check-sync`** fails when one has changed since the model was last
+   checked against it.  Then the change is read, the model brought in
+   line and run, and the new text recorded with `check-sync -u`; a
+   change that leaves the model's steps as they are (a comment, a
+   counter) needs only the last step.
+2. **Invariants are asserted in the code** where they can be
+   (`KASSERT`), under the same names in a comment where they cannot, so
+   the kernel's own tests exercise the same claims.  ContigSpare's cap
+   is a `KASSERT` in the driver; PoolDrain's two invariants are
+   asserted in the drain thread.
+3. **The model's labels follow the code's steps**, and its header says
+   which label is which step.  Each constant names the expression in
+   the code it stands for; where the code tells two values apart (two
+   reserve levels, two timeouts), so does the model.
+
+**Where the model is not the code** is listed in its header.  For
+ContigSpare: candidate runs do not overlap (the code's do); the
+unlocked look at a candidate and the taking of its pages are one step;
+the unlocked look sees a page as it is (the code can see a page just
+allocated before it has an owner); the aggressive loop is absent.  Each
+such line is a place where a fault could hide from the model, and a
+reason for a test or an assertion there.
+
+**`run-models`** runs TLC over every configuration beside a model
+(`Model_variant.cfg` is a second run of `Model.tla`).  The pre-push run
+does both, `check-sync` and `run-models`
+([System tests](System-tests#the-automated-run)).
+
+## Rules for writing one
+
+- **Small configurations.**  A few pages and two threads show what
+  more would; the whole suite is to take a few minutes, since it runs
+  before every push.  A configuration that needs longer is run by hand
+  when the model changes and is not kept in the tree.  A second small
+  configuration with other numbers costs less than one large one.
+- **Model the steps at which other threads can see a change**: each
+  lock taken and released, each sleep and wakeup, each published
+  value.  Ghost variables hold what a property needs to say and the
+  code does not keep.
+- **Make sure each property can fail.**  For each property, keep a
+  deliberately broken variant of the model that the property must
+  reject: nobody gives way; a request gives way but takes the pages
+  back at once; no turns; a wakeup left out; the wrong value
+  published.  A property that a broken variant passes is not testing
+  what one thinks it tests.  These variants are kept outside the tree.
+
+## The right tool for each part
+
+- **Interleavings** -- who can do what in which order -- in TLA+ (or
+  PlusCal), as here.
+- **C arithmetic and memory safety** of a small function in a bounded
+  model checker over the C itself (CBMC and the like).
+- **Behaviour over time** -- how well a policy does, not whether it is
+  right -- in a simulator running the kernel's own code, as
+  [pdsim](UVM-internals#running-the-policies-outside-the-kernel-pdsim)
+  does for page replacement.
+- **The rest by assertion** at run time, in the kernel, and by tests
+  on real kernels.
+
+The three kinds of evidence -- a model, tests on real kernels, and a
+careful reading of the code -- each find faults that the other two do
+not, and are used together: the model for every order of a few
+threads, the tests for the real code with its real timing and sizes,
+the reading for what neither was set up to look at.
+
+## See also
+
+[Roadmap Q1](Roadmap#phase-4--depth) (verified cores: what is to be
+modelled and proved next), `tests/models/README`.
