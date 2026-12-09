@@ -322,13 +322,14 @@ The order follows from a few hard dependencies:
 - **Wi-Fi security** (N4, N5): WPA3 needs protected management frames
   in net80211 for every driver, and firmware from F4's sources where
   the chip offloads SAE.
-- **Recovery** (H1) needs the panic log, CTF for every kernel object,
+- **Recovery** (H1) needs the panic log, CTF for every kernel object
+  (from either compiler),
   and netcons (done).
 - **The installer assistant** (H3) needs the local engine of H1's
   agent stages, D4's speech path (output and recognition) and the
   storage probing of I1, I3 and I4.
-- **Kernel observability** (O1) needs CTF for every kernel object
-  (T4) for its event types, and K9's first layer for accurate
+- **Kernel observability** (O1) needs CTF for every kernel object,
+  from either compiler (T4), for its event types, and K9's first layer for accurate
   profiles; K13, H2 and H1 read its stream.
 - **The netcons command layer** (H2) is H1's transport: structured ddb
   arrives through it; its `dmesg` service reads K13's interface.
@@ -346,7 +347,8 @@ The order follows from a few hard dependencies:
   and the signal and unwinding fixes of T1's step 3; their test suites
   run with F2's machinery.
 - **LTO** (T4) needs T1's lld or T2's GCC, and CTF made from linked
-  binaries; full CFI (T5) needs LTO.
+  binaries (on the clang path, a converter that takes clang's DWARF:
+  [Backlog](Backlog#build-tooling)); full CFI (T5) needs LTO.
 
 ## Phases
 
@@ -407,7 +409,9 @@ its own plan page when it starts.
   and F1: generated glue; clang, lld, LLVM binutils,
   compiler-rt (one builtins library for both compilers), libunwind,
   libc++ on libc++abi with a futex wait backend (offered upstream).
-  Base builds with either compiler ([plan](Plan-LLVM-23)).
+  Base builds with either compiler (the kernel not yet:
+  [Backlog core change 32](Backlog#netbsd-core-changes))
+  ([plan](Plan-LLVM-23)).
 - **T2 GCC 16**, as first-class as LLVM and alongside it: import
   mechanized like the others, with the wider component set (libatomic,
   libgccjit, OpenMP offload).  GCC 15 made C23 the default and GCC 16
@@ -449,7 +453,11 @@ its own plan page when it starts.
   (versioned install, registration); the tool and the GCC side with
   T2.
 - **T8 Kernel languages** ([plan](Plan-kernel-languages)): the
-  standards baseline is what both GCC 16 and LLVM 23 implement.  Kernel
+  standards baseline is what both GCC 16 and LLVM 23 implement, so the
+  experiment needs a clang-built kernel and CTF conversion of clang's
+  output first ([Backlog](Backlog#netbsd-core-changes) core change 32
+  and [ctfconvert on clang's DWARF](Backlog#build-tooling)), its C++
+  type information riding on CTF.  Kernel
   C moves to C23 with the switch to those compilers (`typeof`,
   `constexpr`, `nullptr`, the `cleanup` attribute for lock guards).
   Kernel C++ is an experiment first: C++23 minus a ban list

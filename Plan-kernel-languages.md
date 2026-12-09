@@ -172,7 +172,9 @@ failures; expected errors travel as `std::expected`.
    and clang stay equal.  It adds no code or data beyond the CTF that
    already ships; lookups are cached per vtable and kept off hot paths.
 
-To verify: how ctfconvert handles C++ DWARF today.
+To verify: how ctfconvert handles C++ DWARF today.  Before that, the
+converter does not yet take all of clang 23's C DWARF
+([Backlog](Backlog#build-tooling)), which comes first.
 
 **Measured within the experiment**: the same subsystem built with and
 without exceptions, comparing code and unwind-table size, the latency

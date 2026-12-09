@@ -236,9 +236,13 @@ does and why:
 - **Version 3** throughout the library: read both versions, build and
   write version 3 ([Formats](#formats-and-their-limits)); a merge's
   type map holds 32-bit IDs.
-- **DWARF 5** is converted (GCC 11 and later, Clang 14 and later
-  write it by default); a compilation unit the converter cannot take
-  fails the file with its reason.
+- **DWARF 5** (GCC 11 and later, Clang 14 and later write it by
+  default): GCC's is converted, verified across the kernel builds
+  (amd64, aarch64, i386, armv7).  With clang 23 most kernel objects
+  convert, DWARF 5 forms included, but about one in six does not
+  (mostly "failed to get die from offset N"); the cause is open
+  ([Backlog](Backlog#build-tooling)).  A compilation unit the converter
+  cannot take fails the file with its reason.
 - **Command lines NetBSD's build uses**: `-g` keeps DWARF, otherwise
   the `.debug*` sections are stripped after conversion (illumos always
   keeps them, and its `ctfmerge` ignores `-g`); `ctfconvert -o` writes
