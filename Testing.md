@@ -78,12 +78,31 @@ armv7 together cover most of the differences that matter:
   whether the macro is even defined.
 - **Headers per port.**  `<machine/...>` differs, and a declaration
   that one port's headers pull in by accident is missing on another.
+  On 32-bit Arm `<sys/cpu.h>` reaches `<arm/armreg.h>`, which uses
+  `bool` and `uint32_t` without including what defines them: a file
+  there includes `<sys/param.h>` or `<sys/types.h>` before
+  `<sys/cpu.h>` ([Backlog](Backlog#netbsd-core-changes)).
 
 A kernel build directory belongs to the configuration it was made
 from.  When files are removed from the tree, or a configuration file is
 deleted, an old build directory still lists the old files and fails on
 them.  Rerun `config` before trusting a failure from a build
 directory that has not been reconfigured since the tree changed.
+
+## Timeouts, process groups and timeout(1)
+
+Test harnesses bound commands with timeout(1).  Without `-f`, timeout
+makes itself a process group leader and signals that group when the
+time is up.  POSIX.1-2024 requires the command itself to be signalled
+in every case; the group is the way to reach further processes.  A
+command that leaves the group -- a server that makes a process group or
+a session of its own, as the X server does -- is not reached through
+it.  aiBSD's timeout therefore also signals the command directly when
+it is no longer in timeout's group (`send_signal`,
+`usr.bin/timeout/timeout.c`); otherwise such a command runs on and
+timeout never returns.  `tests/usr.bin/timeout` (`t_timeout`: `expires`,
+`own_group`, with the helper `h_newpgrp`, with and without `-f`)
+checks it.
 
 ## Unit tests in a rump kernel
 

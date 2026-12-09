@@ -660,6 +660,15 @@ enters an uncached mapping of a managed page, so the DMA sync is the
 only place this happens.  `tests/models/dma/FreshPage.tla` models it
 ([Models of kernel protocols](Models-of-kernel-protocols)).
 
+The model, and the drivers it fits, assume that **the program writes
+only after the buffer was mapped for the device** -- the order of a
+driver that takes a buffer's table once at creation and keeps it for
+the buffer's lifetime.  A driver that maps for the device lazily,
+after the program has written, is outside it: the sync at that point
+would write the cached zeros over the program's data, so the cache
+must be cleaned before the uncached mapping is entered
+([Backlog](Backlog#netbsd-core-changes)).
+
 **How to tell.**  A device that reads wrong memory only for freshly
 created buffers, at random, while long-lived buffers work, points at
 the cache state of new pages, not at the device.  Read the same bytes,

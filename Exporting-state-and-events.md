@@ -39,7 +39,13 @@ before the caller has looked at it.  sysctl(9) says so.
 - Reading `node->sysctl_num` from the address after `sysctl_createv()`
   has returned has a window of a few instructions in which a sibling's
   creation can move the array; a kept address is wrong as soon as a
-  sibling arrives.  A stale address passed as `rnode` creates a node
+  sibling arrives.  Growth is not the only move: the array is kept in
+  the order of the node numbers, so its elements shift when a sibling
+  with a lower number is created or destroyed, and an address kept
+  across that names a neighbour.  Numbers from `CTL_CREATE` come from
+  a counter that only rises, so later dynamic nodes land behind the
+  others, and fixed numbers are all lower.  A node's number never
+  changes.  A stale address passed as `rnode` creates a node
   under freed memory: the creation fails ("rnode ... wrong version")
   if the memory no longer looks like the node, and otherwise a stale
   copy of the parent is modified.
@@ -169,7 +175,9 @@ compositors listen for to reconfigure displays.
   `platform:<path of the node> compatible=<the node's compatible
   strings, separated by spaces>` (the list walked within the
   property's length; spaces, because each compatible string has a
-  comma of its own), readable by anyone like its PCI counterpart.
+  comma of its own; whole, non-empty strings only: one that does not
+  fit the buffer is left out with all after it, never cut; libdrm
+  takes runs of spaces as one separator), readable by anyone like its PCI counterpart.
   libdrm's NetBSD code makes a platform device of it, which is what
   lets Mesa pair a display-only device with a separate 3D core
   ([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core)).

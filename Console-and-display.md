@@ -436,12 +436,22 @@ PCI match if there is one, then `modesetting`, then `wsfb`) and probes
 them all.  On a PCI or platform device the first driver that claims
 the device shuts the others out.  A display controller that comes from
 the device tree is on neither bus; it is claimed with a *framebuffer
-slot* (`xf86ClaimFbSlot`, `xf86fbBus.c`).  In aiBSD's server a
-framebuffer slot claimed by one driver of the built-in configuration
-is refused to another driver of it; explicit configurations are
-untouched.  Without that rule, `modesetting` and `wsfb` both took the
-same display as screens 0 and 1, and a failure of the second screen
-ended the server though the first was running.
+slot* (`xf86ClaimFbSlot`, `xf86fbBus.c`), which does not shut anyone
+out, so `modesetting` and `wsfb` would both take the same display as
+screens 0 and 1, and a failure of the second would end the server
+though the first was running.  aiBSD's server decides after PreInit
+instead: of the built-in configuration's screens that sit on
+framebuffer slots, the first whose PreInit succeeds is kept, PreInit
+is not called for the later ones, and they are deleted with the
+unconfigured screens (the PreInit loop of `InitOutput`, `xf86Init.c`,
+with `xf86ScreenIsBuiltinFb`).  Refusing the second claim at probe
+time would not do: every driver's Probe runs before any PreInit, so
+the fallback would be lost exactly when the first driver fails in
+PreInit.  Explicit configurations are untouched.
+
+**The server leaves the process group it was started in** and makes
+its own, so anything that stops it by signalling a process group
+misses it ([Testing](Testing#timeouts-process-groups-and-timeout1)).
 
 **A graphics mode outlives its program.**  A screen that a program has
 put into `WSDISPLAYIO_MODE_DUMBFB` (or `MAPPED`) stays in that mode when

@@ -70,7 +70,9 @@ name the code expressions they stand for (`TrustCallerFlag` for the
 loader's choice, `SegmentsZeroed` for the caller's segment storage,
 `SyncAtMap` for `(attrs & DMA_ATTR_SKIP_CPU_SYNC) == 0`); a second
 configuration checks the old loader with a caller that zeroes its
-segments.  It is written in TLA+ directly: there is one thread, and
+segments.  It assumes the program writes only after the buffer was
+mapped for the device.  `MANIFEST` ties it to both raw loaders, arm's
+and riscv's.  It is written in TLA+ directly: there is one thread, and
 the cache.
 
 **What SysctlNode shows.**  Threads each add a child to one parent,

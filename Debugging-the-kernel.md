@@ -620,7 +620,8 @@ A read of a field that was never set, or of freed memory, then gives
 the same wrong answer on every run and every port, where it otherwise
 depends on what the memory last held -- often zero, or a value that
 is still valid, which hides the bug.  On 64-bit ports a pointer made
-of either default pattern is not an address, and its use faults.
+of either default pattern is not an address, and its use faults; on a
+32-bit port it can be a mapped kernel address.
 Another example: a sysctl parent's freed array of children is filled
 with the freed pattern, so a stale node address reads a version and a
 number made of that pattern and is refused every time ("rnode ...

@@ -526,11 +526,18 @@ force-includes it.  NetBSD's stays reachable as `file_t`.
   `file_t` of its own that leads to the Linux file and holds one
   reference to it, and the Linux file counts them (`f_bsdfiles`).  No
   descriptor ever looks at another descriptor's `file_t`, so a
-  concurrent last close of the other cannot be raced with.  What Linux
-  keeps in its file is shared -- position, private data, the release
-  at the last reference -- while the non-blocking flag is each
-  descriptor's own and is copied into the Linux file before each read
-  and write.  One `file_t` cannot be shared the way `dup` shares it: a
+  concurrent last close of the other cannot be raced with.  Shared:
+  the private data, the release at the last reference, and the
+  identity (`fget` gives the same file).  Per descriptor here, although
+  Linux keeps them once in the file: the offset that read and write
+  work at, and the non-blocking flag (a new descriptor starts with the
+  flag as the file has it at that moment; it is copied into the file
+  before each read and write).  Seeks on two descriptors both write the
+  file's position.  None of this shows while the only files installed
+  twice are dma-bufs, which have no read or write and whose seek only
+  tells the size; a file with read or write installed twice needs the
+  offset and the flag in one place first
+  ([Backlog](Backlog#compat-layer-gaps)).  One `file_t` cannot be shared the way `dup` shares it: a
   `file_t` whose count has reached zero is on its way out before its
   close operation runs, and there is no way to take a reference only
   if it is still alive.  What keeps PRIME correct: `fget()` on either

@@ -961,11 +961,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
   gets its own `file_t` holding one reference to the Linux file, which
   counts them (`f_bsdfiles` in `include/linux/fs.h`); the non-blocking
   flag copied per read and write.
-- **xsrc `external/mit/xorg-server/dist/hw/xfree86/common/xf86fbBus.c`,
-  `xf86ClaimFbSlot()`** — a framebuffer slot of the built-in
-  configuration refused to a second driver; **`xf86AutoConfig.c`** —
-  the NetBSD list of candidate drivers (PCI match, `modesetting`,
-  `wsfb`).
+- **xsrc `external/mit/xorg-server/dist/hw/xfree86/common/xf86Init.c`,
+  `InitOutput()`** — of the built-in configuration's screens on
+  framebuffer slots, the first whose PreInit succeeds is kept
+  (`xf86ScreenIsBuiltinFb()`); **`xf86AutoConfig.c`** — the NetBSD list
+  of candidate drivers (PCI match, `modesetting`, `wsfb`).
+- **`usr.bin/timeout/timeout.c`, `send_signal()`** — the group, and the
+  command directly when it has left the group; test
+  `tests/usr.bin/timeout` (`t_timeout`, `h_newpgrp`).
 - **xsrc `external/mit/libdrm/dist/xf86drm.c`, `drm_netbsd_ofinfo()`**
   — a non-PCI DRM device as a platform device from
   `hw.drm2.ofinfo.<minor>` (path, compatible list), used by
