@@ -840,6 +840,19 @@ tests need a BSD make (`bmake`, `nbmake`, `$BMAKE` or
 
 ## Not handled yet
 
+- **Objects whose flags changed.**  An object file does not depend on
+  the Makefile that holds its flags, so when a regeneration of the
+  generated Makefiles (Mesa's, for one) changes only `-D` flags, make
+  keeps the old object.  Mesa's list of render-only drivers that a
+  display-only device may be paired with is built from `-DGALLIUM_*`
+  flags: with a stale object the list is empty and the pairing
+  silently does nothing.  Until the build handles it: after
+  regenerating, remove objects older than their directory's Makefile
+  (or clean the generated project's object directories) before
+  building ([Backlog](Backlog#build-tooling)).  And `install` keeps a
+  file's build time, so "newer than" does not find what an install
+  changed: compare contents.
+
 - **Generated sources.**  Compiled files that a command makes at build
   time (as opposed to headers) are not carried over by the meson
   reader.  Mesa needs them; they come with the Mesa import (G1).

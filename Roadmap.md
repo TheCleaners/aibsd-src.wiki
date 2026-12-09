@@ -1412,11 +1412,12 @@ groundwork with.
   `v3ddrm` attaches, detaches and attaches again on the Raspberry Pi
   4/400 (the firmware glue opens the 3D core's bus bridge:
   [Firmware](Firmware#firmware-as-a-service-the-raspberry-pis-videocore)).
-  Mesa's aarch64 configuration has no v3d, vc4 or kmsro drivers yet
-  (its driver list is the x86 one), and buffer sharing by dma-buf has
-  only run within one device.  Next, in this order: Mesa's v3d and
-  vc4 (kmsro) drivers for aarch64; dma-buf between vc4 and v3d; an
-  EGL/GBM program without X; then X with glamor.  Real power-down of
+  Mesa's aarch64 build has v3d, vc4 and kmsro, which pairs the
+  display device with the 3D core
+  ([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core)):
+  both nodes give the hardware renderer, and an EGL/GBM program
+  renders on v3d and flips on vc4 at the display's refresh rate
+  without X.  Next: X with glamor on the paired devices.  Real power-down of
   the 3D core is on the [Backlog](Backlog#drivers).
 - **R5 Audio**: HDMI audio through vc4's HDMI block, on M2's bridge to
   audio(4) ([core change 7](Backlog#netbsd-core-changes)), in place

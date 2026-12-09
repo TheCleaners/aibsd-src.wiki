@@ -957,6 +957,15 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/linux/linux_irq.c`, `synchronize_irq()`** — a
   high-priority cross call; **`drm2/linux/linux_platform.c`** — the
   platform device's own DMA mask.
+- **xsrc `external/mit/libdrm/dist/xf86drm.c`, `drm_netbsd_ofinfo()`**
+  — a non-PCI DRM device as a platform device from
+  `hw.drm2.ofinfo.<minor>` (path, compatible list), used by
+  `drmGetDevice2()` / `drmGetDevices2()`.
+- **xsrc Mesa `src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c`,
+  `pipe_loader_get_compatible_render_capable_device_fds()`** and
+  **`src/gallium/winsys/kmsro/drm/kmsro_drm_winsys.c`** — pairing a
+  display-only device with a platform render device (driver list from
+  the `GALLIUM_*` defines), the renderonly object.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,

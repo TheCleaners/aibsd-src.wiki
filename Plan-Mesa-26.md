@@ -130,6 +130,66 @@ shaders; they follow with the Vulkan drivers.
   contexts and blob memory (virgl, venus), timeline syncobjs and the
   dma-buf sync-file calls (Vulkan).
 
+## A display device and a separate 3D core
+
+On the BCM2711 (the Raspberry Pi 4/400) the display controller and the
+3D core are two DRM devices: vc4 is a KMS device without a render node
+(`card0`), v3d a render-only device (`card1` and `renderD128`).  Mesa
+pairs them.
+
+**How a client on the display node gets the 3D core.**  A client that
+opens `card0` asks Mesa for the driver named by the device, `vc4`.
+That driver asks the kernel for the 3D core's identity (a vc4
+`GET_PARAM`), finds none on this display-only device, and hands over
+to **kmsro**, the "KMS render-only" winsys
+(`src/gallium/winsys/kmsro/drm/kmsro_drm_winsys.c`).  kmsro looks for
+the render device
+(`pipe_loader_get_compatible_render_capable_device_fds`,
+`src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c`):
+
+1. the display fd must belong to a **platform** (non-PCI) device;
+2. libdrm's `drmGetDevices2()` is walked for devices that are on the
+   platform bus, have a render node, and whose kernel driver name is
+   one of the render drivers Mesa was built with (the list is made from
+   the `GALLIUM_*` defines; here `v3d`);
+3. the v3d screen is created on that render node with a **renderonly**
+   object holding the display fd.  Buffers that are to be scanned out
+   are allocated by v3d and imported into the display device by PRIME;
+   GBM and EGL hand the display device's handles to `drmModeAddFB2`.
+
+**What the kernel and libdrm provide for it on NetBSD:**
+
+- driver names through `drmGetVersion` (`vc4`, `v3d`);
+- render nodes;
+- the classification of a non-PCI device as a platform device.  The
+  kernel exports `hw.drm2.ofinfo.<minor>` as `platform:<device tree
+  path> compatible=<strings separated by spaces>` -- a space, because
+  each compatible string ("vendor,device") has a comma of its own
+  ([State and events](Exporting-state-and-events#aibsd)).  libdrm's
+  NetBSD code (`drm_netbsd_ofinfo` in `xf86drm.c`) turns that into bus
+  type platform, the path as the device's full name, and the
+  compatible list.
+
+Without the third, Mesa sees no platform device and falls back to
+software rendering through `kms_swrast`, **with no error message**:
+`GL_RENDERER` naming llvmpipe on a display node is the symptom.
+
+**Checking each layer:**
+
+- `drmGetDevices2()` lists both devices as platform devices, with the
+  right nodes;
+- `drmOpenWithType("v3d", NULL, DRM_NODE_RENDER)` succeeds;
+- a system call trace of an EGL program's start shows the vc4
+  `GET_PARAM` failing on the display fd, then a second walk of the
+  device list and an open of the render node.  If the second walk is
+  missing, the pairing code was built with an empty driver list
+  ([Importing](Importing-upstream-projects#not-handled-yet): objects
+  are not rebuilt when only their flags change).
+
+Both nodes give the hardware renderer.  A GBM window surface with
+`GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING` is flipped with
+`drmModePageFlip` at the display's refresh rate, without X.
+
 ## Steps
 
 1. **Meson reader: generated sources** (done).  Generated sources

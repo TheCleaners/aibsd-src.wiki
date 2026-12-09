@@ -167,9 +167,12 @@ compositors listen for to reconfigure displays.
   is not on PCI but has a device tree node (its own or that of the
   device it stands on), `hw.drm2.ofinfo.<minor>` gives
   `platform:<path of the node> compatible=<the node's compatible
-  strings, separated by commas>` (the list walked within the
-  property's length), readable by anyone like its PCI counterpart, so that a description of an SoC GPU's device can be
-  built from it.
+  strings, separated by spaces>` (the list walked within the
+  property's length; spaces, because each compatible string has a
+  comma of its own), readable by anyone like its PCI counterpart.
+  libdrm's NetBSD code makes a platform device of it, which is what
+  lets Mesa pair a display-only device with a separate 3D core
+  ([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core)).
 - What Linux exposes in sysfs that users need (power profiles,
   backlight) needs a sysctl or ioctl route chosen case by case.
 
