@@ -720,7 +720,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   foreground.
 - **`sys/sys/sysctl.h`** — `sysctl_createv()`, `sysctl_teardown()`.
 - **`drm2/drm/drm_sysctl.c`** — module parameters under `hw.drm2`.
-- **`drm2/drm/drm_sysfs.c`, `drm_sysctl_pciinfo`** —
+- **`drm2/drm/drm_sysfs.c`, `drm_sysctl_pciinfo`** — also `hw.drm2.ofinfo.<minor>` (`platform:<node path> compatible=...` for a minor not on PCI);
   `hw.drm2.pciinfo.<minor>` (a function node: MIB + minor); string
   `pci:d:b:d.f vendor= device= subvendor= subdevice= revision=`; PCI
   function from the first `dev_is_pci` ancestor of `minor->dev->dev`
@@ -857,6 +857,16 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/include/linux/scatterlist.h`** — Linux's scatterlist
   (chained tables, iterators, building from pages), ported from
   FreeBSD's LinuxKPI.
+- **`sys/arch/arm/arm32/bus_dma.c`** — arm and aarch64 bus_dma: the
+  segments' private `_ds_flags` (`_BUS_DMAMAP_COHERENT`), syncs that
+  skip coherent segments, a raw-loaded map synced segment by segment
+  through the direct map.
+- **`drm2/include/drm/bus_dma_hacks.h`, `bus_dmamap_load_pages()`** —
+  hand-built segments, zeroed before the address and length are set
+  (as in `linux_dma.c` and `linux_virtio_netbsd.c`).
+- **`sys/dev/clk/clk.c`** — `hw.clk`: nodes kept by number and created
+  by full MIB path (sysctl node arrays are reallocated:
+  `sysctl_realloc()`, `SYSCTL_DEFSIZE` in `sys/sysctl.h`).
 - **`drm2/include/linux/dma-mapping.h`, `drm2/linux/linux_dma.c`** —
   the DMA API on bus_dma, per Linux `struct device` (`dev->dma_nb`, set
   up by `linux_pci.c`): masks → tags, single and sg mappings, coherent

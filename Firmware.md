@@ -371,6 +371,17 @@ firmware, and its rules become theirs:
   reset bit for it (PM writes carry the block's password).  The
   register layouts follow Broadcom's BSD-licensed register description
   of the BCM2835 ([Backlog](Backlog#drivers): real power-down).
+  The driver's power and reset requests reach this through the PM
+  node's reset controller: off closes the bridge and then asserts the
+  core's reset, on releases the reset and then opens the bridge.  That
+  sequence holds up under a power cycle between every frame.  Two rules
+  come with it: a reset between the driver's suspend and its resume is
+  required, since the driver stops the core's bus master on suspend
+  and relies on the reset to release it; and the bridge must never be
+  closed without the reset (the next resume then brings the machine
+  down).  The firmware accepts clock-state requests for the 3D clock,
+  but they are not used: stopping the clock across the reset changes
+  nothing.
   Device registers are read from inside the kernel with `bus_space`;
   reads through `/dev/mem` are not reliable for them.
 - **The xHCI's firmware** on the Pi 4 and 400: the VL805 USB 3

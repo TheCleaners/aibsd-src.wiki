@@ -16,6 +16,20 @@ attach with `sysctl_createv()` (keeping a log to tear them down) and
 destroys them at detach (`sysctl_teardown()`).  Per-device tunables
 usually live under `hw.<device>`.
 
+*Node pointers are not stable.*  A node's children are one array,
+`SYSCTL_DEFSIZE` (8) entries at first, which `sysctl_realloc()`
+replaces by one twice the size when it fills, freeing the old one.
+The node pointer `sysctl_createv()` returns through its `rnode`
+argument is therefore good only until the parent gains enough further
+children.  Code that creates nodes later -- a driver whose clocks or
+sensors attach on first use, long after boot -- keeps the node's
+**number** (`sysctl_num`) instead and creates the later nodes by their
+full MIB path from the root (`CTL_HW, num, ..., CTL_CREATE`).  clk(9)'s
+`hw.clk` tree does this (`dev/clk/clk.c`).  Passing a stale pointer
+creates a node under freed memory: if the memory was reused the
+creation fails ("rnode ... wrong version"), if not, a stale copy of the
+parent is modified.
+
 *Names programs parse.*  Some sysctl strings are read by programs,
 not just people, and their format is an interface.  `hw.model` is the
 machine's name for the CPU: system-information tools and libraries
@@ -132,7 +146,13 @@ compositors listen for to reconfigure displays.
   the DRM device need not be the PCI device itself: virtio-gpu's is a
   virtio device whose parent is the virtio-pci function.  A node with
   no PCI ancestor (vkms, vgem) and accel nodes have no entry, and
-  libdrm treats them as platform devices.
+  libdrm treats them as platform devices.  For a minor whose device
+  is not on PCI but has a device tree node (its own or that of the
+  device it stands on), `hw.drm2.ofinfo.<minor>` gives
+  `platform:<path of the node> compatible=<the node's compatible
+  strings, separated by commas>`, readable by anyone like its PCI
+  counterpart, so that a description of an SoC GPU's device can be
+  built from it.
 - What Linux exposes in sysfs that users need (power profiles,
   backlight) needs a sysctl or ioctl route chosen case by case.
 

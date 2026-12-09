@@ -595,6 +595,62 @@ A request with `BUS_DMA_NOWAIT` gets free runs only.  A driver that
 can allocate its buffers where it may sleep gets far more out of a
 fragmented machine than one that allocates them where it may not.
 
+### Segments are part public, part private
+
+`bus_dma_segment_t` has `ds_addr` and `ds_len` for everyone and, behind
+them, fields private to the port.  A port's `bus_dmamap_load_raw()`
+may read those private fields in the segments it is given: arm's takes
+a segment for cache-coherent from one of them (`_ds_flags`,
+`_BUS_DMAMAP_COHERENT`), and `bus_dmamap_sync()` then skips that
+segment.  x86's loader reads only the address and the length.
+
+**Rule: a segment not produced by `bus_dmamem_alloc()` is zeroed in
+full before its address and length are filled in.**  Code that builds
+segments by hand otherwise hands the loader whatever the memory held;
+on x86 that is invisible, on arm a random part of a buffer is never
+synced.  The sites that build segments by hand are `dma_map_sg` and
+`dma_map_page` in the Linux layer (`linux_dma.c`),
+`bus_dmamap_load_pages` (`bus_dma_hacks.h`, for TTM and sg tables) and
+the virtio glue (`linux_virtio_netbsd.c`); all of them zero the
+segments first.
+
+**A raw-loaded map has no buffer address.**  `bus_dmamap_load_raw()`
+records segments only (`_dm_origbuf` is NULL), and they need not be
+contiguous.  On arm and aarch64 such a map is synced segment by
+segment through the direct map, from each segment's physical address
+(`arm32/bus_dma.c`); where a segment is not direct-mapped the sync
+panics with a message rather than work on an address that is not the
+segment's.
+
+### Why a skipped sync loses data on a non-coherent device
+
+A new page is zero-filled through the cached direct map, so its zeros
+sit in the CPU's cache, not yet in RAM.  The `PREREAD|PREWRITE` sync
+done when the page is mapped for the device is what writes them to RAM
+and drops those cache lines.  If that sync is skipped:
+
+1. the program writes the page through an uncached (write-combining)
+   mapping, straight to RAM;
+2. the device reads RAM and sees the new contents, for now;
+3. whenever the cache gets round to evicting the stale zero lines, it
+   writes them back -- over the new data.
+
+The damage is random in place and delayed in time, and lands in
+whatever the device reads next from those lines.  Nothing else cleans
+the cache on the way: the aarch64 pmap does not clean it when it
+enters an uncached mapping of a managed page, so the DMA sync is the
+only place this happens.
+
+**How to tell.**  A device that reads wrong memory only for freshly
+created buffers, at random, while long-lived buffers work, points at
+the cache state of new pages, not at the device.  Read the same bytes,
+at the moment the device is started, through an uncached kernel
+mapping (what RAM holds) and through the direct map (what the CPU sees,
+its cache included).  If the uncached view is wrong, the data is not
+in RAM.  If it is right but the direct map shows something else, the
+data is hidden by the cache: stale lines that will be written back
+over it.
+
 **Linux: the DMA API.**  Everything takes the `struct device`:
 `dma_set_mask_and_coherent(dev, DMA_BIT_MASK(n))` once;
 `dma_alloc_coherent(dev, size, &dma_addr, gfp)` for shared memory;
@@ -627,7 +683,15 @@ offset, length and DMA address) describe discontiguous buffers.
   one bus_dma segment list from the whole table and does one
   `bus_dmamap_load_raw()`, which also merges adjacent segments; the
   resulting DMA segments are written back into the table, so `nents`
-  (DMA view) can be smaller than `orig_nents` (CPU view).  An entry
+  (DMA view) can be smaller than `orig_nents` (CPU view): mapping may
+  merge neighbouring entries.  Walks over DMA addresses use `nents` and
+  each entry's DMA length (`for_each_sgtable_dma_sg`,
+  `for_each_sg_dma_page`); walks over pages use `orig_nents` and the
+  entry's length.  The page iterators stop when the entry count they
+  were given is used up, not only at the end of the list: a DMA page
+  walk that ran on to the end of a merged table would visit entries
+  that are not part of the mapping (and write a GPU page table entry
+  for address 0).  An entry
   made from a kernel buffer (`sg_set_buf`) that is not physically
   contiguous is refused ([above](#allocating-memory)).
 - **Coherent memory.**  `dma_alloc_coherent()` is `bus_dmamem_alloc` +
