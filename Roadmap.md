@@ -932,13 +932,29 @@ its own plan page when it starts.
   K14's compressed memory (e) is built on it; kernel TLS and the NIC
   offloads of N2 use it.
 - **K14 Physical memory: relocation, contiguous runs, compressed
-  memory.**  A contiguous allocation searches for a free run, then,
-  for a request that may wait, makes one by relocating the pages in
-  the way, and last falls back to the aggressive loop, which takes
-  single pages while waking the page daemon until a run happens to
-  form ([Contiguous physical memory](Contiguous-physical-memory)).
+  memory.**  A contiguous allocation searches for a free run without
+  the free-list locks; for a request that may wait it then makes one by
+  relocating the pages in the way, and when that fails it waits for
+  memory, searches again, or has the pools release their idle pages,
+  by the cause ([Contiguous physical memory](Contiguous-physical-memory)).
+  The aggressive loop remains only where pages are not relocated.
   Unowned kernel pages never move, and one of them spoils every run
   around it.  Nothing compresses memory.
+  - **In place**: instrumentation (Step 0 below); page relocation (a)
+    for requests that may wait; one unlocked search for every request;
+    waiting, searching again and draining the pools by cause, in place
+    of the aggressive loop where pages are relocated.
+  - **Next, in this order**:
+    1. **A census baseline**: the tester's census gains a "droppable"
+       class (pages the page daemon could free outright), and
+       snapshots are taken before, during and after a real workload (a
+       full build) as the baseline for what follows.
+    2. **(c) Mobility grouping**: two regions with a movable boundary,
+       and relocation of long-term wired pages at wiring time.
+    3. **Relocation for requests that may not wait**, only if the
+       "failed, could not wait" counter shows the need.
+    4. **Ports**: run on a 32-bit port and on riscv64 and declare their
+       pmaps (`PMAP_PAGE_PROTECT_SYNC`).
   - **(a) Page relocation**, in place (`uvm_page_relocate`,
     `sys/uvm/uvm_relocate.c`): an in-use object or anon page moved to
     another physical page: unmapped everywhere
@@ -946,12 +962,11 @@ its own plan page when it starts.
     one's place with `uvm_pagereplace` (object pages, as loan breaking
     does) or by swapping the anon's page, its dirty and queue state
     carried over.  A page moves exactly when the page daemon could
-    reclaim it; wired, busy and loaned pages are refused.  Off where
-    the pmap leaves remote TLB entries for a later `pmap_update`
+    reclaim it; wired, busy and loaned pages are refused.  Only on
+    ports that declare `PMAP_PAGE_PROTECT_SYNC` (x86 and aarch64)
     ([Backlog](Backlog#netbsd-core-changes)).  The base for the rest of
-    K14, for K10's page retirement and for K6's superpages.  Still to
-    be run on a 32-bit port and on riscv64.  **Step 0**, before any
-    code:
+    K14, for K10's page retirement and for K6's superpages.  **Step
+    0**, before any code:
     - the survey completed with illumos's `page_relocate` and its
       kernel cage (CDDL: a design reference, no code) and with
       DragonFly's contiguous allocation;
@@ -962,8 +977,8 @@ its own plan page when it starts.
       and `:done`; `vm.fragmentation`, free-run histograms per memory
       segment with no addresses, walked by a paced kernel thread
       (`vmstat -F`); with (a), counters for pages relocated by kind,
-      candidates abandoned and each refusal reason, and failed
-      requests that could not wait;
+      candidates abandoned and each refusal reason, waits, repeated
+      searches, pool drains and failed requests that could not wait;
     - the repeatable fragmentation workload, in place: the
       `contig_tester` module pins every other page of each free list
       and `t_contig` prints the baseline
@@ -983,28 +998,24 @@ its own plan page when it starts.
     skips ahead, the run's free pages are taken first and the others
     relocated to pages outside it, and the run is claimed.  **In place
     for requests that may wait**
-    ([Contiguous physical memory](Contiguous-physical-memory#relocation-making-a-run)).
-    The remaining work, in this order:
-    1. **One unlocked scanner for every request**, free pages only for
-       requests that may not wait, replacing the free-run search under
-       every bucket lock and its per-segment start hint.
-    2. **A bounded wait-and-retry of relocation** in place of the
-       aggressive loop; its effort adapts to measured scan cost and
-       success.
-    3. **(c) below**: group unmovable allocations.
-    4. **Relocation for requests that may not wait**, if the "failed,
-       could not wait" counter shows the need.
+    ([Contiguous physical memory](Contiguous-physical-memory#relocation-making-a-run)),
+    with one unlocked search for every request and, in place of the
+    aggressive loop, waiting, searching again and draining the pools
+    by the cause of a failure.  Relocation for requests that may not
+    wait is step 3 of the order above.
   - **(c) Mobility grouping**: allocations classed as movable (object
     and anon pages) or unmovable (kernel objects, pools, wired DMA
-    memory), with unmovable pages kept clustered, so the runs elsewhere
-    stay reclaimable.  Measured reason: whatever owns many pages
-    allocates kernel memory among them as it grows (radix tree nodes,
-    anons, pool cache groups), so after memory has been filled most
-    runs of 16 pages can be made but few runs of 1024 pages contain no
-    unmovable page, and freeing the memory does not bring them back
+    memory), with unmovable pages kept in a region of their own whose
+    boundary with the movable region moves with demand, so the runs
+    elsewhere stay reclaimable; pages wired for a long time (`mlock`,
+    long-lived DMA buffers) are relocated into the unmovable region
+    when they are wired.  Reason: idle pool pages come back to a full
+    drain (`pool_drain_all`), but kernel memory in use that was
+    allocated while memory was fragmented -- page-table pages for the
+    kernel's address space, radix tree nodes, anons, pool cache groups
+    -- lies among the movable pages and is never given back, so large
+    runs stay rare once memory has been filled
     ([Contiguous physical memory](Contiguous-physical-memory#what-relocation-cannot-do)).
-    Part of it: find out why pools keep the pages of freed objects --
-    a full pass of `pool_drain` over every pool gives none back.
   - **(d) An optional contiguous area**, sized for the devices that
     declare a need, which only movable pages may borrow; a contiguous
     request moves or evicts the borrowers first, so no memory sits

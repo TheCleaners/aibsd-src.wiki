@@ -789,33 +789,54 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `uvm_obj_unwirepages()`: bring an object's pages in and wire them;
   for anonymous objects also marks them dirty and frees their swap
   copy.
-- **`sys/uvm/uvm_pglist.c`** — `uvm_pglistalloc()`: the simple and
-  the contiguous path, the free-run scan (`uvm_pglistalloc_c_ps()`),
-  the aggressive loop (`uvm_pglistalloc_contig_aggressive()`);
-  "uvm contig" event counters, SDT probes `uvm:contig:{request,done}`,
+- **`sys/uvm/uvm_pglist.c`** — `uvm_pglistalloc()`: the range check
+  (`EINVAL`), the simple path (`uvm_pglistalloc_simple()`,
+  `uvm_pglistalloc_s_ps()`: hint read once, all bucket locks) and the
+  contiguous path `uvm_pglistalloc_contig()`: rounds of a free pass and
+  a relocation pass, then the decision by cause (`struct
+  uvm_contig_why`: wait with `uvm_extrapages` and a ticket, retry after
+  a tick, `uvm_pool_drain_all()` gated by `uvm_contig_poolfloor`); the
+  one scanner `uvm_contig_scan()` / `uvm_contig_scan_ps()` (start hint
+  and wrap-around, unlocked look `uvm_contig_page_hint()` from the
+  candidate's end); `uvm_contig_take_free()` (all bucket locks only to
+  re-check and take) and `uvm_contig_take()` (free pages first, the
+  up-front memory check, relocation, refusal counted, everything freed
+  on failure); the aggressive loop (`uvm_pglistalloc_contig_aggressive()`)
+  where pages are not relocated; "uvm contig" event counters, SDT
+  probes `uvm:contig:{request,done}`, `vm.contig.relocate`;
   `vm.fragmentation` and its paced walker thread (`uvm_frag_thread()`,
   `uvm_frag_pace()`); `struct uvm_fragstat` in `uvm_extern.h`
-  ([Contiguous physical memory](Contiguous-physical-memory)): the
-  start hint per segment, the search under `uvm_pgfl_lock()`;
-  relocation for waiting requests: `uvm_pglistalloc_contig_relocate()`
-  (contig lock, segment by segment), `uvm_contig_relocate_ps()`
-  (candidates, resume after a page that cannot move),
-  `uvm_contig_page_hint()` (unlocked look), `uvm_contig_take()` (free
-  pages first, then relocate, `PG_PGLCA`, refusal counted and
-  everything freed); `vm.contig.relocate` / `vm.contig.aggressive`.
+  ([Contiguous physical memory](Contiguous-physical-memory)).
 - **`sys/uvm/uvm_relocate.c`, `uvm_page_relocate()`** — move one page's
   contents and identity to a new page: interlock pre-check (kind,
   queued), owner try-lock, re-check, `pmap_page_protect(NONE)`,
   dirtiness from `pmap_is_modified`, `pmap_copy_page`,
-  `uvm_pagereplace` or the anon's page swapped, new page inactive;
-  `uvm_page_relocate_safe`.  Results `UVM_RELOC_*` in `uvm_page.h`.
+  `uvm_pagereplace` or the anon's page swapped, replacement of the same
+  colour (`UVM_FLAG_COLORMATCH`), enqueued cold by the policy's own
+  meaning of "queued"; `uvm_page_relocate_safe` from
+  `PMAP_PAGE_PROTECT_SYNC`.
+- **`PMAP_PAGE_PROTECT_SYNC`** — in `sys/arch/x86/include/pmap.h` and
+  `sys/arch/aarch64/include/pmap.h`; documented in
+  `share/man/man9/pmap.9`.
+- **`sys/kern/subr_pool.c`** — `pool_reclaim()` /
+  `pool_reclaim1(pp, now)` (cache invalidation, empty pages older than
+  `pool_inactive_time`), `pool_drain()` (one pool, round-robin),
+  `pool_drain_all()` (every pool, every empty page, `pr_refcnt` and
+  `pc_refcnt` held), `pool_destroy()` and
+  `pool_cache_bootstrap_destroy()` waiting on `pool_busy`,
+  `pool_cache_invalidate()`.
+- **`sys/uvm/uvm_pdaemon.c`, `uvm_pool_drain_all()`** — asks the
+  `pooldrain` thread (`uvmpd_pool_drain_thread()`) for a full drain and
+  waits; `uvm_wait_prepare()` / `uvm_wait()` (the ticket);
+  `uvm_extrapages` in `uvmpd_tune()`.  Results `UVM_RELOC_*` in `uvm_page.h`.
 - **`usr.bin/vmstat/vmstat.c`** — `-F`: the free-run table from
   `vm.fragmentation.stats`.
 - **`tests/modules/contig_tester/`, `tests/modules/t_contig.c`** — a
   test-only module that fragments each free list on request with
-  unmovable or movable, pattern-filled pages, and sweeps, verifies,
-  takes a census and drains pools (`kern.contig_test`); the cases
-  `report`, `counters`, `fragmented`, `straddle`, `relocate`,
+  unmovable or movable, pattern-filled pages, fills, starves and
+  squeezes memory, and sweeps, verifies, takes a census and drains
+  pools (`kern.contig_test`); the cases `report`, `counters`,
+  `fragmented`, `straddle`, `relocate`, `relocate_wait`, `unmovable`,
   `relocate_anon`, `relocate_file`.
 - **`sys/uvm/uvm_pdpolicy_clock.c`** — page-queue intents: dequeues are
   batched per CPU and realized later (`uvmpdpol_pagerealize`).
@@ -893,7 +914,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `pm_shootdown_pending` under `PMAP_TLB_NEED_SHOOTDOWN`),
   `pmap_update()` → `pmap_tlb_shootdown_bystanders()` (IPIs, not
   waited for); `riscv/riscv_tlb.c`, `tlb_invalidate_addr()` (SBI
-  remote fence); `aarch64/cpufunc_asm_armv8.S` (`tlbi ...is`).
+  remote fence); `aarch64/cpufunc_asm_armv8.S` (`tlbi ...is`);
+  `sparc64/sparc64/ipifuncs.c`, `smp_tlb_flush_pte()` and
+  `vax/vax/pmap.c` (`IPI_TBIA`): remote flushes not waited for.
 
 ### CTF and DTrace's type data
 

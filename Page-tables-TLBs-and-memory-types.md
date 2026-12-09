@@ -265,30 +265,35 @@ structures every reader of it needs to know.
 ### What pmap_page_protect promises
 
 `pmap_page_protect(pg, VM_PROT_NONE)` removes every managed mapping of
-a page.  What pmap(9) does not say is whether, when it returns, every
-**other CPU** has stopped using its cached translation, or whether
-that waits for the next `pmap_update`.  The difference matters to any
-caller that acts on the page at once: page relocation copies the page
-right after the call, and a write through a stale TLB entry on another
-CPU would land in the old frame after the copy and be lost.  Port by
-port:
+a page.  Whether, when it returns, every **other CPU** has stopped
+using its cached translation is a separate promise, and not every
+pmap makes it.  It matters to any caller that acts on the page at
+once: page relocation copies the page right after the call, and a
+write through a stale TLB entry on another CPU would land in the old
+frame after the copy and be lost.
 
-| Port | pmap | Remote TLB entries when the call returns |
+A port makes the promise by defining **`PMAP_PAGE_PROTECT_SYNC`** in
+`<machine/pmap.h>`: when a call with no bits set in `prot` returns, no
+CPU can reach the page through a mapping that existed before the call
+-- every cached translation has been invalidated on every CPU, not
+left for a later `pmap_update` or for the other CPUs to do in their
+own time (pmap(9)).  UVM relocates pages only where it is defined
+(`uvm_page_relocate_safe`, `uvm/uvm_relocate.c`).
+
+| Port | Remote TLB entries when the call returns | Declared |
 |---|---|---|
-| x86 (amd64, i386) | its own (`x86/x86/pmap.c`) | gone: `pmap_pp_remove` calls `pmap_tlb_shootnow`, which waits until the other CPUs have processed the shootdown |
-| aarch64 | its own by default, the common one with `PMAP_MI` | gone: invalidation uses the broadcast instructions (`tlbi vae1is` and friends, then `dsb ish`) |
-| arm32 with `ARM_MMU_EXTENDED`, riscv | `PMAP_TLB_MAX` 1, no `PMAP_TLB_NEED_SHOOTDOWN` | arm32: no deferred shootdown is configured; riscv: `tlb_invalidate_addr` fences locally and asks the other harts through the SBI remote fence call (`sbi_remote_sfence_vma`) |
-| mips | the common pmap with `PMAP_TLB_NEED_SHOOTDOWN` | **may remain**: `pmap_page_remove` invalidates the local TLB and marks the pmap (`pm_shootdown_pending`); `pmap_update` later sends the shootdown interrupts and does not wait for them |
+| x86 (amd64, i386) | gone: `pmap_pp_remove` calls `pmap_tlb_shootnow` (`x86/x86_tlb.c`), which waits until the other CPUs have processed the shootdown | yes |
+| aarch64 | gone: the invalidation instruction itself reaches every CPU (`tlbi vae1is` and friends, then `dsb ish`) | yes |
+| mips, multiprocessor | **may remain**: the common pmap (`sys/uvm/pmap/`) with `PMAP_TLB_NEED_SHOOTDOWN` invalidates the local TLB and marks the pmap (`pm_shootdown_pending`); `pmap_update` later sends the shootdown interrupts and does not wait for them | no |
+| sparc64, multiprocessor | **may remain**: `smp_tlb_flush_pte` flushes locally and sends the other CPUs an interrupt, without waiting for their flush | no |
+| vax, multiprocessor | **may remain**: other CPUs are sent `IPI_TBIA` and not waited for | no |
+| alpha, powerpc booke, arm32 ARMv7, riscv | synchronous by reading the code (riscv: `tlb_invalidate_addr` fences locally and through the SBI remote fence call to the other harts; arm32 and aarch64 set `PMAP_TLB_MAX` to 1, so the common pmap's deferred shootdown is not configured) | not until it has run there |
+| others | not examined | no |
 
-The common pmap (`sys/uvm/pmap/`) defers in this way exactly when
-`MULTIPROCESSOR` and `PMAP_TLB_NEED_SHOOTDOWN` are both defined;
-aarch64 and arm32 define the latter only for `PMAP_TLB_MAX > 1`, and
-both set `PMAP_TLB_MAX` to 1.  UVM records the answer in
-`uvm_page_relocate_safe` (`uvm/uvm_relocate.c`), false under that
-pair of options; relocation is then off.  The flag looks only at the
-common pmap's configuration: a port with a pmap of its own counts as
-safe, so its `pmap_page_protect` must finish remote invalidation
-before it returns.  Of those, x86 and aarch64 are described above.
+Without the macro, relocation is off and `vm.contig.relocate` is
+read-only; contiguous allocations that may wait fall back on the
+aggressive loop
+([Contiguous physical memory](Contiguous-physical-memory#only-where-the-pmap-is-done-when-pmap_page_protect-returns)).
 
 ### The recursive mapping
 

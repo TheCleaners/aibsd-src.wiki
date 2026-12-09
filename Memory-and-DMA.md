@@ -96,9 +96,12 @@ context, or the port has no direct map (unmapping takes the
 `kernel_map` lock), the release is deferred to a workqueue whose work
 item is stored in the run itself.
 
-**A failed attempt backs off.**  NetBSD does not compact memory, so
-after long uptimes a long enough free run may be missing, and each
-failed search costs a scan of the free lists with them held.  After a
+**A failed attempt backs off.**  The run is asked for without
+waiting, so it gets free runs only -- relocation, which makes runs out
+of movable pages, serves only requests that may wait
+([Contiguous physical memory](Contiguous-physical-memory#relocation-making-a-run)).
+After long uptimes a long enough free run may be missing, and each
+failed search walks the page arrays of the segments it covers.  After a
 failure no new run is tried for a tenth of a second, doubling with
 each further failure up to ten seconds; a success resets it.
 

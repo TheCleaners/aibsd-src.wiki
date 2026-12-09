@@ -221,11 +221,13 @@ pointers, to be written out.
     - In depth: **[UVM internals](UVM-internals)** [written] -- a
       page's identity, owners and locks, busy/wired/loaned holds,
       three-valued dirtiness, free lists, buckets and the per-CPU
-      cache, reserves, the lazy page-daemon queues and victim choice,
+      cache, reserves, the lazy page-daemon queues (CLOCK and
+      CLOCK-Pro) and victim choice, waiting for memory, pools,
       faults and managed mappings, objects' radix trees;
       **[Contiguous physical memory](Contiguous-physical-memory)**
-      [written] -- `uvm_pglistalloc`'s paths, page relocation (the
-      reclaim rule, the steps, what the pmap must promise), what
+      [written] -- `uvm_pglistalloc`'s paths, the unlocked search,
+      page relocation (the reclaim rule, the steps, what the pmap must
+      promise), deciding by cause (wait, retry, drain the pools), what
       relocation cannot do, the "uvm contig" counters,
       `vm.fragmentation`, the fragmentation and relocation tests
 15. **[Memory and DMA](Memory-and-DMA)** [written]

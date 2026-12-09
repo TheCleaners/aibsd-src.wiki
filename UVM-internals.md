@@ -305,13 +305,19 @@ memory controller's interleaving (`uvm_page_rebucket`,
 **Colours.**  Within a bucket, pages are split by cache colour,
 `pfn & colormask`.  Each CPU allocates colours in turn
 (`ucpu->pgflcolor`, the next after the last one used), unless the
-caller asks for the colour of an offset (`UVM_FLAG_COLORMATCH`).
+caller asks for the colour of an offset (`UVM_FLAG_COLORMATCH`).  The
+offset argument of `uvm_pagealloc` means nothing to the colour without
+that flag: to get a page of a given colour, pass the flag and an
+offset of that colour (page relocation does this to give the
+replacement page the old frame's colour).
 
 **Locks.**  One spin mutex per bucket number, at `IPL_VM`
 (`uvm_freelist_locks[]`), shared by the same bucket on all lists.
 `uvm_pgfl_lock()` takes all of them, which stops every page allocation
-and free in the system, and is how `uvm_pglistalloc` gets a stable
-view.  An empty bucket is skipped without taking its lock.
+and free in the system; `uvm_pglistalloc`'s simple path holds it for
+its whole search, the contiguous path only to re-check and take a run
+it has found without it
+([Contiguous physical memory](Contiguous-physical-memory#searching-for-a-run)).  An empty bucket is skipped without taking its lock.
 
 ### The per-CPU free page cache
 
@@ -439,6 +445,27 @@ change is not made, only **intended**:
   change anything (false if activation or enqueue is already
   intended); callers use it to avoid dirtying the page's cache line.
 
+### Two policies, two meanings of "queued"
+
+The page daemon's policy is chosen at kernel build time: CLOCK
+(`uvm_pdpolicy_clock.c`, the default) or CLOCK-Pro
+(`uvm_pdpolicy_clockpro.c`, `options PDPOLICY_CLOCKPRO`).  Both take
+intents through `uvmpdpol_set_intent`, but they realise them
+differently and so answer `uvmpdpol_pageisqueued_p` differently:
+
+| | CLOCK | CLOCK-Pro |
+|---|---|---|
+| intents realised | in per-CPU batches, later | at once, when the interlock is dropped (`uvmpdpol_pagerealize` takes the policy lock each time) |
+| "queued" | by the pending intent, else the queue flags | only if the page is really on a queue (`clockpro_getq`) |
+| a new page enqueued (`uvm_pageenqueue`) | goes with the active pages unless also deactivated | goes in cold (speculative), by itself |
+
+So code that enqueues a page and then wants it cold must ask: under
+CLOCK the page counts as queued at once and must be deactivated as
+well; under CLOCK-Pro it does not yet, and a deactivation intent would
+overwrite the enqueue, which is then lost.  Page relocation does
+exactly this check (`uvm_page_relocate`: enqueue, then deactivate only
+if `uvmpdpol_pageisqueued_p` already says queued).
+
 ### Choosing a victim
 
 The page daemon (`uvm_pageout`, `uvm_pdaemon.c`) runs `uvmpd_scan`
@@ -495,6 +522,38 @@ when there is none at all, or when pages that live only in swap reach
 allocated to pages that are also in RAM do not count.  Waiting loops
 (`uvm_wait` callers) use it to decide between sleeping and failing.
 
+### Waiting for memory: the ticket protocol
+
+A thread that found no memory must sleep until the page daemon has
+freed some -- without missing a wakeup that came between its failed
+attempt and its sleep.  The page daemon advances a **generation**
+each time it wakes waiters.  The protocol:
+
+1. `ticket = uvm_wait_prepare()`: read the generation, **before** the
+   attempt.
+2. Try the allocation (or the whole search).
+3. On failure, `uvm_wait(wmsg, ticket)`: if the generation has moved
+   since the ticket, return at once -- memory was freed meanwhile, try
+   again; otherwise register as a waiter, wake the page daemon and
+   sleep.
+
+Taking the ticket after the attempt would open exactly the window the
+protocol closes.  A caller that retries in a loop takes a new ticket
+at the start of each round.
+
+### Asking for more than the target
+
+The page daemon frees until free memory reaches `freetarg` (and a pass
+runs on to four times that).  A request that needs more at once than
+the target allows can say so: it adds the pages it needs to
+`uvm_extrapages`.  The daemon's main loop notices the change and
+re-tunes (`uvmpd_tune`), which swaps `uvm_extrapages` to zero and adds
+it to `freetarg`; on the next round the variable has changed again
+(back to zero), so the target is re-tuned to normal.  The raise lasts
+for one pass.  Amap allocation that fails without waiting uses it for
+the memory of its arrays; the contiguous allocator uses it for the
+pages a run needs to move to.
+
 ## Faults and mappings
 
 The fault handler (`uvm_fault.c`) follows the lock order maps, amap,
@@ -513,9 +572,11 @@ or object.  This is the basis for everything that changes a page
 under a running system: loan breaking, `uvm_pagereplace`, the page
 daemon's pageout, page relocation.  It holds **provided the pmap has
 finished** when `pmap_page_protect` returns: on ports where another
-CPU's TLB entry can outlive the call until a later `pmap_update`, the
-page is not yet unreachable for writes, and code that copies the page
-at once must not run there
+CPU's TLB entry can outlive the call (until a later `pmap_update`, or
+until the other CPU gets round to an interrupt), the page is not yet
+unreachable for writes.  A port says it has finished by defining
+`PMAP_PAGE_PROTECT_SYNC`; code that copies the page at once runs only
+there
 ([Page tables](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).
 
 **Managed and unmanaged mappings.**  `pmap_enter` records the mapping
@@ -557,6 +618,71 @@ fail when kmem has nothing at hand.  The consequences:
 - An allocation for an object can fail even with free pages, when the
   tree node cannot be had; callers treat it as any allocation failure
   and wait.
+
+## Pools: why their memory comes back slowly
+
+Most small kernel allocations come from pools (pool(9), pool_cache(9),
+`sys/kern/subr_pool.c`), and kmem(9) is built on pool caches.  A pool
+carves wired, unowned pages into items; a pool cache keeps freed items
+in per-CPU caches and in groups (`pcg`) of items before they go back to
+the pool.  A pool page can go back to UVM only when **every** item on
+it is back in the pool -- not in a cache -- and the page is empty.
+Three rules decide how fast that happens:
+
+- **Empty for a while.**  `pool_reclaim` frees only pages that have
+  been empty for `pool_inactive_time` (10 seconds, by `time_uptime`
+  since the page became empty), and never below the pool's minimum
+  (`pr_minpages`, `pr_minitems`).  It only try-locks the pool, and
+  skips a pool that is busy.
+- **The cache must be emptied first, and that is what empties pages.**
+  The same call first invalidates the pool's cache
+  (`pool_cache_invalidate`): a cross-call has every CPU hand its
+  per-CPU cache back, and the groups are emptied, each item going back
+  to the pool (through the cache's destructor).  Only then do pages
+  become empty -- *now*, so none of them is ten seconds old yet.  One
+  drain pass therefore frees almost nothing; a second pass ten seconds
+  later frees most of what the first one emptied, if nothing has
+  refilled the cache meanwhile.
+- **One pool at a time.**  The page daemon's `pooldrain` thread, woken
+  after a pass that needed memory, drains one pool per wakeup
+  (`pool_drain`, round-robin over the pools that have pages) and pauses
+  a tick each time it has gone round all of them, so as not to flood
+  the system with cross-calls.
+
+That suits the page daemon, which wants memory of any kind and comes
+back again.  It does not suit someone who wants particular physical
+pages and finds idle pool pages among them.
+
+**`pool_drain_all()`** is for that case: it goes through every pool
+once, invalidates its cache, and frees every empty page above the
+pool's minimum, whatever its age (`pool_reclaim1(pp, true)`).  While it
+works on a pool it holds two references, dropped afterwards with a
+broadcast on `pool_busy`:
+
+- `pr_refcnt` on the pool: `pool_destroy` waits, under
+  `pool_head_lock`, until it is zero before it takes the pool off the
+  list, so the pool cannot be destroyed under the drain;
+- `pc_refcnt` on its cache: `pool_cache_bootstrap_destroy` waits on it
+  the same way before taking the cache apart.  A cache already off its
+  list is being destroyed, and its pool is skipped.
+
+**Why it runs in the drain thread.**  Draining runs the pools' drain
+hooks -- the mbuf pools' `mb_drain`, which calls every protocol's
+`pr_drain` and every interface's `if_drain` under the kernel lock --
+and the caches' destructors, and these take locks of their own, which
+an arbitrary caller might already hold.  So `uvm_pool_drain_all()`
+does not drain itself: it asks the page daemon's `pooldrain` thread,
+which holds no lock, and sleeps until that pass is done (a request
+counter and a done counter under `uvmpd_pool_drain_lock`).  It may
+sleep.
+
+**The cost.**  The caches fill again with items on new pages, which
+the pools must allocate as they are used; a pool used from interrupt
+handlers with `PR_NOWAIT` feels that when free memory is down to the
+reserves.  The contiguous allocator therefore drains at most once per
+request, and only when the pools have grown by a run's worth since
+they were last drained
+([Contiguous physical memory](Contiguous-physical-memory#when-no-run-is-found-or-made-deciding-by-the-cause)).
 
 ## Where the comments and the code disagree
 
