@@ -909,14 +909,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `pm_dummy_lock` and `uanon` reused (`pmap_ptp_range_set()`): owners
   that are not UVM's; `pmap_pp_remove()` → `pmap_tlb_shootnow()`
   (`x86_tlb.c`), which waits for the other CPUs.
-- **`sys/uvm/pmap/pmap.c`, `pmap_tlb.c`** — the common pmap:
-  `pmap_page_remove()`, `pmap_tlb_invalidate_addr()` (local, then
-  `pm_shootdown_pending` under `PMAP_TLB_NEED_SHOOTDOWN`),
-  `pmap_update()` → `pmap_tlb_shootdown_bystanders()` (IPIs, not
-  waited for); `riscv/riscv_tlb.c`, `tlb_invalidate_addr()` (SBI
-  remote fence); `aarch64/cpufunc_asm_armv8.S` (`tlbi ...is`);
-  `sparc64/sparc64/ipifuncs.c`, `smp_tlb_flush_pte()` and
-  `vax/vax/pmap.c` (`IPI_TBIA`): remote flushes not waited for.
+- **`sys/arch/aarch64/aarch64/cpufunc_asm_armv8.S`** — TLB
+  invalidation by broadcast instructions (`tlbi ...is`, `dsb ish`).
 
 ### CTF and DTrace's type data
 

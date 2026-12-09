@@ -265,30 +265,25 @@ structures every reader of it needs to know.
 ### What pmap_page_protect promises
 
 `pmap_page_protect(pg, VM_PROT_NONE)` removes every managed mapping of
-a page.  Whether, when it returns, every **other CPU** has stopped
-using its cached translation is a separate promise, and not every
-pmap makes it.  It matters to any caller that acts on the page at
-once: page relocation copies the page right after the call, and a
-write through a stale TLB entry on another CPU would land in the old
-frame after the copy and be lost.
+a page.  Whether, when it returns, every **other CPU** has also stopped
+using its cached translation is a separate promise.  It matters to any
+caller that acts on the page at once: page relocation copies the page
+right after the call, and a write through a cached translation on
+another CPU would land in the old frame after the copy and be lost.
 
 A port makes the promise by defining **`PMAP_PAGE_PROTECT_SYNC`** in
 `<machine/pmap.h>`: when a call with no bits set in `prot` returns, no
 CPU can reach the page through a mapping that existed before the call
--- every cached translation has been invalidated on every CPU, not
-left for a later `pmap_update` or for the other CPUs to do in their
-own time (pmap(9)).  UVM relocates pages only where it is defined
+-- every translation cached for it has been invalidated on every CPU
+(pmap(9)).  UVM relocates pages only where it is defined
 (`uvm_page_relocate_safe`, `uvm/uvm_relocate.c`).
 
-| Port | Remote TLB entries when the call returns | Declared |
-|---|---|---|
-| x86 (amd64, i386) | gone: `pmap_pp_remove` calls `pmap_tlb_shootnow` (`x86/x86_tlb.c`), which waits until the other CPUs have processed the shootdown | yes |
-| aarch64 | gone: the invalidation instruction itself reaches every CPU (`tlbi vae1is` and friends, then `dsb ish`) | yes |
-| mips, multiprocessor | **may remain**: the common pmap (`sys/uvm/pmap/`) with `PMAP_TLB_NEED_SHOOTDOWN` invalidates the local TLB and marks the pmap (`pm_shootdown_pending`); `pmap_update` later sends the shootdown interrupts and does not wait for them | no |
-| sparc64, multiprocessor | **may remain**: `smp_tlb_flush_pte` flushes locally and sends the other CPUs an interrupt, without waiting for their flush | no |
-| vax, multiprocessor | **may remain**: other CPUs are sent `IPI_TBIA` and not waited for | no |
-| alpha, powerpc booke, arm32 ARMv7, riscv | synchronous by reading the code (riscv: `tlb_invalidate_addr` fences locally and through the SBI remote fence call to the other harts; arm32 and aarch64 set `PMAP_TLB_MAX` to 1, so the common pmap's deferred shootdown is not configured) | not until it has run there |
-| others | not examined | no |
+x86 and aarch64 declare it: on x86, `pmap_pp_remove` completes the TLB
+shootdown before it returns (`pmap_tlb_shootnow`, `x86/x86_tlb.c`); on
+aarch64 the invalidation instruction itself reaches every CPU (`tlbi
+vae1is` and friends, then `dsb ish`).  No other port is declared yet;
+a port is declared once its pmap has been checked and the relocation
+tests have run on it.
 
 Without the macro, relocation is off and `vm.contig.relocate` is
 read-only; contiguous allocations that may wait fall back on the

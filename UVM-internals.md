@@ -571,12 +571,10 @@ which needs the lock, and which looks the page up again in the amap
 or object.  This is the basis for everything that changes a page
 under a running system: loan breaking, `uvm_pagereplace`, the page
 daemon's pageout, page relocation.  It holds **provided the pmap has
-finished** when `pmap_page_protect` returns: on ports where another
-CPU's TLB entry can outlive the call (until a later `pmap_update`, or
-until the other CPU gets round to an interrupt), the page is not yet
-unreachable for writes.  A port says it has finished by defining
-`PMAP_PAGE_PROTECT_SYNC`; code that copies the page at once runs only
-there
+finished** on every CPU when `pmap_page_protect` returns.  A port
+says so by defining `PMAP_PAGE_PROTECT_SYNC` (x86 and aarch64 do; no
+other port is declared yet); code that copies the page at once runs
+only there
 ([Page tables](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).
 
 **Managed and unmanaged mappings.**  `pmap_enter` records the mapping

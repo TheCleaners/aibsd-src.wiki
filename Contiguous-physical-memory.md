@@ -184,17 +184,18 @@ not wait" measures what is left out by this.
 
 ### Only where the pmap is done when `pmap_page_protect` returns
 
-The copy follows the unmap at once.  If another CPU could still write
-through a stale TLB entry after `pmap_page_protect(pg, VM_PROT_NONE)`
-returned, the write would land in the old page after the copy and be
-lost.  So relocation is an opt-in of the port: it defines
+The copy follows the unmap at once, so every CPU's cached translation
+of the page must be gone when `pmap_page_protect(pg, VM_PROT_NONE)`
+returns; a write through one after that would land in the old page
+after the copy and be lost.  So relocation is an opt-in of the port: it defines
 `PMAP_PAGE_PROTECT_SYNC` in `<machine/pmap.h>` when that call has taken
 effect on every CPU by the time it returns (pmap(9) documents the
 promise).  `uvm_page_relocate_safe` follows the macro; without it
 `uvm_page_relocate` refuses every page, `vm.contig.relocate` is off and
 read-only, and the aggressive loop stays the last resort.  x86 and
-aarch64 define it; which ports do not, and why, is in
-[the pmap chapter](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises).
+aarch64 define it; no other port is declared yet, and a port is
+declared once its pmap has been checked and run
+([the pmap chapter](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).
 
 ### Taking a run: `uvm_contig_take()`
 
