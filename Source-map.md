@@ -807,7 +807,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `_FRESH_TAG`; doubled on 32-bit), `uvm_contig_other()` (giving way
   by tag), `uvm_contig_turn_enter()` / `_exit()` (turns in front of
   the contig lock), `uvm_contig_want_free()` (`uvm_extrapages` as a
-  maximum); the aggressive loop (`uvm_pglistalloc_contig_aggressive()`)
+  maximum); per-size statistics `vm.contig.stats` (`struct
+  uvm_contigstat`, `UVM_CONTIG_ORDERS` in `uvm_extern.h`; printed by
+  `vmstat -F`); the aggressive loop (`uvm_pglistalloc_contig_aggressive()`)
   where pages are not relocated; "uvm contig" event counters, SDT
   probes `uvm:contig:{request,done}`, `vm.contig.relocate`;
   `vm.fragmentation` and its paced walker thread (`uvm_frag_thread()`,
@@ -928,6 +930,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`regress/sys/uvm/pdsim/`** — the policies in a user process over a
   reference trace: `pdsim.h` stands in for the kernel (mutexes that
   record their holder), `pdsim.c` drives a policy; README.
+- **`drm2/linux/linux_irq.c`, `synchronize_irq()`** — a
+  high-priority cross call; **`drm2/linux/linux_platform.c`** — the
+  platform device's own DMA mask.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla` and their `.cfg` files,
@@ -1194,7 +1199,7 @@ See [CTF](CTF-type-data-for-DTrace).
 - **`arch/evbarm/rpi/vcprop_subr.c`, `rpi_property`** — requests up to
   128 bytes on the stack; success by `vcprop_buffer_success_p()` only,
   not the tag response bit.
-- **`arch/evbarm/rpi/rpi_fw.c`** — `rpifwgpio` (lines from 128,
+- **`arch/evbarm/rpi/rpi_fw.c`** — the V3D core's bus bridge (`rpivid_asb`: `ASB_V3D_S_CTRL`, `ASB_V3D_M_CTRL`, clear request and acknowledge) and its reset through the PM block (`PM_GRAFX`, `PM_PASSWORD`); `rpifwgpio` (lines from 128,
   serialized updates; config tags 0x00030043/0x00038043), `rpifwclk`
   (a stopped clock started at its minimum; M2MC minimum 120 MHz).
 - **`arch/arm/broadcom/bcm2835_cprman.c`** — PWM clock via

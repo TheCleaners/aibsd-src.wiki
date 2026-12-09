@@ -444,6 +444,15 @@ same remedy, separate regions for unmovable and movable memory: Zhao
 et al., "Contiguitas: The Pursuit of Physical Memory Contiguity in
 Datacenters", ISCA 2023.
 
+**Free memory is not free runs.**  After workloads that fill all of
+memory, a machine can have some 96% of its pages free and still no
+free run longer than a few hundred pages, because the pages that
+cannot move lie scattered through it.  Relocation cannot help there:
+every candidate holds an unmovable page.  A request of a few
+megabytes then fails however long it waits -- on a Raspberry Pi 4 a
+4 MiB request did, in that state.  Only grouping unmovable
+allocations changes it.
+
 ## Measuring it
 
 **Event counters** (`vmstat -e`, group "uvm contig"), aggregates
@@ -475,6 +484,19 @@ pages, waitok) and `sdt:uvm:contig:done` (error, path -- 1 free run,
 2 aggressive loop, 3 relocation -- and microseconds).
 Probe arguments are one machine word, so sizes go in pages and times
 in microseconds, which fit on 32-bit ports too.
+
+**`vm.contig.stats`**: what became of the requests since boot, by how
+many pages they asked for -- an array of `struct uvm_contigstat`
+(`uvm_extern.h`), 16 classes in powers of two (one page, two to three,
+four to seven, ..., the last for all larger ones).  Each class counts
+requests; those served by a run that was free, by a run that pages
+were moved out of, and by the aggressive loop; those that failed and,
+of those, the ones that could not wait; those that waited for memory;
+and the total and the longest time they took, in nanoseconds.  The
+totals above are dominated by requests for a few pages; the classes
+say how the requests for megabytes fare, which are the hard ones.
+Counts and times only, so readable by anyone.  `vmstat -F` prints it
+under its free-run table (sysctl(7), vmstat(1)).
 
 **`vm.contig.relocate`** switches relocation for waiting requests, for
 measurement; on by default, read-only and off on ports that have not
@@ -626,7 +648,8 @@ boot, and the tests use a tester that is already loaded.
 ## Looking at it on a live system
 
 > - `vmstat -F`: per segment, its free list, pages, free pages,
->   longest free run and free runs by length.
+>   longest free run and free runs by length; under it, the requests
+>   by size class (`vm.contig.stats`).
 > - `vmstat -e | grep 'uvm contig'`: requests, paths, pages relocated
 >   by kind, refusals by reason, failures, latency.
 > - `ps -o wchan` / `top`: a contiguous request waiting for memory

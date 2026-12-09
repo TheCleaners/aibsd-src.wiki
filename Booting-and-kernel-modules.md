@@ -96,7 +96,12 @@ it attaches at (`foo* at name?`).  A module carries such lines in its
 adds its `cfdriver`, `cfattach` and `cfdata` to the kernel's tables and
 rescans the devices offering that iattr, so the new driver attaches
 under every one already present.  This is attaching, not loading:
-something must have loaded the module first.
+something must have loaded the module first.  The module's
+`ioconf.c` is generated from its `.ioconf`, which includes the
+`files.*` the driver is declared in; a change to those `files.*`
+alone does not regenerate it ([Backlog](Backlog#build-tooling)), and a
+module built with a stale `ioconf.c` loads, registers nothing and
+never attaches.
 
 **Loading by name: `module_autoload()`.**  Subsystems that meet a name
 they cannot serve ask for the module of that name

@@ -357,6 +357,22 @@ firmware, and its rules become theirs:
   the firmware's halt.  The Pi 400 powers off this way, through a line
   of the firmware's expander: a firmware request at raised IPL, which
   is why the mailbox needs the path above.
+- **The 3D core's bus bridge** (BCM2711, the Pi 4 and 400): the
+  firmware powers the V3D core and releases its reset, but leaves the
+  core's asynchronous bus bridge closed, and while it is closed the
+  core's registers read `0xdeadbeef`.  The bridge has one control
+  register per side -- the core's and the bus's -- each with a
+  clear-request and a clear-acknowledge bit, in the block the PM
+  node's `reg-names` calls `rpivid_asb`.  `rpi_fw.c` opens it by
+  clearing the request on the core's side, then on the bus's side,
+  waiting for each acknowledgement, and closes it in the reverse
+  order.  The core stays powered once it has been powered: "off" is
+  the bridge closed and the core held in reset by the PM block's own
+  reset bit for it (PM writes carry the block's password).  The
+  register layouts follow Broadcom's BSD-licensed register description
+  of the BCM2835 ([Backlog](Backlog#drivers): real power-down).
+  Device registers are read from inside the kernel with `bus_space`;
+  reads through `/dev/mem` are not reliable for them.
 - **The xHCI's firmware** on the Pi 4 and 400: the VL805 USB 3
   controller sits behind the PCIe controller, and the VideoCore loads
   its firmware when told the controller was reset; `bcm2838pcie`

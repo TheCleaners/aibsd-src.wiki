@@ -766,7 +766,17 @@ link speed) come with it.
 - **Threaded interrupt handlers** (`request_threaded_irq`,
   `linux_irq.c`) run on a workqueue named `irq/<number>-<name>`, as
   Linux names the thread, cut to what a thread name holds, so several
-  drivers' threads can be told apart.
+  drivers' threads can be told apart.  **`synchronize_irq`** waits
+  for handlers running on other CPUs with a high-priority cross call
+  (`xc_barrier(XC_HIGHPRI)`), which runs at a soft interrupt level on
+  every CPU and so cannot begin on a CPU while a hard interrupt
+  handler runs there; cross calls accept soft interrupt levels only,
+  and a hard level panics.
+- **Platform devices carry a DMA mask of their own**
+  (`linux_platform.c`): `dma_mask` points into the device, 32 bits
+  until the driver sets another, as on Linux; without it
+  `dma_set_mask` fails, and a driver that sets its mask from what its
+  hardware reports (v3d, from its MMU's address width) does not bind.
 - **Allocation helpers**: `k{m,z}alloc_obj{,s}`, `kv*` variants,
   `GFP_KERNEL_ACCOUNT` (no memory cgroups: same as `GFP_KERNEL`).
 

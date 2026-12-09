@@ -948,14 +948,20 @@ its own plan page when it starts.
     other and searching in turns; models of the set-aside pages and of
     the pool drain handshake ([Models of kernel protocols](Models-of-kernel-protocols)).
     Its limits are on the [Backlog](Backlog#netbsd-core-changes) (rows
-    33-39).
+    33-39).  Per-size statistics of the requests (`vm.contig.stats`,
+    shown by `vmstat -F`).
   - **Next, in this order**:
     1. **A census baseline**: the tester's census gains a "droppable"
        class (pages the page daemon could free outright), and
        snapshots are taken before, during and after a real workload (a
        full build) as the baseline for what follows.
     2. **(c) Mobility grouping**: two regions with a movable boundary,
-       and relocation of long-term wired pages at wiring time.
+       and relocation of long-term wired pages at wiring time.  It
+       comes before a long-running desktop on small-memory boards
+       (the [Raspberry Pi track](#raspberry-pi-track-evbarm)): after
+       memory has been filled, nearly all of it can be free with no
+       free run of more than a few hundred pages, and relocation cannot
+       help there.  It does not hold up R4's v3d and Mesa work.
     3. **Relocation for requests that may not wait**, only if the
        "failed, could not wait" counter shows the need.
     4. **Ports**: run on a 32-bit port and on riscv64 and declare their
@@ -1400,16 +1406,18 @@ groundwork with.
 - **R4 V3D**: the kernel driver (`v3ddrm`, ported; its super pages
   wait for K14's contiguous allocation, [Backlog](Backlog#drivers))
   with Mesa's v3d (GL) and v3dv (Vulkan) in G1's Mesa 26, and G5's
-  real-hardware testing for Arm GPUs.  As it stands: vc4 drives the
-  display, and its buffers already come through K14's waiting
-  contiguous path; `v3ddrm` is built and has not run on hardware;
+  real-hardware testing for Arm GPUs.  In place: vc4 drives the
+  display, its buffers coming through K14's waiting contiguous path;
+  per-size statistics of contiguous requests (`vm.contig.stats`);
+  `v3ddrm` attaches, detaches and attaches again on the Raspberry Pi
+  4/400 (the firmware glue opens the 3D core's bus bridge:
+  [Firmware](Firmware#firmware-as-a-service-the-raspberry-pis-videocore)).
   Mesa's aarch64 configuration has no v3d, vc4 or kmsro drivers yet
-  (its driver list is the x86 one); buffer sharing by dma-buf has only
-  run within one device.  Next, in this order: per-size statistics of
-  contiguous requests (`vm.contig.stats`, shown by `vmstat -F`); the
-  first load of `v3ddrm` on hardware; Mesa's drivers for aarch64;
-  dma-buf between vc4 and v3d; then an EGL/GBM program, and X with
-  glamor.
+  (its driver list is the x86 one), and buffer sharing by dma-buf has
+  only run within one device.  Next, in this order: Mesa's v3d and
+  vc4 (kmsro) drivers for aarch64; dma-buf between vc4 and v3d; an
+  EGL/GBM program without X; then X with glamor.  Real power-down of
+  the 3D core is on the [Backlog](Backlog#drivers).
 - **R5 Audio**: HDMI audio through vc4's HDMI block, on M2's bridge to
   audio(4) ([core change 7](Backlog#netbsd-core-changes)), in place
   of the firmware's audio path; the analogue headphone output on
