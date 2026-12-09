@@ -468,7 +468,12 @@ program, or by rebooting) ([Backlog](Backlog#netbsd-core-changes)).
 paired through Mesa's kmsro
 ([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core))
 and reports the hardware renderer; DRI2 and DRI3 come up, and GLX
-clients render directly, synchronised to the display's refresh.
+clients render directly, synchronised to the display's refresh.  GLX
+clients use DRI3 there (the server offers DRI2 as well); the driver
+named for the display device is `vc4`, and the rendering is done by
+the paired 3D core through kmsro.  `LIBGL_DEBUG=verbose` shows which
+path a GLX client takes ("Using DRI3 for screen 0") and the loader's
+choice of driver.
 
 ## The terminal type of the console
 
