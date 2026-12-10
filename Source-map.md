@@ -870,6 +870,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`drm2/include/drm/bus_dma_hacks.h`, `bus_dmamap_load_pages()`** —
   hand-built segments, zeroed before the address and length are set
   (as in `linux_dma.c` and `linux_virtio_netbsd.c`).
+- **`sys/kern/kern_cpufreq.c`**, **`sys/sys/cpufreq.h`** — clock
+  domains (`cpufreq_domain_register`), load from the idle LWP's time
+  (`cpufreq_idle_done` from `updatertime` in `kern_synch.c`,
+  `cpufreq_tick` from `hardclock` in `kern_clock.c`), requests
+  (`cpufreq_req_add`), `cpufreq_pick`, one thread per domain, sysctl
+  `kern.cpufreq`; first driver `arch/evbarm/rpi/rpi_vcmbox.c`.
 - **`sys/kern/kern_sysctl.c`** — `sysctl_createv()` and
   `sysctl_createv_num()` (the node's number, taken under the tree
   lock), both on `sysctl_vcreatev()`; `sysctl_realloc()` doubling a
@@ -993,7 +999,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqPick.c`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and

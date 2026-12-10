@@ -31,6 +31,8 @@ describe.  Nothing there is built or installed.
 | `kern/CalloutMove.tla` | `callout_schedule()` moving a callout to another CPU against `callout_halt()` | NoAssert, Returns (below) |
 | `linux/WwMutex.tla` | two ww_mutexes locked by three acquire contexts in opposite orders and a thread without one (`linux_ww_mutex.c`) | NoAssert, NoStarve, Finish (below) |
 | `linux/ResvWalk.tla` | a lockless walk of a reservation object's fence list while writers publish new lists and free old ones, a new list possibly at an old one's address (`linux_dma_resv.c`) | NoAssert: the walk goes on at its remembered place only in the list it remembers and never reads a freed list; the test by address alone, kept outside the tree, fails.  Not modelled: the entries and fence references, more than one walk, the count wrapping around |
+| `kern/CpuFreq.tla` | who decides a CPU clock domain's rate and who sets it (`cpufreq_tick`, `cpufreq_thread`, `cpufreq_resolve`) | Settled, Quiesce (below) |
+| `kern/CpuFreqPick.c` | the arithmetic of the same (`cpufreq_pick`, `cpufreq_util_step`, `cpufreq_want`), checked with CBMC | below |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -345,6 +347,22 @@ at a new owner (two wait for each other), no count of the
 context-less waiters (NoStarve), waiting contexts that wake only for a
 hand-over.  Not modelled: the interruptible variants, trylock.
 
+**What CpuFreq and CpuFreqPick show.**  The inputs (load, policy,
+requests) change under one lock, and one thread sets the rate without
+it.  **Settled**: whenever the thread sleeps and nobody is about to
+wake it, the hardware runs at the rate that follows from the inputs as
+they are -- a rate the administrator fixed is not set aside by the
+load, and a floor or a ceiling is honoured; and **Quiesce**
+(liveness): that state is reached.
+Variants kept outside the tree fail: the kick flag taken down after the
+resolve instead of before (a tick's kick is lost), and a policy change
+that sets the rate itself.  `CpuFreqPick.c` checks the arithmetic with
+CBMC for every input: the rate picked is one of the rates, under the
+ceiling, enough if any is and the lowest such; the busy share stays in
+range, and every interval from 0.1 ms on moves it; without the stop at
+the ceiling it fails.  Not modelled: several CPUs, the holds, a set
+function that fails.
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -428,6 +446,11 @@ does both, `check-sync` and `run-models`
   back at once; no turns; a wakeup left out; the wrong value
   published.  A property that a broken variant passes is not testing
   what one thinks it tests.  These variants are kept outside the tree.
+- **C models for CBMC: constant loop bounds, small steps.**  CBMC
+  unwinds a loop with a symbolic bound for ever, and proofs about
+  products or divisions of 64-bit unknowns are slow, so checked
+  arithmetic is written in small 32-bit steps with constant loop
+  bounds.
 - **Re-run the broken variants after every change to the model.**
   Adding a process or a rule can make every variant fail for a new,
   shared reason that hides the fault each was kept for; check that

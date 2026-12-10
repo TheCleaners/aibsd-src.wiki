@@ -501,7 +501,14 @@ its own plan page when it starts.
   virgl and Vulkan via venus on virtio-gpu, GBM and EGL; Vulkan loader.
   3D in the VM.
 - **K1 CPU power and scheduling**
-  ([plan](Plan-CPU-power-and-scheduling)): AMD CPPC and Intel HWP
+  ([plan](Plan-CPU-power-and-scheduling)).  Groundwork in place, shared
+  by power management, thermal handling and the scheduler: the common
+  CPU frequency layer (clock domains, load from the scheduler, policy,
+  floor and ceiling requests;
+  [Power management](Power-management#cpu-clock-rates-the-frequency-layer)),
+  with the remaining drivers, request users, per-thread utilisation and
+  an energy model on the [Backlog](Backlog#netbsd-core-changes) (rows
+  55-58).  Then: AMD CPPC and Intel HWP
   frequency control ported from FreeBSD, the hardware choosing the
   clock within bounds and a preference; the real clock reported;
   idle states chosen by the next timer; in the run queues, a

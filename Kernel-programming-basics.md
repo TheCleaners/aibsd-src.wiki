@@ -667,6 +667,13 @@ workqueue_destroy(sc->sc_reset_wq);
   either but should leave hard-interrupt context (lower IPL, no
   interrupted thread underneath); it cannot help when the work sleeps.
 
+### Walking the CPUs
+
+`CPU_INFO_FOREACH(cii, ci)` visits every CPU, but what `ci` holds when
+the loop ends is up to the port: on the ARM ports it is not NULL.  So
+`ci != NULL` after the loop does not say that a CPU was found; keep a
+separate result.
+
 ### `callout_halt` and its interlock
 
 `callout_halt(c, interlock)` stops a callout and, if its function is
