@@ -29,6 +29,7 @@ describe.  Nothing there is built or installed.
 | `linux/RcuWork.tla` | work queued after a grace period against cancel and disable (`queue_rcu_work`, the RCU callback, `cancel_work_sync`, `disable_work[_sync]`) | NoAssert, Shape, Returns (below) |
 | `vfs/HoldPaths.tla` | K16's hold layer with paths that reset and come back, a page daemon and a restorer; design model, the layer does not exist yet ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)) | NoAssert, Resumes (below) |
 | `kern/CalloutMove.tla` | `callout_schedule()` moving a callout to another CPU against `callout_halt()` | NoAssert, Returns (below) |
+| `linux/WwMutex.tla` | one ww_mutex locked by two acquire contexts and a thread without one (`linux_ww_mutex.c`) | NoAssert, Finish (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -328,6 +329,15 @@ scheduling CPU regardless of a running function.  Not modelled: the
 wheel and times, bound callouts, the destination lock being busy, the
 interlock dropped while waiting, non-MP-safe callouts.
 
+**What WwMutex shows.**  Two contexts and one context-less thread, two
+rounds each: **NoAssert** (one owner at a time) and **Finish** (every
+thread gets through; liveness), about 1,900 states.  Three variants
+fail Finish and are kept outside the tree: a waiting context that does
+not take an unlocked mutex it wakes to; contexts that wait out
+`WW_WANTOWN`; and both together.  Not modelled: more than one mutex
+(the cycle `-EDEADLK` breaks needs two; a context that backs off here
+just retries), the interruptible variants, the slow path, trylock.
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -458,7 +468,8 @@ Planned unless marked done, ranked by benefit against effort:
    the item is complete as planned.
 4. **dma_resv's lockless readers**: TLA+ for the protocol, a
    weak-memory checker for the barriers.
-5. **ww_mutex** wound/wait (TLA+).
+5. **ww_mutex** wound/wait (TLA+).  Done for a single mutex (WwMutex);
+   a two-mutex model (the cycle and the slow path) stays open.
 6. **The vnode lifecycle** under revoke and forced unmount, when K16
    reaches it (TLA+).
 7. **Futex** robust mutexes and shared keys (TLA+).

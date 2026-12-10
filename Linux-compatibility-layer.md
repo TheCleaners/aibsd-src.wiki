@@ -816,6 +816,29 @@ link speed) come with it.
 - **`dma_resv_reserve_fences`** publishes the grown list before
   dropping the signalled fences it leaves behind, so lockless readers
   do not keep finding dying fences in the current list.
+- **`ww_mutex` with and without a context at once.**  A ww_mutex is
+  unlocked, owned by a thread without an acquire context (`WW_OWNED`),
+  owned by a context (`WW_CTX`), or owned by a context while a thread
+  without one waits (`WW_WANTOWN`).  A context that finds it owned by
+  another context backs off if the owner is older (`-EDEADLK`) or waits
+  in a tree of waiting contexts; finding itself the owner it gets
+  `-EALREADY`.  An unlock in `WW_CTX` hands the mutex to the oldest
+  waiting context; the other unlocks leave it unlocked for whoever
+  comes.  Reservation objects are locked both ways concurrently (with
+  a context in submission paths, without elsewhere), so two rules
+  hold:
+  - **a waiting context that wakes to an unlocked mutex takes it** --
+    otherwise, with a context-less locker in between, it would sleep on
+    a free mutex until some other context locked and unlocked it,
+    since unlocks from `WW_WANTOWN` and `WW_OWNED` hand to nobody;
+  - **a context treats `WW_WANTOWN` like `WW_CTX`**: there is an owner
+    with a context to compare with, so the owner locking again gets
+    `-EALREADY` and a younger context backs off, rather than either
+    waiting for the context-less waiter to pass first.
+
+  `tests/dev/drm`'s `misc_ww_mutex` runs three sequences with threads
+  and bounded waits; `tests/models/linux/WwMutex.tla` models it
+  ([Models of kernel protocols](Models-of-kernel-protocols)).
 - **`ww_mutex_trylock(lock, ctx)`**: since Linux 5.16 a successful
   trylock with a context joins it, as `ww_mutex_lock` would.
 - **`ww_acquire_done(ctx)`** ends a context's acquire phase: from
