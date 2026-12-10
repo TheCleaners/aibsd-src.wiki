@@ -993,7 +993,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `linux/WwMutex.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and
@@ -1482,6 +1482,13 @@ See [CTF](CTF-type-data-for-DTrace).
 
 ## DRM compat layer (`sys/external/bsd/{common,drm2}`)
 
+- **`drm2/linux/linux_dma_resv.c`, `list_publish()`** — the generation
+  counter bumped with each published fence list; the lockless cursor
+  restarts when it changed (`include/linux/dma-resv.h`).
+- **`kern/vfs_subr.c`, `set_statvfs_info()`**; **`kern/vfs_syscalls.c`,
+  `dostatvfs()`** — mount point names with the caller's root prefix,
+  stripped again for a chrooted reader; `chroot("/")` as an empty
+  prefix.
 - **`linux/linux_ww_mutex.c`** — states `WW_OWNED`, `WW_CTX`, `WW_WANTOWN`; a waiting context takes an unlocked mutex it wakes to, and treats `WW_WANTOWN` like `WW_CTX`; test `misc_ww_mutex`, model `tests/models/linux/WwMutex.tla`.  `ww_acquire_done_check`: a lock
   after `ww_acquire_done` by a context not already holding it:
   `WARN_ONCE`, then acquired (Linux: `DEBUG_LOCKS_WARN_ON` in debug

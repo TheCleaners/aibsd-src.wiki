@@ -40,6 +40,10 @@ kthread_join(l);	/* if KTHREAD_MUSTJOIN */
 ```
 
 The thread runs `func(arg)` and ends by calling `kthread_exit(0)`.
+When `arg` is NULL the thread function gets the new LWP itself
+(`lwp_create` passes `(arg != NULL) ? arg : l2`, `kern_lwp.c`), so
+`kthread_create(..., func, NULL, ...)` calls `func(curlwp)`: a thread
+function must not test its argument against NULL to choose a mode.
 `KTHREAD_MPSAFE` means it does not need the big kernel lock (all new
 code should be MP-safe).  With `KTHREAD_MUSTJOIN`, the thread waits in
 `kthread_exit` until someone calls `kthread_join`, so the joiner can

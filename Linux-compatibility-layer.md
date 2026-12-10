@@ -341,6 +341,17 @@ for writers).
 - Lockless iteration takes each fence with `dma_fence_get_rcu`, skips
   signalled ones, and restarts (telling the caller) if the list is
   replaced.  This relies on fences being freed after RCU.
+- **A list's address is not its identity.**  A lockless walker that
+  remembers which list it is walking by the list's address cannot tell
+  a new list allocated at the freed list's address from the old one.
+  So the object carries a generation counter, bumped each time a list
+  is published (`list_publish`), and the cursor keeps the generation it
+  started with; a changed generation restarts the walk.
+  `tests/models/linux/ResvWalk.tla` models it, and
+  `drm_linux_test_resv_reuse` tests it.  In a rump kernel the freed
+  list goes back through the RCU thread's own allocator cache, so the
+  test sees the address reused only after a warm-up of allocate and
+  free rounds.
 - NetBSD's `poll` support for dma-bufs stays: POLLIN waits for WRITE
   fences, POLLOUT for READ fences, with one shared fence callback per
   poll state.
@@ -839,7 +850,8 @@ link speed) come with it.
     waiting for the context-less waiter to pass first.
 
   `tests/dev/drm`'s `misc_ww_mutex` runs three sequences with threads
-  and bounded waits; `tests/models/linux/WwMutex.tla` models it
+  and bounded waits, each demonstrating one case on its own (in the
+  third, the owner does not lock twice); `tests/models/linux/WwMutex.tla` models it
   ([Models of kernel protocols](Models-of-kernel-protocols)).
 - **`ww_mutex_trylock(lock, ctx)`**: since Linux 5.16 a successful
   trylock with a context joins it, as `ww_mutex_lock` would.

@@ -106,6 +106,17 @@ file at all: `read`, `ioctl`, `poll`, `mmap` and `close` go to
 `foo_fileops` with `fp->f_data` — the per-open object.  The cdevsw
 only opens.
 
+### Mount point names under chroot
+
+The name a mount records in `f_mntonname` is the caller's root
+directory path followed by the path it passed (`set_statvfs_info`,
+`vfs_subr.c`), and statvfs(2) strips that prefix again for a chrooted
+reader (`dostatvfs`, `vfs_syscalls.c`).  `chroot("/")` sets a root
+directory like any other chroot, and its path is "/": it counts as an
+empty prefix, since otherwise "/" + "/mnt" would be stored as "//mnt",
+a name no lookup by path finds.  `tests/kernel/t_umount`
+(`chroot_root`) checks it.
+
 ## Linux
 
 ### file, inode, file_operations
