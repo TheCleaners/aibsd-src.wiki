@@ -756,12 +756,29 @@ link speed) come with it.
     cancelled (shown by the DelayedWork model: a flush that turns a
     cancelled item back into a scheduled one breaks Quiet).  Linux documents that rcu_work cannot be cancelled or
     disabled; here `queue_rcu_work()` quietly refuses a disabled one.
+  - *Flushing a queue.*  A workqueue has two lists of work ready to
+    run: `wq_queue` (work) and `wq_dqueue` (delayed work whose delay is
+    over).  The worker (`linux_workqueue_thread`) runs them in batches:
+    a marker at the end of the first list, run what is in front of it;
+    the same for the second; then count the batch (`wq_gen`).  It gives
+    up the queue lock only while a work function runs.  A flush waits
+    for the first batch that starts after it -- `wq_gen` plus one, or
+    plus two if a batch is in progress (`wq_inbatch`) -- or for a worker
+    outside a batch with both lists empty; a batch runs at least what
+    was on the first list when it started and what was on the second
+    when it turned to it.  A flush that queued a work item of its own
+    and waited for it would say nothing about the second list, so
+    `flush_delayed_work()`, which moves its item to the second list and
+    then flushes, could return before the item had run.  **Rule**: a
+    marker in a queue proves only that what was ahead of it in that same
+    queue has run; with more than one list served in order, wait on the
+    server's own progress count.
   - The delayed-work structure has one disable count (the work
     item's), so the kernel and every module using delayed work must be
     built from the same source: a mixed set would disagree about the
     structure's layout.
   - Modelled in `tests/models/linux/WorkDisable.tla`,
-    `DelayedWork.tla` and `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
+    `DelayedWork.tla`, `WorkFlush.tla` and `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
     `cancel_work_sync()` on an rcu_work still in its grace period is on
     the [Backlog](Backlog#compat-layer-gaps).
 

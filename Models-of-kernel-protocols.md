@@ -25,6 +25,7 @@ describe.  Nothing there is built or installed.
 | `uvm/RelocTlb.tla` | the copy in `uvm_page_relocate()`, where ContigSpare ends, against CPUs writing to the page through their TLBs | NoLostWrite, NoLostDirty, TlbCoherent (below) |
 | `x86/TlbShoot.tla` | the x86 TLB shootdown protocol (`pmap_tlb_shootnow`, `pmap_tlb_intr`): mailbox, pending count, done bit | Covered, NoAssert, Returns (below) |
 | `x86/MemType.tla` | `pmap_page_set_cacheattr()` (through `cacheattr_set_locked`) against `pmap_enter()` | OneType (below) |
+| `linux/WorkFlush.tla` | flushing a workqueue with two ready lists served in batches (`flush_workqueue`, `linux_workqueue_thread`) | Flushed, Returns (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -268,6 +269,19 @@ again.  It holds without the callers' help.  Not modelled: the split of
 the direct map's large page, the shootdown of the alias, the cache
 flush, further kernel mappings changed with the page.
 
+**What WorkFlush shows.**  **Flushed**: everything that was on either
+ready list or running when the flush was called has run to its end when
+the flush returns, a work item that puts itself back included; and
+**Returns** (liveness): every flush returns.  About 194 thousand
+distinct states, in seconds.  Two variants fail and are kept outside
+the tree: the marker work item (it holds with no delayed work and fails
+as soon as there is some), and waiting for one more batch even when one
+is in progress.  The model lets other threads in at a few points where
+the code keeps the lock, so it is harsher than the code.  Not modelled:
+delayed work still waiting for its delay, RCU work waiting for a grace
+period, cancelling, a flush from the worker itself, the end of the
+queue.
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -380,9 +394,9 @@ the reading for what neither was set up to look at.
 Planned unless marked done, ranked by benefit against effort:
 
 1. **The Linux workqueue**: queue, cancel, flush, delayed work and
-   disable (TLA+).  Done: queue against disable, and delayed work's
-   states with its cancels and flush (above).  Not yet: rcu work, and
-   the flush or drain of a whole queue.  Next, in the same style:
+   disable (TLA+).  Done: queue against disable, delayed work's states
+   with its cancels and flush, and the flush of a whole queue (above).
+   Not yet: rcu work.  Next, in the same style:
    dma_fence callbacks and wait-any, sync_file, and kthread parking.
 2. **K16's hold and replay with WAPBL's commit ordering**, crashes and
    the device's write cache (TLA+), before any K16 code.  Done for the
