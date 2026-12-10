@@ -879,7 +879,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `cpufreq_domain_unregister` (barrier before the soft interrupt goes);
   acpicpu's "cpu" domain in `dev/acpi/acpi_cpu.c`, `cpufreq_pick`, one thread per domain, sysctl
   `kern.cpufreq`; first driver `arch/evbarm/rpi/rpi_vcmbox.c`.
-- **`sys/arch/x86/x86/hwp.c`** — hwp(4): HWP switched on per CPU by
+- **`sys/dev/acpi/acpi_dev.c`, `acpi_find_table()`,
+  `acpi_find_table_listed()`** — which addresses `/dev/acpi` serves;
+  every table the XSDT/RSDT lists, entries read with `memcpy`.
+- **`sys/arch/x86/x86/hwp.c`** — hwp(4) (manual `share/man/man4/man4.x86/hwp.4`): HWP switched on per CPU by
   cross-call in a `config_finalize` hook, `MSR_HWP_CAPABILITIES` into
   range domains, `MSR_HWP_REQUEST` (or the energy-performance bias),
   rate from APERF/MPERF; acpicpu's `_PPC` as a firmware ceiling

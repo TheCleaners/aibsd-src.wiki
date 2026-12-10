@@ -390,6 +390,22 @@ firmware, and its rules become theirs:
   its firmware when told the controller was reset; `bcm2838pcie`
   reports a failure of that request instead of ignoring it.
 
+## ACPI tables through /dev/acpi
+
+`acpi_read()` (`sys/dev/acpi/acpi_dev.c`) serves a read of `/dev/acpi`
+only at an address `acpi_find_table()` knows: the RSDP, the XSDT or
+RSDT, a table in ACPICA's root table list, the TCPA log, and any table
+the XSDT or RSDT lists (`acpi_find_table_listed` walks the entries and
+reads each table's header for its length).  The last case is needed
+because ACPICA silently leaves out a table whose length and contents
+equal one already installed (`AcpiTbVerifyTempTable` →
+`AcpiTbCheckDuplication` returns `AE_CTRL_TERMINATE`), so the
+firmware's list can name tables the kernel's list lacks; acpidump(8)
+walks the firmware's list, and without the walk it would get `EIO` on
+such a table and stop with "can't read table" for the whole machine.
+XSDT entries are 8 bytes after a 36-byte header, so they are unaligned
+and read with `memcpy`.
+
 ## Try it
 
 - `sysctl hw.firmware.path`; list `/libdata/firmware/amdgpu`.

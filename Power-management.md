@@ -209,6 +209,8 @@ and `.firmware=0` overrides it.
 
 ### hwp(4): Intel hardware-controlled performance states
 
+Manual page: hwp(4) (`share/man/man4/man4.x86/hwp.4`).
+
 `hwp` (`sys/arch/x86/x86/hwp.c`) attaches at each CPU on the
 cpufeaturebus (attach name "selfgov", scanned before "frequency").  It
 switches HWP on and checks the levels on the attaching CPU before it
