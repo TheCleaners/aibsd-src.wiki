@@ -1135,17 +1135,39 @@ its own plan page when it starts.
      and a disk that can reset must keep every acknowledged write until
      a flush covering it has succeeded.  The plan: the layer keeps those
      writes itself and, when a path with the same identity returns,
-     writes them all again first, before anything else, so no file
+     replays what was in flight and everything acknowledged since the
+     last successful flush, first, before anything else, so no file
      system has to change and FFS without a journal, ext2fs and the
      rest get the same protection.  (The alternative -- failing the
      flush and having each file system re-apply from its own log --
      works only for file systems with a log and needs each one
-     changed.)  The cost is memory for the writes acknowledged since
-     the last flush; the layer bounds it by issuing a flush of its own
-     when the kept set reaches a size that adapts to memory and to how
-     long the device takes to flush, not a fixed constant, and treats a
-     device without a working cache flush as write-through (nothing to
-     keep) or refuses to hold for it.  Outstanding flushes are reissued
+     changed.)  **Memory is a design constraint, not only a cost**: the
+     kept writes are heaviest exactly when memory is tight, because the
+     page daemon cleans pages by writing them, and a page whose write
+     is kept is not free until a flush covers it.  So the layer keeps a
+     reference to the write's pages or buffer, not a second copy, where
+     the caller's memory can be held (the page stays busy or wired until
+     covered), and copies only what the caller will reuse; the kept set
+     has a limit that shrinks with free memory and adapts to how long
+     the device takes to flush, not a fixed constant, and reaching it
+     makes the layer issue a cache flush itself, which releases
+     everything kept; at the extreme (the recovery-path reserve, point
+     5) the layer is write-through, a flush after each write, slow and
+     safe; and the page daemon counts pages held this way as being
+     cleaned, not as freed, so it does not believe memory is coming back
+     before the flush.  A device without a working cache flush is
+     treated as write-through (nothing to keep) or not held for.
+     **Before code, measure the assumption**: the model assumes a reset
+     can lose acknowledged writes from the device's cache, and which
+     devices and kinds of reset really do -- a link or bus reset that
+     keeps power, against a re-enumeration or brown-out that does not
+     -- is not measured.  Planned: write without a flush, force each
+     kind of reset the test machines can produce (USB port reset and
+     re-enumeration, SD card re-initialisation, an NVMe controller
+     reset), read back, per device.  The default stays the safe one,
+     keep until flushed, for every device; a device class shown to keep
+     its cache across a given kind of reset may be exempted for that
+     kind only.  Outstanding flushes are reissued
      after all kept writes have been written again and before any later
      write is acknowledged, and a flush is reported successful only if
      it completed without a reset since its writes went out.  Writes are
@@ -1217,7 +1239,9 @@ its own plan page when it starts.
      ([Backlog](Backlog#netbsd-core-changes)).  Still open, not modelled
      yet: how long the identity check on a returning device stays open.
      A second model has to cover several paths, the identity check, and
-     the page daemon's interaction with a held device before code.
+     the page daemon's interaction with a held device -- the kept set's
+     limit, the layer's own flush and pages counted as being cleaned
+     (point 2) -- before code.
 
   Scope: a diskless root over NFS is the same problem with NFS's own
   retry as the hold; only point 5 applies there, and it applies now:
