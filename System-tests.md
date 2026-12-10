@@ -228,7 +228,11 @@ point 5).
   `rc.conf`, boot.cfg and module settings.  A file a machine has
   changed lives in its upper layer and hides later updates of the
   shared copy.  So updates are written through every machine's
-  merged root, by atomic rename, not into the shared tree alone.
+  merged root, by atomic rename, not into the shared tree alone.  An
+  overlay whose lower layer is changed underneath it keeps serving the
+  old files from the host's dentry cache until that cache is dropped;
+  and unpacking sets over a base that running diskless clients use
+  gives them stale file handles, so they are restarted right after.
 - **`/dev` at boot.**  The shared root holds no prepared device
   nodes.  When `/dev/console` is missing, init runs `MAKEDEV -MM init`
   (`mfs_dev()` in `sbin/init/init.c`), which mounts a memory file

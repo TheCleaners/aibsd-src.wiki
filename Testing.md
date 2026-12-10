@@ -298,6 +298,13 @@ can make a test fail or hang:
   duplicate address detection: the test waits by the clock.
 - ptrace: `PT_ATTACH` only posts the stop; `PT_CONTINUE` gives `EBUSY`
   until the child has stopped and the stop has been collected.
+- A test of a reclaim hook: the page daemon asks the reclaim hooks only
+  for what its own scan and the buffer-cache drain did not give
+  (`uvm_pdaemon.c`: after `buf_drain`, `uvm_reclaim_run` for `freetarg`
+  minus what is free).  The test must keep taking what the daemon frees
+  until its own hoard is all that is left; with much cached file data a
+  single hoard and wait never reaches the hook
+  (`tests/modules/reclaim_tester`).
 - ftp under rumphijack crashes if its timeout longjmps out of a rump
   client call (a waiter left behind) -- a symptom of the longjmp, not
   a cause in ftp.
