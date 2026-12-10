@@ -741,13 +741,20 @@ link speed) come with it.
     atomic operation where `__HAVE_ATOMIC_AS_MEMBAR` is defined) sits
     between each store and the load that follows, so one of the two
     always sees the other.
-  - *The `_sync` cancels wait in every state.*  A work function that
-    schedules its own next run is scheduled and running at once, so
+  - *The `_sync` cancels wait in every state.*  Linux documents
+    `cancel_work_sync()` as usable even if the work re-queues itself,
+    the work being neither pending nor executing on return as long as
+    there are no racing enqueues.  A work function that schedules its
+    own next run is scheduled and running at once, so
     `cancel_delayed_work_sync()` waits for a run in progress whatever
     the item's state, and both `_sync` cancels keep the item disabled
-    while they wait, so the run they wait for cannot queue it again (as
-    Linux does).  `flush_delayed_work()` leaves an item that a cancel is
-    waiting on cancelled.
+    while they wait, so the run they wait for cannot queue it again.
+    The consequence: an enqueue from another thread that falls into
+    the wait is refused (returns false), like the work function's own,
+    and is accepted again once the cancel has returned.
+    `flush_delayed_work()` leaves an item that a cancel is waiting on
+    cancelled.  Linux documents that rcu_work cannot be cancelled or
+    disabled; here `queue_rcu_work()` quietly refuses a disabled one.
   - Modelled in `tests/models/linux/WorkDisable.tla` and
     `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
     `cancel_work_sync()` on an rcu_work still in its grace period is on
