@@ -753,10 +753,15 @@ link speed) come with it.
     the wait is refused (returns false), like the work function's own,
     and is accepted again once the cancel has returned.
     `flush_delayed_work()` leaves an item that a cancel is waiting on
-    cancelled.  Linux documents that rcu_work cannot be cancelled or
+    cancelled (shown by the DelayedWork model: a flush that turns a
+    cancelled item back into a scheduled one breaks Quiet).  Linux documents that rcu_work cannot be cancelled or
     disabled; here `queue_rcu_work()` quietly refuses a disabled one.
-  - Modelled in `tests/models/linux/WorkDisable.tla` and
-    `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
+  - The delayed-work structure has one disable count (the work
+    item's), so the kernel and every module using delayed work must be
+    built from the same source: a mixed set would disagree about the
+    structure's layout.
+  - Modelled in `tests/models/linux/WorkDisable.tla`,
+    `DelayedWork.tla` and `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
     `cancel_work_sync()` on an rcu_work still in its grace period is on
     the [Backlog](Backlog#compat-layer-gaps).
 

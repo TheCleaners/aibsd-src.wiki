@@ -984,12 +984,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `acquire_work` then the disable count, `unclaim_work`, the barrier;
   `cancel_delayed_work_sync()` waiting in every state; one disable
   count for plain, delayed and rcu work.  Models:
-  `tests/models/linux/WorkDisable.tla`, `WorkDisableBarrier.c`.
+  `tests/models/linux/WorkDisable.tla`, `DelayedWork.tla`,
+  `WorkDisableBarrier.c`.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
-  `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`
-  and their `.cfg` files, the C model `linux/WorkDisableBarrier.c`
+  `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
+  `linux/DelayedWork.tla` and their `.cfg` files, the C model `linux/WorkDisableBarrier.c`
   (CBMC, `--mm tso`, must fail with `-DNO_BARRIER`),
   `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,
   README.

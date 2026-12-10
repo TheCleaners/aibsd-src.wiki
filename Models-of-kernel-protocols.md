@@ -20,6 +20,7 @@ describe.  Nothing there is built or installed.
 | `dma/FreshPage.tla` | a new buffer page between its zero-fill through the cached direct map, the sync when the buffer is mapped for a device, the program's stores through an uncached mapping, and the CPU writing dirty lines back at any time ([Memory and DMA](Memory-and-DMA#why-a-skipped-sync-loses-data-on-a-non-coherent-device)) | see below |
 | `kern/SysctlNode.tla` | what a subsystem may keep of a sysctl node it created, to add nodes below it later (`kern_sysctl.c`, `dev/clk/clk.c`) | see below |
 | `linux/WorkDisable.tla` | the Linux workqueue's queue against disable and cancel (`linux_work.c`): two queuers, two disablers and the worker | Quiet: a disabled item whose disable has returned is neither queued nor running; ClaimQueued |
+| `linux/DelayedWork.tla` | a delayed work item between two threads that queue it, change its delay or cancel it without waiting (`queue_delayed_work`, `mod_delayed_work`, `cancel_delayed_work`, each with or without a delay), one that disables and enables it (`disable_delayed_work_sync`; `cancel_delayed_work_sync` is that with the enable at once), one that flushes it (`flush_delayed_work`), the callout (`linux_workqueue_timeout`) and the worker | Quiet, Shape, NoAssert (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -109,6 +110,32 @@ on the machines it ran on.  None of the three replaces reading where
 the barriers are, which is done as well; on weaker memory models (as
 on Arm) the argument rests on the definition of a full barrier, not on
 a check.
+
+**What DelayedWork shows.**  It walks the four states a claimed
+delayed work item has -- IDLE (on the queue or just taken off),
+SCHEDULED (callout armed, or fired and waiting for the queue's lock),
+RESCHEDULED (fired, to be armed again by its own handler), CANCELLED
+(fired, to be let go by its handler) -- and `callout_halt` giving up
+the lock while it waits for a fired callout.  Invariants: **Quiet**
+(from the return of a disable to its enable: not on the queue, not
+running, callout neither armed nor fired); **Shape** (with the lock
+free: on the queue only when IDLE and claimed; not IDLE only when
+claimed; callout armed or fired only when not IDLE); **NoAssert**.
+The code as it is holds all three, about 32 million distinct states in
+under a minute.  Two variants kept outside the tree fail, both on
+Quiet: a flush that turns a CANCELLED item back into SCHEDULED, and a
+cancel that waits for a run in progress only when it found the item
+IDLE.  Not modelled: the delay itself (an armed callout may fire at
+any time), memory order, more than one queue, rcu work.
+
+**Assertions as a ghost flag.**  NoAssert carries the code's own
+assertions into the model: each `KASSERT` becomes a step that sets an
+"an assertion failed" flag when its condition is false (the handler
+never finds IDLE, a callout is set up only for an IDLE item and
+destroyed only when not armed, `mod_delayed_work` takes off the queue
+only what is on it), and the flag being clear is an invariant.  That
+checks the assertions' truth for every interleaving, not only for the
+ones a test run happens to take.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
@@ -222,10 +249,10 @@ the reading for what neither was set up to look at.
 Planned unless marked done, ranked by benefit against effort:
 
 1. **The Linux workqueue**: queue, cancel, flush, delayed work and
-   disable (TLA+).  Queue against disable is done (above); the states of
-   delayed work, flush and rcu work are not yet modelled.  Then, in the
-   same style, dma_fence callbacks and wait-any, sync_file, and kthread
-   parking.
+   disable (TLA+).  Done: queue against disable, and delayed work's
+   states with its cancels and flush (above).  Not yet: rcu work, and
+   the flush or drain of a whole queue.  Next, in the same style:
+   dma_fence callbacks and wait-any, sync_file, and kthread parking.
 2. **K16's hold and replay with WAPBL's commit ordering**, crashes and
    the device's write cache (TLA+), before any K16 code
    ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)).  It
