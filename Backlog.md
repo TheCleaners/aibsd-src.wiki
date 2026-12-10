@@ -300,6 +300,7 @@ The CTF tools are illumos's, with a BTF-based merge
 - **KMEM_PATTERN in the CI kernel**: `options KMEM_PATTERN` exists ([Debugging the kernel](Debugging-the-kernel#kmem_pattern-the-same-wrong-answer-every-time)); it is to be turned on in the CI kernel configuration (a second kernel with the complementary pattern finds what the first cannot). Revisit when the CI kernel configuration is next changed.
 - **Host-side unit tests for arm's bus_dma** (`sys/arch/arm/arm32/bus_dma.c`): loading, merging, coherent segments and the sync paths run in a user process under a sanitizer, with the cache operations recorded rather than done. Still open; of the nets for this class it is the only one that would point at the reading line itself.
 - **A model of the buffer-page hand-off**: a buffer object's page, the device's page table, the program's mapping, and the cache-state protocol between them (zero-fill through the cached direct map, the sync that writes it to RAM, uncached use), so that a skipped or misplaced sync is a failing property ([Models of kernel protocols](Models-of-kernel-protocols)).
+- **The installed CTF tools on other ports**: `ctfconvert`, `ctfmerge` and `ctfdump` as installed have been run on amd64 only (`tests/usr.bin/ctfconvert`); on a big-endian port and on the 32-bit ports they are unverified. Revisit when the test runs on those ports.
 - **Kernels with DRM built in** are not built by CI; module builds hide
   problems only a compile directory shows (include order, flags per
   attribute).  GENERIC, with `radeon` and `nouveau` built in, belongs

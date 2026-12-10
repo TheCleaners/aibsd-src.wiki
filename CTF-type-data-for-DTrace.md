@@ -266,6 +266,28 @@ does and why:
 - **zlib** is linked rather than loaded with `dlopen()`, and the
   library's Solaris `#pragma init` is a constructor (GCC and Clang
   ignore `#pragma init`).
+- **The host's byte order** (`ctf_open()`, `ctf_lib.c`): the library
+  compares `_BYTE_ORDER == _BIG_ENDIAN` where `_BYTE_ORDER` exists,
+  `BYTE_ORDER == BIG_ENDIAN` otherwise, and the illumos test last.
+
+**`#ifdef _BIG_ENDIAN` is a porting trap on NetBSD.**  illumos defines
+exactly one of `_BIG_ENDIAN` and `_LITTLE_ENDIAN`, so testing whether
+one is defined tells the byte order.  NetBSD's `<sys/endian.h>`
+defines both, as the values `_BYTE_ORDER` is compared with, so such a
+test is always true: imported illumos code believes every NetBSD host
+big-endian.  The installed `ctfconvert`, `ctfmerge` and `ctfdump`
+refused every little-endian ELF file that way ("File is a different
+endian-ness than libctf"), while the build's own copies were right:
+the host tools (`nbctfconvert`, `nbctfmerge`) are compiled with the
+build host's headers, which on a little-endian machine do not define
+`_BIG_ENDIAN`.
+
+**A tool built twice needs a test of the installed copy.**  A host tool
+and the installed program are the same sources compiled against
+different headers, so a build that works says nothing about the
+installed program.  `tests/usr.bin/ctfconvert` runs the installed
+converter (on a hand-written DWARF 5 object and a GCC object), merges
+two objects into a program and dumps both.
 
 ## Rewriting an ELF file: section indices are positional
 
