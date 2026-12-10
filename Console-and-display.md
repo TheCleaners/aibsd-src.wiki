@@ -776,6 +776,34 @@ frames are taken from the receive ring for `netcons_input`.
 Which console to rely on when the kernel stops, and what ddb prints
 there, is in [Debugging the kernel](Debugging-the-kernel#on-a-serial-console).
 
+## Input devices: opened two ways, and detached
+
+A wsmouse or wskbd can be open through its mux, or by its own device
+node, and the two look alike from outside:
+
+- **through the mux**: `me_evp` points at the mux's event queue, and
+  the mux closes the child with the `*_mux_close` operation, which only
+  forgets the pointer;
+- **by its own node**: `me_evp` is `&me_evar`, the device's own queue,
+  set up by `wsevent_init` and taken down by `wsevent_fini` in the
+  device's close.
+
+`me_evp != NULL` alone does not say which.  So when a device is
+detached, `wsmux_detach_sc()` closes a child only if `me_evp` is set
+and is not the child's own `&me_evar`; a directly opened child is closed
+by its own close, from `vdevgone()`.  The mux-style close skips
+`wsevent_fini`, and with it `seldestroy`: a softc freed that way would
+keep a poller's LWP recorded on the selinfo inside it, and `selclear()`
+would later read and write freed memory.  And `wsevent_fini()` calls
+`selnotify()` before `seldestroy()`, its callers having set `me_evp` to
+NULL first, so a poll on a device that is unplugged returns at once
+with `POLLERR`/`POLLHUP` instead of sleeping until its timeout.
+
+Freed memory keeps its contents until it is reused, so a use after free
+like this shows only when something reallocates the memory -- the same
+device attaching again does so reliably (a DIAGNOSTIC kernel then
+stops on `sip->sel_lwp == l`).
+
 ## The display engine: planes, blending, colour
 
 Everything above draws with the CPU into a buffer the display scans

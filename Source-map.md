@@ -879,6 +879,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `cpufreq_domain_unregister` (barrier before the soft interrupt goes);
   acpicpu's "cpu" domain in `dev/acpi/acpi_cpu.c`, `cpufreq_pick`, one thread per domain, sysctl
   `kern.cpufreq`; first driver `arch/evbarm/rpi/rpi_vcmbox.c`.
+- **`sys/dev/wscons/wsmux.c`, `wsmux_detach_sc()`**;
+  **`wsevent.c`, `wsevent_fini()`** — a child closed by the mux only if
+  opened through it (`me_evp` set and not `&me_evar`); `selnotify`
+  before `seldestroy` on the way out.
 - **`sys/dev/acpi/acpi_dev.c`, `acpi_find_table()`,
   `acpi_find_table_listed()`** — which addresses `/dev/acpi` serves;
   every table the XSDT/RSDT lists, entries read with `memcpy`.

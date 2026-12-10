@@ -236,6 +236,13 @@ that is not ready calls `selrecord(curlwp, &sc->sc_selinfo)` on a
 waiters, who poll again.  The pattern is level-triggered and
 stateless: every call re-asks every file.
 
+**A selinfo is `seldestroy()`ed before the memory holding it is freed
+or reinitialised**: a waiting LWP keeps a record of it, and only
+`seldestroy` takes that record away.  It does not wake the waiter,
+so a driver whose device goes away calls `selnotify()` first, then
+`seldestroy()` (as `wsevent_fini` does), and the waiter's poll returns
+with an error at once.
+
 ### kqueue (NetBSD)
 
 A kqueue keeps **knotes** — registrations "tell me when descriptor 7
