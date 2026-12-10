@@ -21,6 +21,7 @@ describe.  Nothing there is built or installed.
 | `kern/SysctlNode.tla` | what a subsystem may keep of a sysctl node it created, to add nodes below it later (`kern_sysctl.c`, `dev/clk/clk.c`) | see below |
 | `linux/WorkDisable.tla` | the Linux workqueue's queue against disable and cancel (`linux_work.c`): two queuers, two disablers and the worker | Quiet: a disabled item whose disable has returned is neither queued nor running; ClaimQueued |
 | `linux/DelayedWork.tla` | a delayed work item between two threads that queue it, change its delay or cancel it without waiting (`queue_delayed_work`, `mod_delayed_work`, `cancel_delayed_work`, each with or without a delay), one that disables and enables it (`disable_delayed_work_sync`; `cancel_delayed_work_sync` is that with the enable at once), one that flushes it (`flush_delayed_work`), the callout (`linux_workqueue_timeout`) and the worker | Quiet, Shape, NoAssert (below) |
+| `vfs/HoldReplay.tla` | a journal (`wapbl_write_commit()`'s commit order) on a disk with a write cache that resets and comes back, under K16's hold layer ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)); design model, the layer does not exist yet | Consistent (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -136,6 +137,33 @@ destroyed only when not armed, `mod_delayed_work` takes off the queue
 only what is on it), and the flag being clear is an invariant.  That
 checks the assertions' truth for every interleaving, not only for the
 ones a test run happens to take.
+
+**What HoldReplay shows.**  The disk acknowledges a write once it is in
+its cache; the cache reaches the medium in any order at any time, and
+wholly at a cache flush; a reset may lose any part of the cache,
+acknowledged or not.  The journal commits as `wapbl_write_commit()`
+does: log blocks, cache flush, commit header, cache flush, then the
+transaction's metadata in place; it takes all metadata written before
+the first flush to be on the medium and lets the commit header give
+those transactions up.  **Consistent**, checked at every state (the
+machine could stop there and replay from the medium): with c the newest
+commit header on the medium, the log blocks of every transaction c
+still covers are on the medium; the metadata of every transaction c
+has given up is on the medium; no metadata of a transaction newer than
+c is on the medium.  Results, each in seconds:
+
+| The layer | The journal | Consistent |
+|---|---|---|
+| keeps every acknowledged write until a covering flush succeeds and writes them all again first on return ("shadow") | unchanged | holds |
+| repeats nothing, fails the first flush after a reset | writes again the step it was at and, from its log, the metadata of every committed transaction not given up, then flushes again ("reapply") | holds |
+| repeats only the requests in flight | either | fails |
+| fails the flush | ignores it (what `wapbl_write_commit()` does with `wapbl_cache_sync()`'s result) | fails |
+| fails the flush | repeats only the step it was at | fails |
+
+Not modelled: a medium that comes back changed or is another one (the
+identity check), more than one path, a flush that fails for a reason
+other than a reset, blocks rewritten with different contents, file
+data.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
@@ -254,11 +282,14 @@ Planned unless marked done, ranked by benefit against effort:
    the flush or drain of a whole queue.  Next, in the same style:
    dma_fence callbacks and wait-any, sync_file, and kthread parking.
 2. **K16's hold and replay with WAPBL's commit ordering**, crashes and
-   the device's write cache (TLA+), before any K16 code
+   the device's write cache (TLA+), before any K16 code.  Done for the
+   journal-ordering side (HoldReplay, above); the multi-path and
+   identity side is not
    ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)).  It
-   has to settle what to do when a cache flush fails, when outstanding
-   flushes are reissued, and how long the identity check on a returning
-   device stays open.
+   settled what a reset means for a failed flush and when outstanding
+   flushes are reissued; how long the identity check on a returning
+   device stays open is still to be modelled, with several paths and
+   the page daemon's interaction with a held device.
 3. **Page relocation against TLB coherence**, and the rule that a page
    never has two memory types at once (TLA+), with the x86 shootdown
    protocol it relies on as a second model; ContigSpare stops at the

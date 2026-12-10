@@ -76,6 +76,7 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 48 | dbcool and if_mpls fail to load with "Unable to affix module" (error 8), built with either compiler | the two modules cannot be loaded; not looked into | the next module-loading round |
 | 49 | To check (read, unverified): the cache-attribute change tests "not mapped" and changes the type at different times, relying on callers to keep the pages unmapped in between | -- | the page-relocation and memory-type model ([plan](Models-of-kernel-protocols#modelling-plan), item 3) |
 | 50 | To check (read, unverified): page relocation does not carry a non-default cache mode to the new page | -- | the same |
+| 51 | WAPBL and a failed cache flush: `wapbl_write_commit()` logs the result of `wapbl_cache_sync()` and writes the commit header anyway (`vfs_wapbl.c`, inherited) | where a failed flush means lost writes, ignoring it is unsafe (the HoldReplay model fails on it, [Models of kernel protocols](Models-of-kernel-protocols)); with K16's layer a reset never shows as a failed flush, but a flush that fails for another reason still does | K16 is built, or a flush failure for another reason is seen |
 
 ## CLOCK-Pro page replacement (experimental)
 

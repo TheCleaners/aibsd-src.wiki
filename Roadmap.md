@@ -1128,12 +1128,30 @@ its own plan page when it starts.
      multipath, and the same code serves both, so the single-path case
      every machine has tests the multipath machinery.
   2. **Hold, do not fail.**  While no path is usable the layer queues
-     I/O instead of returning errors, and when a path with the same
-     identity returns it replays what was in flight.  Writes are
-     idempotent at block level, so replay is safe if the order within
-     a block is kept; cache-flush requests that were outstanding are
-     reissued before any later write is acknowledged.  FFS and WAPBL
-     see a slow device, not a failed one, so on-disk ordering holds.
+     I/O instead of returning errors.  **Replaying the requests in
+     flight is not enough**: a write the disk acknowledged and then lost
+     with its cache is not in flight, and the flush that follows
+     succeeds over what is left.  Whoever sits between a file system
+     and a disk that can reset must keep every acknowledged write until
+     a flush covering it has succeeded.  The plan: the layer keeps those
+     writes itself and, when a path with the same identity returns,
+     writes them all again first, before anything else, so no file
+     system has to change and FFS without a journal, ext2fs and the
+     rest get the same protection.  (The alternative -- failing the
+     flush and having each file system re-apply from its own log --
+     works only for file systems with a log and needs each one
+     changed.)  The cost is memory for the writes acknowledged since
+     the last flush; the layer bounds it by issuing a flush of its own
+     when the kept set reaches a size that adapts to memory and to how
+     long the device takes to flush, not a fixed constant, and treats a
+     device without a working cache flush as write-through (nothing to
+     keep) or refuses to hold for it.  Outstanding flushes are reissued
+     after all kept writes have been written again and before any later
+     write is acknowledged, and a flush is reported successful only if
+     it completed without a reset since its writes went out.  Writes are
+     idempotent at block level, so rewriting is safe if the order within
+     a block is kept.  FFS and WAPBL see a slow device, not a failed
+     one, so on-disk ordering holds.
      The hold is bounded by policy per device: root and swap wait
      indefinitely by default (a stall beats a dead mount); other
      devices fail after a time that adapts to the device's observed
@@ -1188,13 +1206,18 @@ its own plan page when it starts.
      returning, identity accepted or rejected; in-flight, queued, flush
      pending) is small and has the usual lost-flush and reordered-write
      failure modes, so it gets a model with its invariants turned into
-     `KASSERT`s before the code
-     ([Models of kernel protocols](Models-of-kernel-protocols#modelling-plan),
-     item 2).  Open questions it has to settle: what to do when a
-     cache flush fails (WAPBL logs a failed flush and writes the commit
-     header anyway, `vfs_wapbl.c`), when outstanding flushes are
-     reissued, and how long the identity check on a returning device
-     stays open.
+     `KASSERT`s before the code.  The journal side is modelled
+     (`tests/models/vfs/HoldReplay.tla`,
+     [Models of kernel protocols](Models-of-kernel-protocols)), and it
+     settles two questions: a reset is never seen by the journal as a
+     failed flush once the layer keeps the acknowledged writes (point
+     2), and flushes are reissued after the kept writes and before any
+     later acknowledgement (point 2).  A flush that fails for another
+     reason is still only logged by the journal
+     ([Backlog](Backlog#netbsd-core-changes)).  Still open, not modelled
+     yet: how long the identity check on a returning device stays open.
+     A second model has to cover several paths, the identity check, and
+     the page daemon's interaction with a held device before code.
 
   Scope: a diskless root over NFS is the same problem with NFS's own
   retry as the hold; only point 5 applies there, and it applies now:
