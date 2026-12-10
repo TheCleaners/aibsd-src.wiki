@@ -396,6 +396,15 @@ with a recorded mode gets that mode's PWT/PCD bits whatever the caller
 asked.  `pmap_kenter_pa` has no `vm_page` lookup (it is the fast
 path), so its callers pass the mode (`pmap_page_cacheattr`).
 
+**The contract.**  `pmap_page_set_cacheattr()` requires that the pages
+not be mapped, and the precise form of that is: **no `pmap_enter()` of
+the page may overlap the call** -- from the mode `pmap_enter()` reads
+to the mapping it enters.  Keeping that is the callers' job (they own
+the pages); the function itself only tests for managed mappings under
+the page's lock before it changes the type.  `tests/models/x86/MemType.tla`
+shows why the whole of `pmap_enter()` has to be excluded
+([Models of kernel protocols](Models-of-kernel-protocols)).
+
 **Changing a page's mode**, step by step, for a page `pa` going to
 write-combining:
 

@@ -24,6 +24,7 @@ describe.  Nothing there is built or installed.
 | `vfs/HoldReplay.tla` | a journal (`wapbl_write_commit()`'s commit order) on a disk with a write cache that resets and comes back, under K16's hold layer ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)); design model, the layer does not exist yet | Consistent (below) |
 | `uvm/RelocTlb.tla` | the copy in `uvm_page_relocate()`, where ContigSpare ends, against CPUs writing to the page through their TLBs | NoLostWrite, NoLostDirty, TlbCoherent (below) |
 | `x86/TlbShoot.tla` | the x86 TLB shootdown protocol (`pmap_tlb_shootnow`, `pmap_tlb_intr`): mailbox, pending count, done bit | Covered, NoAssert, Returns (below) |
+| `x86/MemType.tla` | `pmap_page_set_cacheattr()` (through `cacheattr_set_locked`) against `pmap_enter()` | OneType (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -241,6 +242,32 @@ TLB state and a pmap's CPU sets (which CPUs are targets is taken as
 given), Xen, and memory order (the code relies on x86's there and says
 so).
 
+**What MemType shows.**  The setter tests for managed mappings under
+the page's lock (`page_is_mapped`, `pp_lock`), then changes the
+direct-map alias, then records the new mode with the page
+(`page_set_code`); `pmap_enter()` gives a new mapping the mode it finds
+recorded, read without a lock.  Invariant **OneType**: a managed
+mapping of the page has the type of the page's direct-map alias.  It
+holds, in seconds, when a change and a `pmap_enter()` of the page
+exclude each other as wholes -- what the function's contract ("the
+pages must not be mapped") has to mean, and what its callers provide by
+owning the pages -- and fails for a mapper that does not keep the
+contract (kept outside the tree).  An encoding that kept mappers out
+only while the type was being changed also fails: a mapper that read
+the mode before the change and enters its mapping after it has the old
+type.  So the contract covers the whole `pmap_enter()`, from the mode
+it reads to the mapping it enters.
+
+A second configuration in the tree, `MemType_guard`, is not what the
+code does but the known way to make the pmap enforce the contract
+itself: the test for mappings also marks the page as changing under
+`pp_lock`, the mark comes off when the change is done, and
+`pmap_enter()` reads the mode under `pp_lock` (which it takes for the
+pv entry anyway) and fails while the mark is set, for its caller to try
+again.  It holds without the callers' help.  Not modelled: the split of
+the direct map's large page, the shootdown of the alias, the cache
+flush, further kernel mappings changed with the page.
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -370,8 +397,8 @@ Planned unless marked done, ranked by benefit against effort:
    never has two memory types at once (TLA+), with the x86 shootdown
    protocol it relies on as a second model; ContigSpare stops at the
    copy.  Done: the relocation model (RelocTlb) and the shootdown
-   protocol (TlbShoot), above; the "one memory type at a time" model is
-   not written yet.
+   protocol (TlbShoot) and one memory type at a time (MemType), above:
+   the item is complete as planned.
 4. **dma_resv's lockless readers**: TLA+ for the protocol, a
    weak-memory checker for the barriers.
 5. **ww_mutex** wound/wait (TLA+).
