@@ -215,6 +215,28 @@ table, which the boot loader hands over).  Three rules follow.
   the kernel walks the section between the linker-made symbols
   `__start_link_set_<set>` and `__stop_link_set_<set>`.  The entries
   are marked `__used` so the compiler keeps them.
+- **A module's link-set bounds belong inside the set's section.**  A
+  module is a relocatable (`-r`) link, and the loader places each of
+  its sections separately.  Modules with `MKLDSCRIPT=yes` (the DRM
+  ones) get a generated linker script (`sys/conf/mkldscript.sh`) that
+  defines the bounds.  Written *between* output sections of a `-r`
+  link, such a symbol has no section of its own, and the linkers
+  disagree about where it goes: GNU ld attaches it to the section that
+  follows (the start is offset 0 of the set), lld to the section
+  before (the start is that section's end, nowhere near the set once
+  the loader has placed the sections).  The script therefore defines
+  each set's bounds **inside the set's own output section**, where both
+  linkers make them relative to it.  (clang links modules with lld
+  through the compiler driver; the kernel itself is linked with
+  `${LD}`, GNU ld.)  A symbol assignment between the sections of a
+  relocatable link is not portable across linkers.
+- **Without a script, neither linker defines the bounds** in a `-r`
+  link: they stay undefined in the `.kmod`, and `kobj_checksyms()`
+  resolves them against the kernel's symbols of the same name.
+  dtrace_sdt relies on that on purpose (it walks the kernel's SDT sets).
+  A module that has a `link_set_<set>` section of its own but no
+  bounds would walk the kernel's set instead
+  ([Backlog](Backlog#netbsd-core-changes)).
 - **GOT references are relaxed.**  A module has no global offset
   table, but on aarch64 the compiler reaches a weak symbol through one
   even when the symbol is defined, as the end of a link set is

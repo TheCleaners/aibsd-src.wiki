@@ -978,10 +978,19 @@ marked **(gotcha)** caused a bug or a wasted hour.
   **`src/gallium/winsys/kmsro/drm/kmsro_drm_winsys.c`** — pairing a
   display-only device with a platform render device (driver list from
   the `GALLIUM_*` defines), the renderonly object.
+- **`sys/conf/mkldscript.sh`** — the linker script of `MKLDSCRIPT`
+  modules: link-set bounds defined inside each set's output section.
+- **`common/linux/linux_work.c`** — `queue_work` / `disable_work`:
+  `acquire_work` then the disable count, `unclaim_work`, the barrier;
+  `cancel_delayed_work_sync()` waiting in every state; one disable
+  count for plain, delayed and rcu work.  Models:
+  `tests/models/linux/WorkDisable.tla`, `WorkDisableBarrier.c`.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
-  `dma/FreshPage.tla`, `kern/SysctlNode.tla` and their `.cfg` files,
+  `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`
+  and their `.cfg` files, the C model `linux/WorkDisableBarrier.c`
+  (CBMC, `--mm tso`, must fail with `-DNO_BARRIER`),
   `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,
   README.
 - **`sys/arch/x86/x86/bus_dma.c`, `_bus_dmamem_alloc_range()`** —

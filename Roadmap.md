@@ -1189,7 +1189,12 @@ its own plan page when it starts.
      pending) is small and has the usual lost-flush and reordered-write
      failure modes, so it gets a model with its invariants turned into
      `KASSERT`s before the code
-     ([Models of kernel protocols](Models-of-kernel-protocols)).
+     ([Models of kernel protocols](Models-of-kernel-protocols#modelling-plan),
+     item 2).  Open questions it has to settle: what to do when a
+     cache flush fails (WAPBL logs a failed flush and writes the commit
+     header anyway, `vfs_wapbl.c`), when outstanding flushes are
+     reissued, and how long the identity check on a returning device
+     stays open.
 
   Scope: a diskless root over NFS is the same problem with NFS's own
   retry as the hold; only point 5 applies there, and it applies now:
@@ -1493,6 +1498,8 @@ its own plan page when it starts.
     machine and sequence arithmetic against RFC 9293, reassembly,
     and the packet-filter evaluator (npf's bytecode) for termination
     and memory safety.
+  - The ranked list of what to model next is the
+    [modelling plan](Models-of-kernel-protocols#modelling-plan).
   - Order: the specifications and models first (they also document),
     then code-level checking where the code is stable; a change to a
     proved component carries its proof update.  The way models are

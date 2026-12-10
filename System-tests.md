@@ -248,6 +248,20 @@ point 5).
   Several fixes can share one boot when each has passed its own test
   first.
 
+## Mixing toolchains
+
+A test machine running a kernel or modules from the other compiler
+finds what one compiler alone cannot: a failure under one compiler
+only is a finding.  Loading clang-built modules is how the link-set
+bound placement of lld showed up
+([Booting and kernel modules](Booting-and-kernel-modules)): the
+clang-built amdgpu module faulted in `linux_initcalls_run()` on load,
+which no GCC build could give.  On amd64, of the 360 modules built with
+clang, 233 are built into the test kernel; 111 load into the clang
+kernel, the clang DRM set (drmkms_display, drmkms_sched, drmkms_ttm,
+amdgpu) among them, and amdgpu unloads and loads again.  No module
+fails with clang and loads with GCC.
+
 ## See also
 
 - [Testing](Testing): compile coverage, unit tests in rump kernels,

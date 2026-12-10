@@ -19,6 +19,8 @@ describe.  Nothing there is built or installed.
 | `uvm/ContigSpare.tla` | the pages a contiguous request sets aside while it waits for memory: `uvm_pglistalloc_contig`, `uvm_contig_take`, the turns, the use `uvm_page_relocate` makes of a page set aside ([Contiguous physical memory](Contiguous-physical-memory#waiting-for-memory-pages-set-aside)) | see below |
 | `dma/FreshPage.tla` | a new buffer page between its zero-fill through the cached direct map, the sync when the buffer is mapped for a device, the program's stores through an uncached mapping, and the CPU writing dirty lines back at any time ([Memory and DMA](Memory-and-DMA#why-a-skipped-sync-loses-data-on-a-non-coherent-device)) | see below |
 | `kern/SysctlNode.tla` | what a subsystem may keep of a sysctl node it created, to add nodes below it later (`kern_sysctl.c`, `dev/clk/clk.c`) | see below |
+| `linux/WorkDisable.tla` | the Linux workqueue's queue against disable and cancel (`linux_work.c`): two queuers, two disablers and the worker | Quiet: a disabled item whose disable has returned is neither queued nor running; ClaimQueued |
+| `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
 The models of several threads are written in **PlusCal**, the
@@ -86,6 +88,27 @@ and the address kept and passed as a later `rnode`.  Written in
 PlusCal; its constants name the code expressions (`Cap`, the first
 array size, 8 in `sysctl_alloc`; `Keep`, which value the caller keeps:
 "num", "read" or "addr").
+
+**What WorkDisable shows, and what it cannot.**  For every
+interleaving of two queuers, two disablers and the worker, Quiet and
+ClaimQueued hold for the order in the code: the queuer claims and then
+reads the disable count, the disabler raises the count and then reads
+the owner.  The two insufficient orders -- testing the count before
+the queue's lock, testing it under the lock before the claim -- are
+kept outside the tree as variants that must fail, and do.  But TLA+
+treats every store as seen by everyone at once, so it cannot see a
+missing barrier.  `WorkDisableBarrier.c`, the first C model, is that
+pair with a store buffer: CBMC checks it after `goto-instrument --mm
+tso`, and `run-models` runs each C model as it is and with
+`-DNO_BARRIER`, wanting the second to fail (it skips C models where
+CBMC is not installed).  It shows the barrier is needed and sufficient
+for the pattern under one memory model, store buffering; it is a
+hand-written pattern, not the kernel's code, and says nothing about
+weaker memory models.  A stress test shows the race existed and is gone
+on the machines it ran on.  None of the three replaces reading where
+the barriers are, which is done as well; on weaker memory models (as
+on Arm) the argument rests on the definition of a full barrier, not on
+a check.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
@@ -193,6 +216,43 @@ careful reading of the code -- each find faults that the other two do
 not, and are used together: the model for every order of a few
 threads, the tests for the real code with its real timing and sizes,
 the reading for what neither was set up to look at.
+
+## Modelling plan
+
+Planned unless marked done, ranked by benefit against effort:
+
+1. **The Linux workqueue**: queue, cancel, flush, delayed work and
+   disable (TLA+).  Queue against disable is done (above); the states of
+   delayed work, flush and rcu work are not yet modelled.  Then, in the
+   same style, dma_fence callbacks and wait-any, sync_file, and kthread
+   parking.
+2. **K16's hold and replay with WAPBL's commit ordering**, crashes and
+   the device's write cache (TLA+), before any K16 code
+   ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)).  It
+   has to settle what to do when a cache flush fails, when outstanding
+   flushes are reissued, and how long the identity check on a returning
+   device stays open.
+3. **Page relocation against TLB coherence**, and the rule that a page
+   never has two memory types at once (TLA+), with the x86 shootdown
+   protocol it relies on as a second model; ContigSpare stops at the
+   copy.
+4. **dma_resv's lockless readers**: TLA+ for the protocol, a
+   weak-memory checker for the barriers.
+5. **ww_mutex** wound/wait (TLA+).
+6. **The vnode lifecycle** under revoke and forced unmount, when K16
+   reaches it (TLA+).
+7. **Futex** robust mutexes and shared keys (TLA+).
+8. **Parsers of untrusted input**: bounded checking (CBMC) of ELF note
+   and program-header parsing in exec; fuzzing for libdwarf and
+   ctfconvert, later cd9660, msdosfs and the partition readers.
+9. **Callouts and tickless timers**, with K9.
+10. **Turnstiles and priority inheritance**, with K9 (TLA+).
+11. **Module link sets**: a build-time check over built objects, not a
+    model.
+
+Deliberately not modelled: the whole pmap, the fault path, FFS
+allocation, scheduler fairness -- a model small enough to check would
+hide the bugs that matter -- and nothing with proof assistants.
 
 ## See also
 

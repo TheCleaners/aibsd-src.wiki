@@ -723,8 +723,40 @@ link speed) come with it.
 - **Workqueues**: every queue runs its work in one thread, in order,
   which honours any `max_active` (`WQ_MAX_ACTIVE` included); names are
   printf-formatted as in Linux.  `disable_work[_sync]`/`enable_work`
-  (Linux 6.10) keep a disable count on the item: `queue_work` refuses a
-  disabled item and returns false.
+  (Linux 6.10) keep a disable count on the item, one count for plain
+  and delayed work (`queue_rcu_work` tests it too): `queue_work`
+  refuses a disabled item and returns false.  **The contract**: from
+  the return of `disable_work_sync()` (or `disable_delayed_work_sync()`)
+  to the matching enable, the item is neither queued nor running; the
+  `_sync` cancels are the same with the enable at once.
+  - *Queue against disable, without a shared lock.*  Testing the count
+    before taking the queue's lock loses to a whole disable in between;
+    testing it under the lock is not enough either, because the cancel
+    of an item that was never queued finds no queue in `work_owner` and
+    takes no lock.  The order is what excludes them: the queuer claims
+    the item (`acquire_work`) and then reads the count, giving the claim
+    back if it is raised (`unclaim_work`, which also forgets the queue
+    of an item that had none); the disabler raises the count and then
+    reads `work_owner`; a full barrier (`membar_sync`, implied by the
+    atomic operation where `__HAVE_ATOMIC_AS_MEMBAR` is defined) sits
+    between each store and the load that follows, so one of the two
+    always sees the other.
+  - *The `_sync` cancels wait in every state.*  A work function that
+    schedules its own next run is scheduled and running at once, so
+    `cancel_delayed_work_sync()` waits for a run in progress whatever
+    the item's state, and both `_sync` cancels keep the item disabled
+    while they wait, so the run they wait for cannot queue it again (as
+    Linux does).  `flush_delayed_work()` leaves an item that a cancel is
+    waiting on cancelled.
+  - Modelled in `tests/models/linux/WorkDisable.tla` and
+    `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
+    `cancel_work_sync()` on an rcu_work still in its grace period is on
+    the [Backlog](Backlog#compat-layer-gaps).
+
+  **Rule**: two parties that need not share a lock can still exclude
+  each other by "store mine, then read yours" with a full barrier in
+  between; a test under a lock helps only if the other side always
+  takes that lock.
 - **`io_mapping`** is Linux's API (address-only `io_mapping_unmap`,
   `io_mapping_create_wc`) over `ioremap_wc`, one mapping per call; the
   "atomic" variants are the same, callers here being in thread context.
