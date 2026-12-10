@@ -362,8 +362,13 @@ bits carry machine-dependent mapping flags; a port that defines
 `__HAVE_MM_MD_MMAP_FLAGS` supplies them through `mm_md_mmap_flags(pa)`.
 On aarch64 a bare cookie means a cached write-back mapping, under
 which device registers read through `/dev/mem` give wrong values
-(repeated words); the hook keeps RAM cached and maps everything else
-with device attributes.
+(repeated words).  The hook makes it three-way: memory the kernel uses
+stays cached; an address between the first and the last such memory
+that is not the kernel's is memory kept back for firmware (tables, a
+framebuffer), mapped uncached as Normal memory; everything beyond gets
+device attributes.  Device mappings fault on unaligned access, and
+programs that parse firmware tables through `/dev/mem` read unaligned,
+which is why firmware memory is not mapped as a device.
 Access to what is not RAM through `/dev/mem` needs securelevel 0 or
 lower.
 

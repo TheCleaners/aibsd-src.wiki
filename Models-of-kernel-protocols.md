@@ -32,6 +32,7 @@ describe.  Nothing there is built or installed.
 | `linux/WwMutex.tla` | two ww_mutexes locked by three acquire contexts in opposite orders and a thread without one (`linux_ww_mutex.c`) | NoAssert, NoStarve, Finish (below) |
 | `linux/ResvWalk.tla` | a lockless walk of a reservation object's fence list while writers publish new lists and free old ones, a new list possibly at an old one's address (`linux_dma_resv.c`) | NoAssert: the walk goes on at its remembered place only in the list it remembers and never reads a freed list; the test by address alone, kept outside the tree, fails.  Not modelled: the entries and fence references, more than one walk, the count wrapping around |
 | `kern/CpuFreq.tla` | who decides a CPU clock domain's rate and who sets it (`cpufreq_tick`, `cpufreq_thread`, `cpufreq_resolve`) | Settled, Quiesce (below) |
+| `kern/CpuFreqGone.tla` | a clock domain that goes away while a tick, the soft interrupt, the thread or a request may still use it (`cpufreq_domain_unregister`) | Safe, Placed, Ends (below) |
 | `kern/CpuFreqPick.c` | the arithmetic of the same (`cpufreq_pick`, `cpufreq_util_step`, `cpufreq_want`), checked with CBMC | below |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
@@ -366,6 +367,13 @@ can go that low; not below the floor as far as the top allows; the
 whole range when left alone; one rate for the policies other than
 `auto`; an allowed fixed rate is given as it is.  Not modelled: several
 CPUs, the holds, a set function that fails.
+
+**What CpuFreqGone shows.**  **Safe**: nothing touches the domain once
+it is freed, and no tick asks for a soft interrupt that is gone.
+**Placed**: a request is on the domain's list only while the domain is
+registered, and on the waiting list only while it is not.  **Ends**
+(liveness).  Two variants fail and are kept outside the tree: no
+barrier, and the soft interrupt taken away before the barrier.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared

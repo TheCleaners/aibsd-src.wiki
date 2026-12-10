@@ -172,12 +172,50 @@ in-kernel timer over idle ticks; Haiku, Zircon and Linux drive the rate
 from the scheduler, and Linux's min/max request lists correspond to the
 requests here.
 
+**A domain can go away** (`cpufreq_domain_unregister`), in this order:
+the sysctl nodes are torn down; then, under the list lock and the
+domain lock, the CPU pointers are cleared, requests made for a CPU
+(`cpufreq_req_add_cpu`) go back to the waiting list (any others must
+have been removed by their owner), the domain is marked dying and its
+thread kicked; `xc_barrier` makes every CPU leave the tick it was in;
+the soft interrupt is disestablished; the thread is joined; the domain
+is freed.  The order follows from the tick, which reads the CPU's
+domain pointer without a lock and may then ask for the soft interrupt
+(`tests/models/kern/CpuFreqGone.tla`).  Writing `policy=fixed` without
+a rate fixes the rate last set (the top of the range for hardware that
+governs itself); a refused range delays only that same range; updating
+or removing a request asserts it is not in interrupt context.
+
+**Which driver governs.**  One domain per CPU is enforced by the
+layer, and the drivers come in an order of precedence: the CPU's own
+self-governing mode (hwp(4)), then ACPI CPPC (not yet), then ACPI
+P-states (acpicpu(4)), then the legacy drivers.  Each can be disabled
+at boot to fall through to the next.
+
+### acpicpu(4): P-states as a clock domain
+
+acpicpu's `_PSS` P-states are a kernel-governed clock domain named
+"cpu" of every CPU: the rates from `_PSS` in ascending order, in kHz
+(the turbo state shows as the P1 rate plus 1 MHz, as ACPI tables give
+it).  The set function goes through cpufreq(9)'s `cpufreq_set_all` and
+verifies with `cpufreq_get`; `machdep.cpu.frequency.target` is the
+fixed policy on the domain, and the domain is unregistered at detach.
+`_PPC`, the firmware's ceiling, is a firmware-marked "not above"
+request in both modes -- P-states driven by the layer, or hwp attached
+-- and is read again on resume; the P-state code no longer enforces it
+itself (`_PPC` 0: none).  Firmware may cap the rate on battery this way
+(a `_PPC` naming the first non-turbo state); it shows in `.requests`
+and `.firmware=0` overrides it.
+
 ### hwp(4): Intel hardware-controlled performance states
 
 `hwp` (`sys/arch/x86/x86/hwp.c`) attaches at each CPU on the
-cpufeaturebus (attach name "selfgov", scanned before "frequency") and
-does its work in a `config_finalize` hook once every CPU runs, since
-the registers are per CPU and written by cross-call:
+cpufeaturebus (attach name "selfgov", scanned before "frequency").  It
+switches HWP on and checks the levels on the attaching CPU before it
+announces itself, so a machine whose levels cannot be used falls back
+to the P-states.  The rest is done in a `config_finalize` hook once
+every CPU runs, since the registers are per CPU and written by
+cross-call:
 
 - it switches HWP on (`MSR_PM_ENABLE`; it stays on until reset, and
   `MSR_PERF_CTL` is ignored from then on);
@@ -193,16 +231,13 @@ the registers are per CPU and written by cross-call:
   not read as "lowest"; left alone the hardware stays at or above its
   most efficient level.
 
-With hwp attached, acpicpu(4) does no P-state control but still parses
-`_PSS` for `_PPC`, the firmware's ceiling, which becomes a
-firmware-marked "not above" request per CPU (`_PPC` 0: none).
-Firmware may cap the rate on battery this way (a `_PPC` naming the
-first non-turbo state); it shows in `.requests` and `.firmware=0`
-overrides it.  Disabling hwp at boot gives the P-state path back.  The
-resume handler re-enables HWP and rewrites the last request.
+With hwp attached, acpicpu(4) does no P-state control but still
+passes `_PPC` on as a request (above).  Disabling hwp at boot gives the
+P-state path back.  The resume handler re-enables HWP and rewrites the
+last request.
 
 Gaps and the drivers still to move onto the layer are on the
-[Backlog](Backlog#netbsd-core-changes) (rows 55-58, 59-61).
+[Backlog](Backlog#netbsd-core-changes) (rows 55-63).
 
 ## Further reading
 

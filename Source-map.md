@@ -875,7 +875,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
   (`cpufreq_idle_done` from `updatertime` in `kern_synch.c`,
   `cpufreq_tick` from `hardclock` in `kern_clock.c`), range domains
   (`ca_range`, `cpufreq_range`, `cpufreq_range_thread`), requests
-  (`cpufreq_req_add`, `cpufreq_req_add_cpu`, `CPUFREQ_REQ_FIRMWARE`), `cpufreq_pick`, one thread per domain, sysctl
+  (`cpufreq_req_add`, `cpufreq_req_add_cpu`, `CPUFREQ_REQ_FIRMWARE`),
+  `cpufreq_domain_unregister` (barrier before the soft interrupt goes);
+  acpicpu's "cpu" domain in `dev/acpi/acpi_cpu.c`, `cpufreq_pick`, one thread per domain, sysctl
   `kern.cpufreq`; first driver `arch/evbarm/rpi/rpi_vcmbox.c`.
 - **`sys/arch/x86/x86/hwp.c`** — hwp(4): HWP switched on per CPU by
   cross-call in a `config_finalize` hook, `MSR_HWP_CAPABILITIES` into
@@ -1007,7 +1009,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqPick.c`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and
