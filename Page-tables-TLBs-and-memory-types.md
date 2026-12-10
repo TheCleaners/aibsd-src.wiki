@@ -355,6 +355,18 @@ consequences in aiBSD:
   `bus_space(9)` with the right type.
 - A page can be given a **cache mode** that the direct map follows.
 
+### /dev/mem and mapping attributes
+
+`mm_mmap()` (`sys/dev/mm.c`) returns a page-number cookie whose high
+bits carry machine-dependent mapping flags; a port that defines
+`__HAVE_MM_MD_MMAP_FLAGS` supplies them through `mm_md_mmap_flags(pa)`.
+On aarch64 a bare cookie means a cached write-back mapping, under
+which device registers read through `/dev/mem` give wrong values
+(repeated words); the hook keeps RAM cached and maps everything else
+with device attributes.
+Access to what is not RAM through `/dev/mem` needs securelevel 0 or
+lower.
+
 ## Linux, for comparison
 
 Linux has the same pieces under other names: the **linear mapping**

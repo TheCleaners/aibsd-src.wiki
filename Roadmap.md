@@ -508,9 +508,9 @@ its own plan page when it starts.
   [Power management](Power-management#cpu-clock-rates-the-frequency-layer)),
   with the remaining drivers, request users, per-thread utilisation and
   an energy model on the [Backlog](Backlog#netbsd-core-changes) (rows
-  55-58).  Then: AMD CPPC and Intel HWP
-  frequency control ported from FreeBSD, the hardware choosing the
-  clock within bounds and a preference; the real clock reported;
+  55-62).  Intel HWP is in place on it (hwp(4)); AMD and ARM come
+  through a generic ACPI CPPC driver (row 59), the hardware choosing the clock within bounds and a
+  preference.  Then: the real clock reported;
   idle states chosen by the next timer; in the run queues, a
   shared-cache level, per-core ranking, NUMA, and balancing of busy
   CPUs on clock-scaled load; policies selectable at boot.  It starts

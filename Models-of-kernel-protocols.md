@@ -360,8 +360,12 @@ that sets the rate itself.  `CpuFreqPick.c` checks the arithmetic with
 CBMC for every input: the rate picked is one of the rates, under the
 ceiling, enough if any is and the lowest such; the busy share stays in
 range, and every interval from 0.1 ms on moves it; without the stop at
-the ceiling it fails.  Not modelled: several CPUs, the holds, a set
-function that fails.
+the ceiling it fails.  It also checks `cpufreq_range`: the range is
+within what the hardware can do; not above the ceiling if the hardware
+can go that low; not below the floor as far as the top allows; the
+whole range when left alone; one rate for the policies other than
+`auto`; an allowed fixed rate is given as it is.  Not modelled: several
+CPUs, the holds, a set function that fails.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared

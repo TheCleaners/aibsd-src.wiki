@@ -80,9 +80,24 @@ left (on Raspberry Pi 4-class boards, the lowest rate).
 `sys/kern/kern_cpufreq.c` (`sys/sys/cpufreq.h`) is the common layer that
 decides.
 
-**A clock domain** is the CPUs that share a clock, their rates in
-ascending order, and a set function, which may sleep
-(`cpufreq_domain_register`).  A domain of every CPU also takes in CPUs
+**A clock domain** is the CPUs that share a clock, registered with
+`cpufreq_domain_register`, and comes in two kinds:
+
+- **kernel-governed**: the driver gives the rates in ascending order
+  and a set function (`ca_set`), which may sleep; the layer measures the
+  load and picks the rate (below);
+- **hardware that follows the load itself**: the driver gives
+  `ca_range(cookie, lo_khz, hi_khz, preference)` and optionally
+  `ca_get`, and `ca_rates` holds only the lowest and highest rate.  No
+  load is measured (the tick returns early); the domain's thread hands
+  the range down whenever the policy, a request or the preference
+  changes, and a refused range is retried after waits that double.
+  `cpufreq_range` makes the range: the top is the lower of the highest
+  rate and the ceiling, but not below the lowest; the bottom is the
+  higher of the lowest rate and the floor, but not above the top (the
+  ceiling wins); the fixed, `max` and `min` policies narrow it to one
+  rate, and `auto` leaves the range.  `kern.cpufreq.<name>.preference`
+  runs from 0 (speed) to 255 (saving), 128 by default.  A domain of every CPU also takes in CPUs
 attached later.  The first driver on it is the Raspberry Pi's firmware
 mailbox (`rpi_vcmbox.c`), whose `machdep.cpu.frequency.target` now
 goes through the layer.
@@ -103,6 +118,14 @@ goes through the layer.
 - **requests** from other parts of the kernel (`cpufreq_req_add`): not
   below a rate (something that needs the CPU at a deadline), not above
   a rate (heat).  Where the two cross, the ceiling wins.
+  `cpufreq_req_add_cpu(ci, ...)` addresses the domain of a CPU; if the
+  CPU has none yet the request waits on a list and is adopted when the
+  domain registers, so attach order does not matter -- and updating or
+  removing a request takes a sleep lock, so not from interrupt context.
+  `CPUFREQ_REQ_FIRMWARE` marks a request that passes on what firmware
+  asks; `kern.cpufreq.<name>.firmware=0` makes the layer ignore those
+  (and logs it), and `kern.cpufreq.<name>.requests` lists each request
+  with its kind, kHz, by whom, and "(firmware[, ignored])".
 
 `cpufreq_pick` picks the lowest rate that is enough.
 
@@ -132,14 +155,54 @@ the rate at the lowest listed rate that is enough), `min` and `max`
 (the administrator's requests, in kHz), `available`, `changes`,
 `hold`, `cost` (the measured time of a change) and `headroom`.
 
+**Vocabulary, against Linux's:**
+
+| Linux | here |
+|---|---|
+| cpufreq driver | clock domain driver |
+| governor | the one built-in automatic rule (no pluggable governors) |
+| policy | `auto`, fixed, `max`, `min` |
+| frequency QoS | the floor and ceiling requests |
+| energy-performance preference | `preference` |
+| cpuidle governors (ladder, menu) | idle-state selection, not part of this layer |
+
 **Elsewhere.**  FreeBSD arbitrates rate requests by priority in the
 kernel and leaves the policy to the userland powerd; OpenBSD runs an
 in-kernel timer over idle ticks; Haiku, Zircon and Linux drive the rate
 from the scheduler, and Linux's min/max request lists correspond to the
 requests here.
 
+### hwp(4): Intel hardware-controlled performance states
+
+`hwp` (`sys/arch/x86/x86/hwp.c`) attaches at each CPU on the
+cpufeaturebus (attach name "selfgov", scanned before "frequency") and
+does its work in a `config_finalize` hook once every CPU runs, since
+the registers are per CPU and written by cross-call:
+
+- it switches HWP on (`MSR_PM_ENABLE`; it stays on until reset, and
+  `MSR_PERF_CTL` is ignored from then on);
+- reads `MSR_HWP_CAPABILITIES` (lowest, most efficient, guaranteed,
+  highest), and groups CPUs with equal levels and scale into domains of
+  the second kind above;
+- writes `MSR_HWP_REQUEST` with the range and the energy-performance
+  preference, or the energy-performance bias register where there is
+  no preference field.  One level is 100 MHz, 78.741 MHz on the
+  performance cores of a hybrid processor.
+- The rate it reports comes from APERF/MPERF deltas: the speed while
+  running, the highest over the domain's CPUs, so an idle machine does
+  not read as "lowest"; left alone the hardware stays at or above its
+  most efficient level.
+
+With hwp attached, acpicpu(4) does no P-state control but still parses
+`_PSS` for `_PPC`, the firmware's ceiling, which becomes a
+firmware-marked "not above" request per CPU (`_PPC` 0: none).
+Firmware may cap the rate on battery this way (a `_PPC` naming the
+first non-turbo state); it shows in `.requests` and `.firmware=0`
+overrides it.  Disabling hwp at boot gives the P-state path back.  The
+resume handler re-enables HWP and rewrites the last request.
+
 Gaps and the drivers still to move onto the layer are on the
-[Backlog](Backlog#netbsd-core-changes) (rows 55-58).
+[Backlog](Backlog#netbsd-core-changes) (rows 55-58, 59-61).
 
 ## Further reading
 

@@ -290,6 +290,18 @@ can make a test fail or hang:
   `rump_lwproc_curlwp()` reports as NULL and which cannot be switched
   back to; run tests that create processes in a kthread.
 
+### Inherited tests: what they assume
+
+- The network tests' httpd does reverse lookups, which rumphijack
+  sends into the rump network: it is started with `-n`.
+- carp's IPv6 hand-over takes 3 × advbase + advskew/256 seconds plus
+  duplicate address detection: the test waits by the clock.
+- ptrace: `PT_ATTACH` only posts the stop; `PT_CONTINUE` gives `EBUSY`
+  until the child has stopped and the stop has been collected.
+- ftp under rumphijack crashes if its timeout longjmps out of a rump
+  client call (a waiter left behind) -- a symptom of the longjmp, not
+  a cause in ftp.
+
 ## Writing stress tests
 
 - **Make bugs visible.**  Test objects carry a liveness magic cleared

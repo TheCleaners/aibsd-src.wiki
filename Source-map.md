@@ -873,9 +873,17 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`sys/kern/kern_cpufreq.c`**, **`sys/sys/cpufreq.h`** — clock
   domains (`cpufreq_domain_register`), load from the idle LWP's time
   (`cpufreq_idle_done` from `updatertime` in `kern_synch.c`,
-  `cpufreq_tick` from `hardclock` in `kern_clock.c`), requests
-  (`cpufreq_req_add`), `cpufreq_pick`, one thread per domain, sysctl
+  `cpufreq_tick` from `hardclock` in `kern_clock.c`), range domains
+  (`ca_range`, `cpufreq_range`, `cpufreq_range_thread`), requests
+  (`cpufreq_req_add`, `cpufreq_req_add_cpu`, `CPUFREQ_REQ_FIRMWARE`), `cpufreq_pick`, one thread per domain, sysctl
   `kern.cpufreq`; first driver `arch/evbarm/rpi/rpi_vcmbox.c`.
+- **`sys/arch/x86/x86/hwp.c`** — hwp(4): HWP switched on per CPU by
+  cross-call in a `config_finalize` hook, `MSR_HWP_CAPABILITIES` into
+  range domains, `MSR_HWP_REQUEST` (or the energy-performance bias),
+  rate from APERF/MPERF; acpicpu's `_PPC` as a firmware ceiling
+  request.
+- **`sys/dev/mm.c`, `mm_mmap()`**; `mm_md_mmap_flags()` (aarch64:
+  `aarch64_machdep.c`) — `/dev/mem` mapping attributes.
 - **`sys/kern/kern_sysctl.c`** — `sysctl_createv()` and
   `sysctl_createv_num()` (the node's number, taken under the tree
   lock), both on `sysctl_vcreatev()`; `sysctl_realloc()` doubling a

@@ -382,10 +382,9 @@ firmware, and its rules become theirs:
   down).  The firmware accepts clock-state requests for the 3D clock,
   but they are not used: stopping the clock across the reset changes
   nothing.
-  Device registers are probed from inside the kernel, with a module
-  using `bus_space`, never through `/dev/mem`: on aarch64 it maps them
-  cacheable, so reads return repeated cache lines and writes may never
-  reach the device.
+  Device registers are best probed from inside the kernel, with a
+  module using `bus_space`; `/dev/mem` maps them with device
+  attributes ([Page tables](Page-tables-TLBs-and-memory-types#devmem-and-mapping-attributes)).
 - **The xHCI's firmware** on the Pi 4 and 400: the VL805 USB 3
   controller sits behind the PCIe controller, and the VideoCore loads
   its firmware when told the controller was reset; `bcm2838pcie`
