@@ -74,9 +74,9 @@ System suspend (`pmf_system_suspend()`, `kern_pmf.c`):
 
 ## CPU clock rates: the frequency layer
 
-Drivers that can change a CPU clock used to have a manual knob each
-and nothing that decided the rate, so a machine ran at whatever the
-firmware left (on Raspberry Pi 4-class boards, the lowest rate).
+A driver that can change a CPU clock offers a knob, but on its own
+nothing chooses the rate, and a machine runs at whatever the firmware
+left (on Raspberry Pi 4-class boards, the lowest rate).
 `sys/kern/kern_cpufreq.c` (`sys/sys/cpufreq.h`) is the common layer that
 decides.
 
