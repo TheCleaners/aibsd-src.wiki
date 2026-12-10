@@ -30,7 +30,7 @@ describe.  Nothing there is built or installed.
 | `vfs/HoldPaths.tla` | K16's hold layer with paths that reset and come back, a page daemon and a restorer; design model, the layer does not exist yet ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)) | NoAssert, Resumes (below) |
 | `kern/CalloutMove.tla` | `callout_schedule()` moving a callout to another CPU against `callout_halt()` | NoAssert, Returns (below) |
 | `linux/WwMutex.tla` | one ww_mutex locked by two acquire contexts and a thread without one (`linux_ww_mutex.c`) | NoAssert, Finish (below) |
-| `linux/ResvWalk.tla` | a lockless walk of a reservation object's fence list while writers publish new lists and free old ones, a new list possibly at an old one's address (`linux_dma_resv.c`) | a walk never mixes two lists: the generation counter restarts it |
+| `linux/ResvWalk.tla` | a lockless walk of a reservation object's fence list while writers publish new lists and free old ones, a new list possibly at an old one's address (`linux_dma_resv.c`) | NoAssert: the walk goes on at its remembered place only in the list it remembers and never reads a freed list; the test by address alone, kept outside the tree, fails.  Not modelled: the entries and fence references, more than one walk, the count wrapping around |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
