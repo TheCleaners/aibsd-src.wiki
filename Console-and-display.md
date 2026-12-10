@@ -495,23 +495,19 @@ misses it ([Testing](Testing#timeouts-process-groups-and-timeout1)).
 **Switching to X's VT, and back after a reset.**  A VT in
 `VT_PROCESS` mode is switched to only after its process acknowledges
 the kernel's signal (`VT_RELDISP` with `VT_ACKACQ`); wscons holds the
-switch and, after its timeout (`usl_attachtimeout`), gives up and
-returns to the previous screen.  When the X server resets (its last
-client exits) while another VT is shown, it asks for its VT again; if
-it never acknowledges, the timeout leaves the kernel and the server
-disagreeing: the screen shows X, the kernel has a text terminal active
-with the keyboard in translated mode, the server misreads function
-keys and typing goes to an unseen shell, and after the server exits
-the keyboard can stay raw until the next switch.  The common code's
-acknowledgement is under `HAS_USL_VTS`, which this build does not
-define, and would come too early anyway.  So aiBSD's server, on a
-reset whose VT is not the active one, asks for it, waits for the
-kernel's signal, acknowledges, and waits until the VT is active
-(`os-support/bsd/bsd_init.c`).  A script that reproduces the sequence
-on the BCM2711 gives one attach timeout and the kernel back on the old
-terminal without that, none and the server's VT active with it.  The
-kernel's own recovery when a process does not acknowledge is still
-inconsistent ([Backlog](Backlog#netbsd-core-changes)).
+switch until then, for at most its timeout (`usl_attachtimeout`).
+When the process does not acknowledge in time, the kernel completes
+the switch (and logs it once) rather than returning to the previous
+screen: the process has been signalled and acts as the owner, and
+undoing the switch would leave the drawing and the keyboard mode out
+of step with it -- the screen showing the process's graphics while a
+text terminal had the keyboard in translated mode.  The X server, when
+it resets (its last client exits) while another VT is shown, asks for
+its VT again; the common code's acknowledgement is under
+`HAS_USL_VTS`, which this build does not define, and would come too
+early anyway.  So aiBSD's server, on a reset whose VT is not the active
+one, asks for it, waits for the kernel's signal, acknowledges, and
+waits until the VT is active (`os-support/bsd/bsd_init.c`).
 
 **A graphics mode outlives its program.**  A screen that a program has
 put into `WSDISPLAYIO_MODE_DUMBFB` (or `MAPPED`) stays in that mode when

@@ -993,7 +993,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and

@@ -28,6 +28,7 @@ describe.  Nothing there is built or installed.
 | `linux/WorkFlush.tla` | flushing a workqueue with two ready lists served in batches (`flush_workqueue`, `linux_workqueue_thread`) | Flushed, Returns (below) |
 | `linux/RcuWork.tla` | work queued after a grace period against cancel and disable (`queue_rcu_work`, the RCU callback, `cancel_work_sync`, `disable_work[_sync]`) | NoAssert, Shape, Returns (below) |
 | `vfs/HoldPaths.tla` | K16's hold layer with paths that reset and come back, a page daemon and a restorer; design model, the layer does not exist yet ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)) | NoAssert, Resumes (below) |
+| `kern/CalloutMove.tla` | `callout_schedule()` moving a callout to another CPU against `callout_halt()` | NoAssert, Returns (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -118,7 +119,10 @@ the barriers are, which is done as well; on weaker memory models (as
 on Arm) the argument rests on the definition of a full barrier, not on
 a check.
 
-**What DelayedWork shows.**  It walks the four states a claimed
+**What DelayedWork shows.**  (It takes from the callout that
+`callout_halt()` waits for a running function; CalloutMove is the
+callee-side model that establishes this, and it did not hold before
+the callout stayed with the CPU it runs on.)  It walks the four states a claimed
 delayed work item has -- IDLE (on the queue or just taken off),
 SCHEDULED (callout armed, or fired and waiting for the queue's lock),
 RESCHEDULED (fired, to be armed again by its own handler), CANCELLED
@@ -316,6 +320,14 @@ before using it.  Not modelled: more than one disk, the page daemon's
 own progress for other devices while this one is held, time limits
 after which holding gives up.
 
+**What CalloutMove shows.**  **NoAssert**: when `callout_halt()`
+returns the function is not running, and there are never two
+invocations at once; **Returns** (liveness).  About 150 states.  One
+failing variant is kept outside the tree: moving the callout to the
+scheduling CPU regardless of a running function.  Not modelled: the
+wheel and times, bound callouts, the destination lock being busy, the
+interlock dropped while waiting, non-MP-safe callouts.
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -453,8 +465,9 @@ Planned unless marked done, ranked by benefit against effort:
 8. **Parsers of untrusted input**: bounded checking (CBMC) of ELF note
    and program-header parsing in exec; fuzzing for libdwarf and
    ctfconvert, later cd9660, msdosfs and the partition readers.
-9. **Callouts and tickless timers**, with K9.
-10. **Turnstiles and priority inheritance**, with K9 (TLA+).
+9. **Callouts and tickless timers**, with K9.  Done: halt against
+   schedule (CalloutMove); the rest of the callouts open.
+10. **Turnstiles and priority inheritance**, with K9 (TLA+); open.
 11. **Module link sets**: a build-time check over built objects, not a
     model.
 

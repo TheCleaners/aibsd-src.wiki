@@ -688,6 +688,25 @@ have changed while it was released.  With `NULL`, the caller must not
 hold any lock the callout takes.  Neither form is allowed in interrupt
 context.
 
+**A callout stays with the CPU it runs on while its function runs.**
+A callout belongs to one CPU (`c_cpu`): it is on that CPU's lists when
+pending, and only that CPU's `cc_active` says its function is running.
+`callout_halt()`, `callout_wait()` and `callout_destroy()` look for a
+running function on the callout's CPU only.  `callout_schedule()` may
+move a callout that is not pending to the calling CPU, and a callout
+whose function is running is not pending -- so moving it then would
+let halt look on the new CPU, find nothing and return at once with the
+function still running (its caller then freeing what the function
+uses), or let the callout fire on the new CPU beside the invocation
+still in progress.  `kern_timeout.c` therefore leaves a callout where
+it is while `occ->cc_active == c`.  The shape that meets this: a thread
+holding the lock the function waits for schedules the callout again,
+then halts it with that lock as interlock -- as the Linux compat
+workqueue's delayed work does.  `tests/modules/t_callout` (with
+`callout_tester`) runs it on two CPUs, and
+`tests/models/kern/CalloutMove.tla` models it
+([Models of kernel protocols](Models-of-kernel-protocols)).
+
 ## Devices and modules, in brief
 
 Drivers are found and attached by autoconfiguration: a bus driver
