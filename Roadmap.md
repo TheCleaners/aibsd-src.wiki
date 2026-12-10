@@ -101,7 +101,24 @@ per path, and nothing combines them: there is no device-mapper
 multipath target, no SCSI ALUA (asymmetric access states), and no NVMe
 ANA (asymmetric namespace access).  nvme(4) declares the namespace's
 multipath capability field (`nmic` in `nvmereg.h`) but does not use
-it.  There is no NVMe over Fabrics (TCP or RDMA) initiator either.
+it.  There is no NVMe over Fabrics (TCP or RDMA) initiator either;
+it and iSCSI both need K16's layer before they are usable for a root
+device.
+
+The single-path case is the common one: a disk that resets and comes
+back.  When a disk driver detaches it revokes the device's vnodes --
+sd(4) (`sys/dev/scsipi/sd.c`), ld(4) (`sys/dev/ld.c`) and wedges
+(`sys/dev/dkwedge/dk.c`) all call `vdevgone()` -- so a mounted file
+system keeps a reference to a dead vnode, and a disk that reappears is
+a new device instance that the mount is not rebound to.  scsipi retries
+a command a fixed number of times (`xs_retries`, `scsipi_base.c`) for
+resets and selection timeouts and then passes the error up; WAPBL
+counts journal write errors (`wl_error_count`, `vfs_wapbl.c`) and
+panics on some commit-write failures; FFS returns `EIO`/`ENXIO`.
+Nothing above the driver holds I/O back and waits for the device, so
+a reset that outlasts the driver's retries costs the mount, and on the
+root file system the machine.  Planned:
+[K16](#phase-3--developer-platform-and-buses).
 
 **Disk encryption.**  cgd(4) is the counterpart of Linux's dm-crypt:
 a block device encrypting another.  It does not read or write the LUKS
@@ -275,6 +292,12 @@ The order follows from a few hard dependencies:
   counters, latency and idle residency.  K1 and device power (P1)
   share that measurement and the idle path, and deep idle pays off
   only with **tickless** timekeeping (K9, after K1 and before P1).
+- **Storage that survives a lost device** (K16) is one of H1's
+  reflexes; its path checker runs on K9's timers; its resident set is
+  wired through K14's relocate-at-wiring rule (K14 (c)); NVMe over
+  Fabrics and iSCSI need it before they serve a root device; its first
+  slice comes early in the Raspberry Pi track (R1), and the diskless
+  machines share its point 5.
 - **Hardware error recovery** (K10) needs page retirement in UVM (on
   K14's page relocation) and
   a persistent record of fatal errors (the panic log); the memory
@@ -506,7 +529,8 @@ its own plan page when it starts.
   group, jail-like container or NVMM guest; the scheduler places
   same-cookie work to fill units and measures the idle it costs.
 - **K9 High-resolution timers and realtime scheduling**
-  ([plan](Plan-high-resolution-timers-and-realtime)).  Callouts run on
+  ([plan](Plan-high-resolution-timers-and-realtime)); K16's adaptive
+  path-check interval runs on it.  Callouts run on
   the periodic hardclock tick (`hz`, 100 on most ports): no timer fires
   sooner than one tick (10 ms), every timeout is rounded up to whole
   ticks, and the tick wakes idle CPUs, which costs power.  The timer
@@ -965,7 +989,8 @@ its own plan page when it starts.
        snapshots are taken before, during and after a real workload (a
        full build) as the baseline for what follows.
     2. **(c) Mobility grouping**: two regions with a movable boundary,
-       and relocation of long-term wired pages at wiring time.  It
+       and relocation of long-term wired pages at wiring time (K16's
+       resident set is wired through the same rule).  It
        comes before a long-running desktop on small-memory boards
        (the [Raspberry Pi track](#raspberry-pi-track-evbarm)): after
        memory has been filled, nearly all of it can be free with no
@@ -1079,6 +1104,101 @@ its own plan page when it starts.
     | Zircon | LZ4 compression of reclaimable anon pages into slots; no swap | (no swap) |
     | Windows (documentation) | a compression store in the memory manager, paged to the page file | page-file encryption option |
 
+- **K16 Storage that survives a momentary loss of its device**, with
+  multipath as the general case.  Planned; nothing is implemented.
+  What is in the tree is under
+  [Storage and networking gaps](#storage-and-networking-gaps) ("No
+  multipath"): a detaching disk driver revokes its vnodes, the mount
+  is left on a dead vnode, and no layer holds I/O back.  The recovery
+  chain has no resident part either: of the base daemons only ntpd and
+  cgdconfig call `mlockall`; devpubd, iscsid, dhcpcd and wpa_supplicant
+  do not, and devpubd reacts to a device event by running shell
+  scripts from the root file system.  The page allocator has two
+  reserves (`uvmexp.reserve_kernel`, `uvmexp.reserve_pagedaemon`) and
+  none for a storage recovery path.  The design:
+  1. **One layer, two uses.**  A persistent disk device above the
+     paths, outliving each of them: file systems mount it, never a
+     path.  It is identified by what the medium says about itself
+     (NVMe NGUID or EUI-64, the SCSI VPD page 0x83 identifier, the GPT
+     disk GUID; for card readers and USB bridges without a usable
+     identifier, the label, the size and a check of known blocks).
+     With one path it gives reset tolerance, with several it is
+     multipath, and the same code serves both, so the single-path case
+     every machine has tests the multipath machinery.
+  2. **Hold, do not fail.**  While no path is usable the layer queues
+     I/O instead of returning errors, and when a path with the same
+     identity returns it replays what was in flight.  Writes are
+     idempotent at block level, so replay is safe if the order within
+     a block is kept; cache-flush requests that were outstanding are
+     reissued before any later write is acknowledged.  FFS and WAPBL
+     see a slow device, not a failed one, so on-disk ordering holds.
+     The hold is bounded by policy per device: root and swap wait
+     indefinitely by default (a stall beats a dead mount); other
+     devices fail after a time that adapts to the device's observed
+     reset durations, not a fixed constant.
+  3. **Identity check on return.**  A device that comes back is
+     accepted only if its identifier matches and it has not been
+     written elsewhere in between (for removable media, a generation
+     stamp in the layer's own metadata area or, lacking one, the
+     journal head and the superblock time).  On a mismatch the queued
+     I/O fails and the mount is forced down rather than written onto
+     the wrong or a changed medium.
+  4. **Path selection** for more than one path: NVMe ANA and SCSI ALUA
+     states where the device reports them, otherwise round-robin or
+     least-queue with failover; a path checker in the kernel (a read of
+     a known block, or the transport's own keep-alive) on a callout,
+     its interval adapting to observed latency (on K9's timers).
+  5. **The resident set.**  Everything needed to notice a lost path and
+     restore one must run without reading from the device that is
+     missing:
+     - detection, queueing, checking and rebinding are in the kernel,
+       which is wired anyway; no script or daemon is on the path for a
+       local disk;
+     - where a user process cannot be avoided (iSCSI login, DHCP
+       renewal and link authentication for a network root, a policy
+       daemon), it is marked resident: the kernel wires its text, data
+       and shared libraries at exec and keeps future mappings wired
+       (the effect of `mlockall(MCL_CURRENT|MCL_FUTURE)`, applied by a
+       per-executable mark or an rc.d knob so the program need not be
+       changed), and it may not exec helpers during recovery; the
+       marked set is listed and its wired size reported, so the cost is
+       visible.  Long-term wiring of the resident set goes through
+       K14's relocate-at-wiring rule;
+     - its files are opened beforehand: configuration and keys are read
+       at start and kept;
+     - memory: a third page reserve for the recovery path, so that
+       allocations made while restoring a path do not wait for the page
+       daemon, whose own writes are stuck behind the held device; the
+       page daemon skips pages whose backing device is held instead of
+       blocking on them;
+     - no path through syslog to disk, name service or any other lookup
+       that can page in or block on the held device.
+
+     A test enforces it: with the root device held, every process
+     outside the resident set may stall, and the machine must recover
+     when the path returns; a resident process that faults on the held
+     device fails the test, reported with the faulting object.
+  6. **What stays visible while held**: the console and ddb, a message
+     naming the device and how long it has been held, and per device a
+     set of counters (holds, duration, replays, identity rejections)
+     through the existing statistics interfaces.
+  7. **Model first**: the hold and replay state machine (path up, down,
+     returning, identity accepted or rejected; in-flight, queued, flush
+     pending) is small and has the usual lost-flush and reordered-write
+     failure modes, so it gets a model with its invariants turned into
+     `KASSERT`s before the code
+     ([Models of kernel protocols](Models-of-kernel-protocols)).
+
+  Scope: a diskless root over NFS is the same problem with NFS's own
+  retry as the hold; only point 5 applies there, and it applies now:
+  an address-lease renewal that has to page in from the unreachable
+  server cannot complete.  Swap on a held device: anonymous pages
+  already swapped out are unreachable until it returns, so the
+  resident set must never be swapped, which wiring gives.  Not in
+  scope: a medium that returns with different contents, and redundancy
+  across media (RAID: raidframe, ZFS).  One of H1's reflexes in the
+  kernel; a first slice comes early in the
+  [Raspberry Pi track](#raspberry-pi-track-evbarm).
 - **N1 Network throughput**, in the order of the
   [gaps above](#storage-and-networking-gaps): `NET_MPSAFE` on by
   default and what breaks fixed; software receive coalescing; TSO end
@@ -1121,7 +1241,9 @@ its own plan page when it starts.
   network settings, and 802.1X with SHA-256 and Suite B alongside N4.
 - **H1 Recovery**: the system mending what it can and telling what it
   cannot.  Reflexes in the kernel first: drivers that reinitialize
-  after a hardware fault (as rge(4) does), failed attaches that clean
+  after a hardware fault (as rge(4) does), storage that holds I/O
+  through a lost device and replays it (K16, whose hold state the
+  structured debugger output shows), failed attaches that clean
   up so that a reload or rescan can try again, watchdogs.  Then a
   structured ddb (machine-readable output, structures printed by
   their CTF types) driven from another machine over netcons, which
@@ -1398,7 +1520,10 @@ groundwork with.
   `config.txt` on the boot partition (from F4's firmware sources);
   the root file system grown to the medium on first boot (NetBSD's
   `rc.d/resize_root`); Wi-Fi and ssh settings read on first boot from
-  a file on the boot partition.  Builds on NetBSD's embedded image
+  a file on the boot partition.  SD cards and USB disks on these boards
+  reset in normal use, and a diskless board whose server restarts is
+  the same case: the first slice of K16 (hold and replay on one path,
+  and the resident set) comes early here.  Builds on NetBSD's embedded image
   tooling (`distrib/utils/embedded/conf/rpi.conf`).
 - **R2 Device-tree overlays at boot**, for HATs: overlays named in
   `config.txt` or in efiboot's `dtoverlay` command

@@ -211,7 +211,12 @@ firmware fetches the boot loader over TFTP.  The loader reads
 boot.cfg and the kernel over NFS, and the kernel mounts its root over
 NFS ([The boot loader](The-boot-loader#which-interface-the-kernel-boots-from)).
 A machine then needs no disk, and a new kernel or userland is a copy
-on the host, not an install on each machine.
+on the host, not an install on each machine.  The machine depends on
+the server staying reachable: while it restarts, only processes that
+need nothing from the root file system keep running, and recovery needs
+those that renew the address lease and authenticate the link to be
+resident ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses),
+point 5).
 
 - **A shared system with per-machine overlays.**  The host keeps one
   system tree.  Each machine's root is an overlay: the shared tree
