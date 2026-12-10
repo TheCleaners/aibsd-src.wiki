@@ -1623,9 +1623,9 @@ groundwork with.
   ([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core)):
   both nodes give the hardware renderer, and an EGL/GBM program
   renders on v3d and flips on vc4 at the display's refresh rate
-  without X.  X runs with glamor on the paired devices, with DRI2,
-  DRI3 and direct GLX synchronised to the refresh
-  ([Console and display](Console-and-display#x-on-the-console)).
+  without X.  X runs with glamor on the paired devices
+  ([Console and display](Console-and-display#x-on-the-console)); GL
+  clients under X still render in software ([Backlog](Backlog#drivers)).
   Next: input and a session on that board.  Real power-down of
   the 3D core is on the [Backlog](Backlog#drivers).
 - **R5 Audio**: HDMI audio through vc4's HDMI block, on M2's bridge to

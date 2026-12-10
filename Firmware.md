@@ -334,7 +334,8 @@ firmware, and its rules become theirs:
   [chip power behind a serial port](Bluetooth-over-a-serial-line#chips-behind-a-serial-port-and-their-power),
   look them up late, because the expander attaches after the UARTs.
 - **Clocks** (`rpifwclk`): `hw.rpifwclk0.<clock>.rate` is the rate last
-  asked for and `.measured` the rate the firmware measures.  The
+  asked for and `.measured` the rate the firmware measures, both 64-bit
+  (quad).  The
   firmware runs most clocks by its own rules, so the two differ (the
   3D core can read 250 MHz asked for and 550 MHz measured while it
   runs): compare measured with measured when comparing with other

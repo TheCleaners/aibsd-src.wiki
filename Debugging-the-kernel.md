@@ -381,7 +381,9 @@ is another way to keep output when the screen is gone.
 **The message buffer can outlive a reboot.**  On ports whose message
 buffer survives a warm reboot (the Raspberry Pi port, for one),
 `dmesg` holds earlier boots too: count log lines per boot, or by
-difference, not in the whole buffer.
+difference, not in the whole buffer.  And a board without a
+battery-backed clock starts every boot at the same time, so
+`kern.boottime` does not tell boots apart.
 
 ## Crash dumps
 

@@ -254,6 +254,15 @@ for "the driver governs these CPUs".
 - **Without autonomous selection** a machine keeps
   `machdep.cpufreq.cpuN.{target,current,available}`, not on the layer.
 - `acpi_pcc.c` builds on x86 (its store barrier is `membar_sync` there).
+- **Firmware-named registers are accessed with the `_safe` forms**:
+  `rdmsr_safe` and `wrmsr_safe(msr, value)` (amd64 and i386,
+  `cpufunc.S`, the same `pcb_onfault` mechanism, `EFAULT` on a general
+  protection fault).  A refused write fails the operation; the `_CPC`
+  entry count is clamped to the package's real count; and the first
+  CPU's check at attach runs bound to that CPU (`curlwp_bind`), not with
+  preemption disabled, because a table may mix processor registers
+  with memory or PCC ones whose access can sleep:
+  `kpreempt_disable` forbids sleeping, `curlwp_bind` only pins.
 
 Manual page: acpicppc(4).
 
