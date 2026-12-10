@@ -532,7 +532,8 @@ the wider form.  elftoolchain reads `strx2` as two bytes
 (`_dwarf_attr_init`, `libdwarf_attr.c`); `tests/usr.bin/ctfconvert`
 converts a hand-written DWARF 5 object whose names use `strx2`.  With
 it a whole clang-built amd64 kernel converts and merges, to about as
-many types, functions and data objects as the GCC kernel.
+many types, functions and data objects as the GCC kernel, boots, and
+DTrace reads its types.
 
 **A relocation may end exactly at the end of its section.**  In a
 relocatable DWARF 5 object from clang, `.debug_str_offsets` is a table
