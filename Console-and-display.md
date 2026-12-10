@@ -551,11 +551,13 @@ program, or by rebooting) ([Backlog](Backlog#netbsd-core-changes)).
 `modesetting` on the display device; glamor runs on the 3D core,
 paired through Mesa's kmsro
 ([Plan-Mesa-26](Plan-Mesa-26#a-display-device-and-a-separate-3d-core))
-and reports the hardware renderer, and DRI2 and DRI3 are advertised.
-GL clients under X, however, get no device (the loader reports
-fd -1) and render in software ([Backlog](Backlog#drivers)).
-`LIBGL_DEBUG=verbose` shows which path a GLX client takes and the
-loader's choice of driver.
+and reports the hardware renderer; DRI2 and DRI3 come up, and GLX
+clients render directly, synchronised to the display's refresh.  GLX
+clients use DRI3 there (the server offers DRI2 as well); the driver
+named for the display device is `vc4`, and the rendering is done by
+the paired 3D core through kmsro.  `LIBGL_DEBUG=verbose` shows which
+path a GLX client takes ("Using DRI3 for screen 0") and the loader's
+choice of driver.
 
 Scan-out buffers come from the display driver's own allocator --
 contiguous, and within the scaler's 1 GB window.  The 3D driver's
