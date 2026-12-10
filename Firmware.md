@@ -333,7 +333,12 @@ firmware, and its rules become theirs:
   updates are serialized.  Drivers that need these lines, such as the
   [chip power behind a serial port](Bluetooth-over-a-serial-line#chips-behind-a-serial-port-and-their-power),
   look them up late, because the expander attaches after the UARTs.
-- **Clocks** (`rpifwclk`): enabling a firmware clock starts one that
+- **Clocks** (`rpifwclk`): `hw.rpifwclk0.<clock>.rate` is the rate last
+  asked for and `.measured` the rate the firmware measures.  The
+  firmware runs most clocks by its own rules, so the two differ (the
+  3D core can read 250 MHz asked for and 550 MHz measured while it
+  runs): compare measured with measured when comparing with other
+  systems.  Enabling a firmware clock starts one that
   is stopped, at its minimum rate.  With no display connected at boot,
   the firmware leaves M2MC, the clock of both HDMI controllers' state
   machines, stopped; its rate then reads 0, and the controllers'

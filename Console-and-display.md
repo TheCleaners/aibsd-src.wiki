@@ -251,6 +251,18 @@ polled every 10 ms and fed to the screen.  `hw.wsdisplay.multicons`
 turns it off.  `kern.consdevs` (below) lists the mirrored device as a
 console device, so the serial port keeps its login.
 
+### Frame buffer addresses for the scaler (BCM2711)
+
+Frame buffer addresses go into the scaler's (HVS) display lists, and
+the scaler reads memory as the SoC bus addresses it, so vc4drm maps
+every buffer with the scaler's DMA tag, not the display node's
+([Memory and DMA](Memory-and-DMA#a-devices-dma-addresses-are-those-of-its-bus)).
+An address through another alias still shows the right picture, but
+the scaler's reads do not keep up when the 3D core draws: single black
+frames with "HVS underrun" at 3840x2160 under bursty drawing.  To see
+which address the scaler was given, read the pointer word in the live
+display list: the alias is in its top bits.
+
 ### HDMI 2.0 modes and the DDC bus (BCM2711)
 
 A mode above 340 MHz of pixel clock (4K at 60 Hz is 594 MHz) is sent

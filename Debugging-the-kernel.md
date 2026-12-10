@@ -378,6 +378,11 @@ serial-over-LAN (for example `ipmitool sol activate`) carries the same
 console over the network.  The [network console](Console-and-display#the-network-console-output-that-survives-a-hang)
 is another way to keep output when the screen is gone.
 
+**The message buffer can outlive a reboot.**  On ports whose message
+buffer survives a warm reboot (the Raspberry Pi port, for one),
+`dmesg` holds earlier boots too: count log lines per boot, or by
+difference, not in the whole buffer.
+
 ## Crash dumps
 
 A crash dump is the kernel's memory, written out at the panic and

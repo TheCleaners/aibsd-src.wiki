@@ -1294,7 +1294,10 @@ See [CTF](CTF-type-data-for-DTrace).
 - **`arch/evbarm/rpi/vcprop_subr.c`, `rpi_property`** — requests up to
   128 bytes on the stack; success by `vcprop_buffer_success_p()` only,
   not the tag response bit.
-- **`arch/evbarm/rpi/rpi_fw.c`** — the V3D core's bus bridge (`rpivid_asb`: `ASB_V3D_S_CTRL`, `ASB_V3D_M_CTRL`, clear request and acknowledge) and its reset through the PM block (`PM_GRAFX`, `PM_PASSWORD`); `rpifwgpio` (lines from 128,
+- **`sys/dev/fdt/fdtbus.c`, `fdtbus_node_dma_tag()`** — the DMA tag of
+  another node, from the `dma-ranges` above it; **vc4's `vc4_netbsd.c`**
+  takes the scaler's (HVS) tag for the whole display.
+- **`arch/evbarm/rpi/rpi_fw.c`** — the clock readout (`hw.rpifwclk0.<clock>.rate` and `.measured`); the V3D core's bus bridge (`rpivid_asb`: `ASB_V3D_S_CTRL`, `ASB_V3D_M_CTRL`, clear request and acknowledge) and its reset through the PM block (`PM_GRAFX`, `PM_PASSWORD`); `rpifwgpio` (lines from 128,
   serialized updates; config tags 0x00030043/0x00038043), `rpifwclk`
   (a stopped clock started at its minimum; M2MC minimum 120 MHz).
 - **`arch/arm/broadcom/bcm2711_hdmi_iic.c`** — `bcmhdmiiic`, the HDMI

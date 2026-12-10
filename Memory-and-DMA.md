@@ -595,6 +595,23 @@ A request with `BUS_DMA_NOWAIT` gets free runs only.  A driver that
 can allocate its buffers where it may sleep gets far more out of a
 fragmented machine than one that allocates them where it may not.
 
+### A device's DMA addresses are those of its bus
+
+The address a device is given for memory is the address that memory
+has on the bus where the hardware doing the reading sits.  In a device
+tree, `dma-ranges` on a bus node say how that bus addresses memory, and
+fdt gives each device a DMA tag built from the `dma-ranges` of the
+buses above the node it attached at.  A driver that attaches at one
+node but programs *another* device's hardware with memory addresses
+must use that device's tag: `fdtbus_node_dma_tag(phandle)`
+(`sys/dev/fdt/fdtbus.c`).  On the BCM2711 the display node ("gpu", at
+the root, no ranges) stands for the whole display, but frame buffer
+addresses go into the scaler's (HVS) display lists, and the scaler is
+on the SoC bus, whose `dma-ranges` map memory at 0xc0000000 (the
+VideoCore's uncached alias of the first gigabyte).  So vc4drm takes the
+scaler's tag (found by its compatible string) for the whole display, as
+Linux does ([Console and display](Console-and-display#frame-buffer-addresses-for-the-scaler-bcm2711)).
+
 ### Segments are part public, part private
 
 `bus_dma_segment_t` has `ds_addr` and `ds_len` for everyone and, behind
