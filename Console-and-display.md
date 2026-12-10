@@ -276,12 +276,17 @@ transaction without stop.  The driver's rules:
   kept and sent as the controller's own write-then-read, because a
   separate read after a no-stop write ends flagged not-acknowledged on
   this hardware;
-- a read of more than 32 bytes is several reads, which devices with an
-  address pointer continue: exact within E-DDC segment 0, and a stated
-  limit for other segments ([Backlog](Backlog#drivers));
+- a read of more than 32 bytes after a one-byte write is several
+  reads, each preceded by the offset resent (moved on by what was
+  read) and by the write that came before the read -- the E-DDC
+  segment pointer, which a stop resets -- so blocks in segments other
+  than 0 are read whole;
+- a kept write is sent, with a stop, when the bus is released, and an
+  empty read probes the address;
 - the bus speed is left as the firmware set it;
-- completion is polled (the device tree gives no interrupt), with the
-  wait derived from the byte count and the bus frequency.
+- completion is polled (the device tree gives no interrupt): the wait
+  starts from the byte count and the bus frequency, grows when one
+  runs out, and sleeps past the transaction's own length.
 
 The register layout was established by probing the hardware with the
 monitor's EDID as the oracle: a correct read at 0x50 returns the EDID
@@ -496,12 +501,23 @@ misses it ([Testing](Testing#timeouts-process-groups-and-timeout1)).
 `VT_PROCESS` mode is switched to only after its process acknowledges
 the kernel's signal (`VT_RELDISP` with `VT_ACKACQ`); wscons holds the
 switch until then, for at most its timeout (`usl_attachtimeout`).
-When the process does not acknowledge in time, the kernel completes
-the switch (and logs it once) rather than returning to the previous
-screen: the process has been signalled and acts as the owner, and
-undoing the switch would leave the drawing and the keyboard mode out
-of step with it -- the screen showing the process's graphics while a
-text terminal had the keyboard in translated mode.  The X server, when
+When a `VT_PROCESS` screen's process does not answer within the
+timeout -- the acquire signal for a switch to its screen, the release
+signal for one away from it -- the kernel decides by whether the
+signal was delivered:
+
+- **still pending** (the process is stopped, has the signal blocked,
+  or never ran): the process knows nothing, so the signal is taken
+  back and the switch undone.  Nobody lands on the screen of an
+  unresponsive process, and no stale signal is acted on later out of
+  step with the kernel;
+- **delivered**: the process acts on it, late or without answering, so
+  the switch is gone through with; undoing it would leave the drawing
+  and the keyboard mode out of step with the process.
+
+The limit: a process that froze while its screen is shown still holds
+the screen (leaving it is refused) and its keyboard is in raw mode, so
+it has to be dealt with from elsewhere (ssh, kill).  The X server, when
 it resets (its last client exits) while another VT is shown, asks for
 its VT again; the common code's acknowledgement is under
 `HAS_USL_VTS`, which this build does not define, and would come too

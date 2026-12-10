@@ -772,6 +772,8 @@ link speed) come with it.
     meaning.  **Rule**: anything handed to `call_rcu()` is owned by the
     callback until it has run; cancelling means telling the callback
     and waiting for it, never taking the object away.
+  - `flush_work()` on an item that is neither queued nor running
+    returns false at once, without flushing the whole queue.
   - *Flushing a queue.*  A workqueue has two lists of work ready to
     run: `wq_queue` (work) and `wq_dqueue` (delayed work whose delay is
     over).  The worker (`linux_workqueue_thread`) runs them in batches:
