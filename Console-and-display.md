@@ -251,6 +251,45 @@ polled every 10 ms and fed to the screen.  `hw.wsdisplay.multicons`
 turns it off.  `kern.consdevs` (below) lists the mirrored device as a
 console device, so the serial port keeps its login.
 
+### HDMI 2.0 modes and the DDC bus (BCM2711)
+
+A mode above 340 MHz of pixel clock (4K at 60 Hz is 594 MHz) is sent
+scrambled with a 1/40 clock ratio, and the sink has to be told first,
+by writing its SCDC registers (i2c address 0x54 on the DDC bus).  A
+DDC bus that only serves the EDID cannot do that, and the monitor shows
+nothing.  For 4K at 60 Hz on a Raspberry Pi 4/400 two things are
+needed: `hdmi_enable_4kp60=1` in `config.txt`, which raises the core
+clock (vc4 refuses the mode without it and says so), and a real DDC
+bus.
+
+`bcmhdmiiic` (`sys/arch/arm/broadcom/bcm2711_hdmi_iic.c`) drives the
+HDMI ports' DDC controllers.  The controller does one transaction at a
+time out of registers: the target address, 8 data-in and 8 data-out
+registers of 4 bytes, two counts, the direction, and a
+start/done/not-acknowledged register -- up to 32 bytes each way.
+Directions are write, read, and write then repeated start then read;
+bits leave out the stop or the start (joining transactions into one
+longer write), and one begins with a repeated start after a
+transaction without stop.  The driver's rules:
+
+- an i2c "write without stop, then read" -- how an EDID is read -- is
+  kept and sent as the controller's own write-then-read, because a
+  separate read after a no-stop write ends flagged not-acknowledged on
+  this hardware;
+- a read of more than 32 bytes is several reads, which devices with an
+  address pointer continue: exact within E-DDC segment 0, and a stated
+  limit for other segments ([Backlog](Backlog#drivers));
+- the bus speed is left as the firmware set it;
+- completion is polled (the device tree gives no interrupt), with the
+  wait derived from the byte count and the bus frequency.
+
+The register layout was established by probing the hardware with the
+monitor's EDID as the oracle: a correct read at 0x50 returns the EDID
+header and matches the firmware's copy.  On a Raspberry Pi 400 with a
+4K monitor the console runs at 3840x2160, the HDMI clocks are at the
+4K60 rates, the sink's SCDC reports scrambling enabled and detected,
+and the EDID is read from the monitor itself.
+
 ## Terminals outlive the console display
 
 A user's session lives on a tty, and the tty belongs to a screen of a
@@ -452,6 +491,27 @@ PreInit.  Explicit configurations are untouched.
 **The server leaves the process group it was started in** and makes
 its own, so anything that stops it by signalling a process group
 misses it ([Testing](Testing#timeouts-process-groups-and-timeout1)).
+
+**Switching to X's VT, and back after a reset.**  A VT in
+`VT_PROCESS` mode is switched to only after its process acknowledges
+the kernel's signal (`VT_RELDISP` with `VT_ACKACQ`); wscons holds the
+switch and, after its timeout (`usl_attachtimeout`), gives up and
+returns to the previous screen.  When the X server resets (its last
+client exits) while another VT is shown, it asks for its VT again; if
+it never acknowledges, the timeout leaves the kernel and the server
+disagreeing: the screen shows X, the kernel has a text terminal active
+with the keyboard in translated mode, the server misreads function
+keys and typing goes to an unseen shell, and after the server exits
+the keyboard can stay raw until the next switch.  The common code's
+acknowledgement is under `HAS_USL_VTS`, which this build does not
+define, and would come too early anyway.  So aiBSD's server, on a
+reset whose VT is not the active one, asks for it, waits for the
+kernel's signal, acknowledges, and waits until the VT is active
+(`os-support/bsd/bsd_init.c`).  A script that reproduces the sequence
+on the BCM2711 gives one attach timeout and the kernel back on the old
+terminal without that, none and the server's VT active with it.  The
+kernel's own recovery when a process does not acknowledge is still
+inconsistent ([Backlog](Backlog#netbsd-core-changes)).
 
 **A graphics mode outlives its program.**  A screen that a program has
 put into `WSDISPLAYIO_MODE_DUMBFB` (or `MAPPED`) stays in that mode when

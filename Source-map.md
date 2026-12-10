@@ -1274,6 +1274,13 @@ See [CTF](CTF-type-data-for-DTrace).
 - **`arch/evbarm/rpi/rpi_fw.c`** — the V3D core's bus bridge (`rpivid_asb`: `ASB_V3D_S_CTRL`, `ASB_V3D_M_CTRL`, clear request and acknowledge) and its reset through the PM block (`PM_GRAFX`, `PM_PASSWORD`); `rpifwgpio` (lines from 128,
   serialized updates; config tags 0x00030043/0x00038043), `rpifwclk`
   (a stopped clock started at its minimum; M2MC minimum 120 MHz).
+- **`arch/arm/broadcom/bcm2711_hdmi_iic.c`** — `bcmhdmiiic`, the HDMI
+  ports' DDC controllers: one register-driven transaction at a time
+  (32 bytes each way), write-then-read kept together, longer reads
+  continued, completion polled.
+- **xsrc `xorg-server/dist/hw/xfree86/os-support/bsd/bsd_init.c`** —
+  on a reset with its VT not active: ask, wait for the signal,
+  `VT_RELDISP`/`VT_ACKACQ`, wait until active.
 - **`arch/arm/broadcom/bcm2835_cprman.c`** — PWM clock via
   `VCPROP_CLK_PWM`; **`bcm2835_pwm.c`** applies
   `assigned-clock-rates` first.

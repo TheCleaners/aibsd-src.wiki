@@ -400,8 +400,11 @@ path), so its callers pass the mode (`pmap_page_cacheattr`).
 not be mapped, and the precise form of that is: **no `pmap_enter()` of
 the page may overlap the call** -- from the mode `pmap_enter()` reads
 to the mapping it enters.  Keeping that is the callers' job (they own
-the pages); the function itself only tests for managed mappings under
-the page's lock before it changes the type.  `tests/models/x86/MemType.tla`
+the pages).  The function tests for managed mappings under the page's
+lock before it changes the type: managed mappings in the kernel's pmap
+(as `bus_dmamem_map` makes them with `pmap_enter`) are the owner's and
+are changed with the page, like the direct-map alias; a mapping in a
+user pmap makes the page busy (`EBUSY`).  `tests/models/x86/MemType.tla`
 shows why the whole of `pmap_enter()` has to be excluded
 ([Models of kernel protocols](Models-of-kernel-protocols)).
 

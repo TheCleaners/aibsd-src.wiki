@@ -250,12 +250,15 @@ the page's lock (`page_is_mapped`, `pp_lock`), then changes the
 direct-map alias, then records the new mode with the page
 (`page_set_code`); `pmap_enter()` gives a new mapping the mode it finds
 recorded, read without a lock.  Invariant **OneType**: a managed
-mapping of the page has the type of the page's direct-map alias.  It
+mapping of the page has the type of the page's direct-map alias; and
+**KOwn**: the owner's kernel mapping has the alias's type whenever no
+change is in progress.  It
 holds, in seconds, when a change and a `pmap_enter()` of the page
 exclude each other as wholes -- what the function's contract ("the
 pages must not be mapped") has to mean, and what its callers provide by
 owning the pages -- and fails for a mapper that does not keep the
-contract (kept outside the tree).  An encoding that kept mappers out
+contract, and (KOwn) for a change that leaves the owner's kernel
+mapping as it was (both kept outside the tree).  An encoding that kept mappers out
 only while the type was being changed also fails: a mapper that read
 the mode before the change and enters its mapping after it has the old
 type.  So the contract covers the whole `pmap_enter()`, from the mode
