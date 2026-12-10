@@ -991,7 +991,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
   `linux/DelayedWork.tla`, `vfs/HoldReplay.tla` (K16's design),
-  `uvm/RelocTlb.tla` and
+  `uvm/RelocTlb.tla`, `x86/TlbShoot.tla` and
   their `.cfg` files, the C model `linux/WorkDisableBarrier.c`
   (CBMC, `--mm tso`, must fail with `-DNO_BARRIER`),
   `MANIFEST` (function text SHA-256), `check-sync`, `run-models`,

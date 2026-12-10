@@ -273,13 +273,20 @@ another CPU would land in the old frame after the copy and be lost.
 
 A port makes the promise by defining **`PMAP_PAGE_PROTECT_SYNC`** in
 `<machine/pmap.h>`: when a call with no bits set in `prot` returns, no
-CPU can reach the page through a mapping that existed before the call
--- every translation cached for it has been invalidated on every CPU
-(pmap(9)).  UVM relocates pages only where it is defined
+CPU can still **use** a mapping that existed before the call -- each
+CPU has dropped its cached translation, or is in its handler about to
+drop it and touches nothing through it meanwhile (pmap(9)).  UVM relocates pages only where it is defined
 (`uvm_page_relocate_safe`, `uvm/uvm_relocate.c`).
 
-x86 and aarch64 declare it: on x86, `pmap_pp_remove` completes the TLB
-shootdown before it returns (`pmap_tlb_shootnow`, `x86/x86_tlb.c`); on
+x86 and aarch64 declare it.  On x86, `pmap_pp_remove` waits in
+`pmap_tlb_shootnow` (`x86/x86_tlb.c`) until every target has answered;
+a target answers first in `pmap_tlb_intr` (it takes one off the
+pending count, and the last one clears the mailbox and sets the done
+bit) and drops its own TLB entries afterwards, from a private copy of
+the request.  So when the call returns a target may still hold the old
+entry, but it is then inside the interrupt handler with interrupts
+off, between its answer and the drop, and runs nothing that could use
+it.  On
 aarch64 the invalidation instruction itself reaches every CPU (`tlbi
 vae1is` and friends, then `dsb ish`).  No other port is declared yet;
 a port is declared once its pmap has been checked and the relocation
@@ -288,9 +295,12 @@ tests have run on it.
 The requirement is shown by a model, not only argued
 (`tests/models/uvm/RelocTlb.tla`,
 [Models of kernel protocols](Models-of-kernel-protocols)).  The rule for
-a port that wants to declare it: remove the page table entry first,
-then ask the other CPUs to drop their TLB entries, then wait for them,
-and return only then.
+a port that wants to declare it: remove the page table entry first;
+then ask the other CPUs; return only when each has either dropped its
+entries or can no longer run anything that uses them before it does.
+That the handler, and whatever can interrupt it, touches nothing
+through user mappings between its answer and its drop is not checked
+by the model; it rests on reading the handler.
 
 Without the macro, relocation is off and `vm.contig.relocate` is
 read-only; contiguous allocations that may wait fall back on the

@@ -23,6 +23,7 @@ describe.  Nothing there is built or installed.
 | `linux/DelayedWork.tla` | a delayed work item between two threads that queue it, change its delay or cancel it without waiting (`queue_delayed_work`, `mod_delayed_work`, `cancel_delayed_work`, each with or without a delay), one that disables and enables it (`disable_delayed_work_sync`; `cancel_delayed_work_sync` is that with the enable at once), one that flushes it (`flush_delayed_work`), the callout (`linux_workqueue_timeout`) and the worker | Quiet, Shape, NoAssert (below) |
 | `vfs/HoldReplay.tla` | a journal (`wapbl_write_commit()`'s commit order) on a disk with a write cache that resets and comes back, under K16's hold layer ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)); design model, the layer does not exist yet | Consistent (below) |
 | `uvm/RelocTlb.tla` | the copy in `uvm_page_relocate()`, where ContigSpare ends, against CPUs writing to the page through their TLBs | NoLostWrite, NoLostDirty, TlbCoherent (below) |
+| `x86/TlbShoot.tla` | the x86 TLB shootdown protocol (`pmap_tlb_shootnow`, `pmap_tlb_intr`): mailbox, pending count, done bit | Covered, NoAssert, Returns (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -180,11 +181,19 @@ then has.  Invariants: **NoLostWrite** (with the owner's lock free,
 every completed write is in the page the owner has), **NoLostDirty** (a
 written page is known dirty, or its state is unknown and the pmap has
 the modified bit), **TlbCoherent** (once the owner has the new page, no
-TLB has the old).
+CPU has the old one in its TLB unless it is in the handler about to
+drop it).
 
-All three hold, in seconds, when `pmap_page_protect()` returns only
-after the other CPUs have dropped their entries -- what
-`PMAP_PAGE_PROTECT_SYNC` declares and relocation requires.  Three
+The model's CPUs answer the request first and drop their entries
+afterwards, as x86's `pmap_tlb_intr` does.  All three invariants hold,
+in seconds, when `pmap_page_protect()` returns only after each other
+CPU has answered -- dropped its entries, or is in its handler about to
+and uses nothing meanwhile -- which is what `PMAP_PAGE_PROTECT_SYNC`
+declares and relocation requires.  A variant in which such a CPU can
+write between its answer and its drop fails NoLostWrite (kept outside
+the tree).  What the model does not check, and what rests on reading
+the handler: that the handler, and whatever can interrupt it, touches
+nothing through user mappings in that window.  Three
 abstract pmap behaviours, kept outside the tree, fail NoLostWrite and
 TlbCoherent: the CPUs are asked and not waited for; they are asked
 later, as by a deferred update; they are asked and waited for before
@@ -192,9 +201,45 @@ the page table entry is removed, so one loads the entry again.  A
 fourth, dropping the modified bit when the entry is removed, fails
 NoLostDirty, kept to show that invariant can fail.  Not modelled: more
 than one mapping, memory order, read-only mappings, the page's cache
-mode, CPUs not running the address space; and the x86 shootdown
-protocol itself (how `pmap_tlb_shootnow` gets every CPU to act: the
-packet hand-off and the wait).
+mode, CPUs not running the address space; the x86 shootdown protocol
+itself is the next model.
+
+**A caller's model takes from the callee exactly what the callee's
+model establishes.**  RelocTlb first assumed that the other CPUs had
+*dropped* their entries; what x86's code provides is "dropped or
+unable to use them", and the model was brought in line with that.
+
+**What TlbShoot shows.**  `x86/TlbShoot.tla` is the shootdown protocol
+itself (`pmap_tlb_shootnow`, `pmap_tlb_intr`): one mailbox for the
+machine (`pmap_tlb_packet`, pointing at the packet on the initiator's
+stack) taken by compare-and-swap, a count of CPUs still to answer
+(`pmap_tlb_pendcount`), and a done bit in the initiator's packet.
+Three CPUs each issue one or two requests to some of the others while
+answering theirs.  About 7 million distinct states for two requests per
+CPU, a minute and a half:
+
+- **Covered**: when an initiator returns, each target has dropped the
+  named entries or is in its handler with a copy of that request.
+- **NoAssert**: a handler never finds the mailbox empty, the count at
+  zero, or a packet whose initiator is no longer waiting for that
+  request; an interrupt is never sent to a CPU that still has one
+  pending (two would become one and an answer would be missing); an
+  initiator never meets its own earlier packet in the mailbox.
+- **Returns**, a liveness property: every initiator returns, none
+  waiting for the mailbox or the done bit for ever.  It is the first
+  liveness property checked here, and it needs the fair form of the
+  algorithm.
+
+Three variants fail and are kept outside the tree: the done bit set
+before the mailbox is cleared (the code's comment says the order
+matters; the model shows why: the initiator can come back and find its
+own old packet); an initiator that does not wait for the done bit; a
+mailbox taken by a test and a later store instead of compare-and-swap.
+Not modelled: packet contents beyond which request it is, the
+initiator's own TLB, the per-CPU packet a request is gathered in, lazy
+TLB state and a pmap's CPU sets (which CPUs are targets is taken as
+given), Xen, and memory order (the code relies on x86's there and says
+so).
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
@@ -324,8 +369,9 @@ Planned unless marked done, ranked by benefit against effort:
 3. **Page relocation against TLB coherence**, and the rule that a page
    never has two memory types at once (TLA+), with the x86 shootdown
    protocol it relies on as a second model; ContigSpare stops at the
-   copy.  First model done (RelocTlb, above); the shootdown protocol and
-   the memory-type models are not written yet.
+   copy.  Done: the relocation model (RelocTlb) and the shootdown
+   protocol (TlbShoot), above; the "one memory type at a time" model is
+   not written yet.
 4. **dma_resv's lockless readers**: TLA+ for the protocol, a
    weak-memory checker for the barriers.
 5. **ww_mutex** wound/wait (TLA+).

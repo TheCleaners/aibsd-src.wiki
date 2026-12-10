@@ -199,8 +199,9 @@ aarch64 define it; no other port is declared yet, and a port is
 declared once its pmap has been checked and run
 ([the pmap chapter](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).  The requirement is shown by a model
 (`tests/models/uvm/RelocTlb.tla`), not only argued; a port that
-declares it removes the entry first, then asks the other CPUs, then
-waits, and returns only then.
+declares it removes the entry first, then asks the other CPUs, and
+returns only when each has dropped its entries or can no longer run
+anything that uses them before it does.
 
 ### Taking a run: `uvm_contig_take()`
 
