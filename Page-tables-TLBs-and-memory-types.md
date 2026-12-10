@@ -285,6 +285,13 @@ vae1is` and friends, then `dsb ish`).  No other port is declared yet;
 a port is declared once its pmap has been checked and the relocation
 tests have run on it.
 
+The requirement is shown by a model, not only argued
+(`tests/models/uvm/RelocTlb.tla`,
+[Models of kernel protocols](Models-of-kernel-protocols)).  The rule for
+a port that wants to declare it: remove the page table entry first,
+then ask the other CPUs to drop their TLB entries, then wait for them,
+and return only then.
+
 Without the macro, relocation is off and `vm.contig.relocate` is
 read-only; contiguous allocations that may wait fall back on the
 aggressive loop

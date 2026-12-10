@@ -22,6 +22,7 @@ describe.  Nothing there is built or installed.
 | `linux/WorkDisable.tla` | the Linux workqueue's queue against disable and cancel (`linux_work.c`): two queuers, two disablers and the worker | Quiet: a disabled item whose disable has returned is neither queued nor running; ClaimQueued |
 | `linux/DelayedWork.tla` | a delayed work item between two threads that queue it, change its delay or cancel it without waiting (`queue_delayed_work`, `mod_delayed_work`, `cancel_delayed_work`, each with or without a delay), one that disables and enables it (`disable_delayed_work_sync`; `cancel_delayed_work_sync` is that with the enable at once), one that flushes it (`flush_delayed_work`), the callout (`linux_workqueue_timeout`) and the worker | Quiet, Shape, NoAssert (below) |
 | `vfs/HoldReplay.tla` | a journal (`wapbl_write_commit()`'s commit order) on a disk with a write cache that resets and comes back, under K16's hold layer ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)); design model, the layer does not exist yet | Consistent (below) |
+| `uvm/RelocTlb.tla` | the copy in `uvm_page_relocate()`, where ContigSpare ends, against CPUs writing to the page through their TLBs | NoLostWrite, NoLostDirty, TlbCoherent (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -165,6 +166,36 @@ identity check), more than one path, a flush that fails for a reason
 other than a reset, blocks rewritten with different contents, file
 data.
 
+**What RelocTlb shows.**  The relocation side: the owner locked, the
+page table entry removed with its modified bit kept with the page, the
+other CPUs asked to drop their TLB entries, the dirty state worked out
+(`uvm_pagegetdirty`, `pmap_is_modified`), the page copied, the owner
+given the new page.  Against it, two or three CPUs each write to the
+page: through a TLB entry already marked dirty, without asking anyone;
+with an entry not yet marked dirty, by first setting the modified bit
+in the page table entry, faulting if the entry is gone; with no TLB
+entry, by loading one from the page table entry, faulting if there is
+none.  A fault waits for the owner's lock and maps the page the owner
+then has.  Invariants: **NoLostWrite** (with the owner's lock free,
+every completed write is in the page the owner has), **NoLostDirty** (a
+written page is known dirty, or its state is unknown and the pmap has
+the modified bit), **TlbCoherent** (once the owner has the new page, no
+TLB has the old).
+
+All three hold, in seconds, when `pmap_page_protect()` returns only
+after the other CPUs have dropped their entries -- what
+`PMAP_PAGE_PROTECT_SYNC` declares and relocation requires.  Three
+abstract pmap behaviours, kept outside the tree, fail NoLostWrite and
+TlbCoherent: the CPUs are asked and not waited for; they are asked
+later, as by a deferred update; they are asked and waited for before
+the page table entry is removed, so one loads the entry again.  A
+fourth, dropping the modified bit when the entry is removed, fails
+NoLostDirty, kept to show that invariant can fail.  Not modelled: more
+than one mapping, memory order, read-only mappings, the page's cache
+mode, CPUs not running the address space; and the x86 shootdown
+protocol itself (how `pmap_tlb_shootnow` gets every CPU to act: the
+packet hand-off and the wait).
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -293,7 +324,8 @@ Planned unless marked done, ranked by benefit against effort:
 3. **Page relocation against TLB coherence**, and the rule that a page
    never has two memory types at once (TLA+), with the x86 shootdown
    protocol it relies on as a second model; ContigSpare stops at the
-   copy.
+   copy.  First model done (RelocTlb, above); the shootdown protocol and
+   the memory-type models are not written yet.
 4. **dma_resv's lockless readers**: TLA+ for the protocol, a
    weak-memory checker for the barriers.
 5. **ww_mutex** wound/wait (TLA+).

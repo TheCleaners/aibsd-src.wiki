@@ -197,7 +197,10 @@ promise).  `uvm_page_relocate_safe` follows the macro; without it
 read-only, and the aggressive loop stays the last resort.  x86 and
 aarch64 define it; no other port is declared yet, and a port is
 declared once its pmap has been checked and run
-([the pmap chapter](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).
+([the pmap chapter](Page-tables-TLBs-and-memory-types#what-pmap_page_protect-promises)).  The requirement is shown by a model
+(`tests/models/uvm/RelocTlb.tla`), not only argued; a port that
+declares it removes the entry first, then asks the other CPUs, then
+waits, and returns only then.
 
 ### Taking a run: `uvm_contig_take()`
 
