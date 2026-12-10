@@ -1236,12 +1236,21 @@ its own plan page when it starts.
      2), and flushes are reissued after the kept writes and before any
      later acknowledgement (point 2).  A flush that fails for another
      reason is still only logged by the journal
-     ([Backlog](Backlog#netbsd-core-changes)).  Still open, not modelled
-     yet: how long the identity check on a returning device stays open.
-     A second model has to cover several paths, the identity check, and
-     the page daemon's interaction with a held device -- the kept set's
-     limit, the layer's own flush and pages counted as being cleaned
-     (point 2) -- before code.
+     ([Backlog](Backlog#netbsd-core-changes)).  A second design model,
+     `tests/models/vfs/HoldPaths.tla`, covers several paths that reset
+     and come back with our device or another behind them, a page
+     daemon and a restorer; it gives three **design requirements**, each
+     failing in the model when taken away:
+     - **the restorer's code cannot be paged out**: its code is clean
+       pages read from the very disk that is held, so it is the page
+       daemon's first choice and could not be read back (with two paths
+       this bites only when both were down at once);
+     - **the restorer has memory set aside that writers cannot take**;
+     - **the restorer checks who answers on a path before using it**.
+
+     Still open: how long the identity check on a returning device
+     stays open, the kept set's limit against the page daemon, and the
+     measurement of resets (point 2), which comes before code.
 
   Scope: a diskless root over NFS is the same problem with NFS's own
   retry as the hold; only point 5 applies there, and it applies now:

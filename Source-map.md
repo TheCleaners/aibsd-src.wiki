@@ -984,16 +984,17 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `acquire_work` then the disable count, `unclaim_work`, the barrier;
   `cancel_delayed_work_sync()` waiting in every state; one disable
   count for plain, delayed and rcu work; flush by batch count
-  (`wq_gen`, `wq_inbatch`).  Models:
+  (`wq_gen`, `wq_inbatch`); rcu work waiting on `wq_rcu`
+  (`work_awaits_rcu`), dropped by its callback when disabled.  Models:
   `tests/models/linux/WorkDisable.tla`, `DelayedWork.tla`,
-  `WorkFlush.tla`,
+  `WorkFlush.tla`, `RcuWork.tla`,
   `WorkDisableBarrier.c`.
 - **`tests/models/`** — models of kernel protocols
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `vfs/HoldReplay.tla`
-  (K16's design),
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `linux/RcuWork.tla`,
+  `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and
   their `.cfg` files, the C model `linux/WorkDisableBarrier.c`

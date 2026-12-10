@@ -26,6 +26,8 @@ describe.  Nothing there is built or installed.
 | `x86/TlbShoot.tla` | the x86 TLB shootdown protocol (`pmap_tlb_shootnow`, `pmap_tlb_intr`): mailbox, pending count, done bit | Covered, NoAssert, Returns (below) |
 | `x86/MemType.tla` | `pmap_page_set_cacheattr()` (through `cacheattr_set_locked`) against `pmap_enter()` | OneType (below) |
 | `linux/WorkFlush.tla` | flushing a workqueue with two ready lists served in batches (`flush_workqueue`, `linux_workqueue_thread`) | Flushed, Returns (below) |
+| `linux/RcuWork.tla` | work queued after a grace period against cancel and disable (`queue_rcu_work`, the RCU callback, `cancel_work_sync`, `disable_work[_sync]`) | NoAssert, Shape, Returns (below) |
+| `vfs/HoldPaths.tla` | K16's hold layer with paths that reset and come back, a page daemon and a restorer; design model, the layer does not exist yet ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)) | NoAssert, Resumes (below) |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -282,6 +284,35 @@ delayed work still waiting for its delay, RCU work waiting for a grace
 period, cancelling, a flush from the worker itself, the end of the
 queue.
 
+**What RcuWork shows.**  **NoAssert**: an item is taken only off the
+list it is on; the callback finds its item claimed and waiting; one RCU
+head is never handed over twice; when a waiting cancel returns the item
+is on no list, not running, with no callback outstanding; no run starts
+while a disable is in force whose cancel has been done.  **Shape**, and
+**Returns** (liveness).  About 5 thousand states.  Three variants fail,
+kept outside the tree: taking a waiting item off the list of work to
+run (where it is not), a waiting cancel that does not wait for the
+callback, and a callback that queues a disabled item.  Not modelled:
+memory order (WorkDisable and its C harness cover it), more than one
+item, the end of the queue.
+
+**What HoldPaths shows.**  The counterpart of HoldReplay: that one says
+which writes must be kept, this one who can still run.  Paths reset and
+come back with our device or another behind them; writes are held while
+no path is usable; a page daemon takes clean pages; a restorer looks at
+a returned path and lets it be used.  **NoAssert**: nothing is sent to a
+device other than ours.  **Resumes** (liveness): once the paths stay up,
+the held writes go out and every writer finishes.  It holds with one
+path or two given three things, each of which fails when taken away
+(variants kept outside the tree): the restorer's code cannot be paged
+out (its code is clean pages read from the very disk that is held, so
+it is the page daemon's first choice and cannot be read back; with two
+paths this bites only when both were down at once); it has memory set
+aside that writers cannot take; and it checks who answers on a path
+before using it.  Not modelled: more than one disk, the page daemon's
+own progress for other devices while this one is held, time limits
+after which holding gives up.
+
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
 or exclusive (`uvm_pageunlock`, `uvmpdpol_pagerealize`, and the
@@ -394,19 +425,16 @@ the reading for what neither was set up to look at.
 Planned unless marked done, ranked by benefit against effort:
 
 1. **The Linux workqueue**: queue, cancel, flush, delayed work and
-   disable (TLA+).  Done: queue against disable, delayed work's states
-   with its cancels and flush, and the flush of a whole queue (above).
-   Not yet: rcu work.  Next, in the same style:
-   dma_fence callbacks and wait-any, sync_file, and kthread parking.
+   disable (TLA+).  The workqueue part is done: queue against
+   disable, delayed work, the flush of a whole queue, and rcu work
+   (above).  Remaining, in the same style: dma_fence callbacks and wait-any, sync_file, and kthread parking.
 2. **K16's hold and replay with WAPBL's commit ordering**, crashes and
-   the device's write cache (TLA+), before any K16 code.  Done for the
-   journal-ordering side (HoldReplay, above); the multi-path and
-   identity side is not
-   ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)).  It
-   settled what a reset means for a failed flush and when outstanding
-   flushes are reissued; how long the identity check on a returning
-   device stays open is still to be modelled, with several paths and
-   the page daemon's interaction with a held device.
+   the device's write cache, and who can still run while a device is
+   held (TLA+), before any K16 code
+   ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)).
+   Both design models are done (HoldReplay, HoldPaths, above); the
+   measurement of which devices lose acknowledged writes on which
+   resets is still the prerequisite for code.
 3. **Page relocation against TLB coherence**, and the rule that a page
    never has two memory types at once (TLA+), with the x86 shootdown
    protocol it relies on as a second model; ContigSpare stops at the

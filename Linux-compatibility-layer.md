@@ -754,8 +754,24 @@ link speed) come with it.
     and is accepted again once the cancel has returned.
     `flush_delayed_work()` leaves an item that a cancel is waiting on
     cancelled (shown by the DelayedWork model: a flush that turns a
-    cancelled item back into a scheduled one breaks Quiet).  Linux documents that rcu_work cannot be cancelled or
-    disabled; here `queue_rcu_work()` quietly refuses a disabled one.
+    cancelled item back into a scheduled one breaks Quiet).
+  - *Work after a grace period.*  `queue_rcu_work()` claims the item,
+    puts it on the queue's list of work waiting for a grace period
+    (`wq_rcu`) and hands its RCU head to `call_rcu()`; the callback moves
+    it to the list of work to run.  A callback once handed over cannot
+    be taken back, and it uses the item.  So the callback drops an item
+    it finds disabled; a cancel that waits (`cancel_work_sync`,
+    `disable_work_sync`) has disabled the item and waits for the
+    callback, so when it returns no callback is outstanding and the
+    item may be freed; a cancel that does not wait leaves such an item
+    alone and reports nothing cancelled; after `disable_work()` the
+    callback drops it.  Whether an item is waiting is told by walking
+    `wq_rcu` under the queue lock (`work_awaits_rcu`); `queue_rcu_work()`
+    refuses a disabled item.  Linux documents that rcu_work cannot be
+    cancelled or disabled directly; here those calls have a defined
+    meaning.  **Rule**: anything handed to `call_rcu()` is owned by the
+    callback until it has run; cancelling means telling the callback
+    and waiting for it, never taking the object away.
   - *Flushing a queue.*  A workqueue has two lists of work ready to
     run: `wq_queue` (work) and `wq_dqueue` (delayed work whose delay is
     over).  The worker (`linux_workqueue_thread`) runs them in batches:
@@ -778,9 +794,8 @@ link speed) come with it.
     built from the same source: a mixed set would disagree about the
     structure's layout.
   - Modelled in `tests/models/linux/WorkDisable.tla`,
-    `DelayedWork.tla`, `WorkFlush.tla` and `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols));
-    `cancel_work_sync()` on an rcu_work still in its grace period is on
-    the [Backlog](Backlog#compat-layer-gaps).
+    `DelayedWork.tla`, `WorkFlush.tla`, `RcuWork.tla` and
+    `WorkDisableBarrier.c` ([Models of kernel protocols](Models-of-kernel-protocols)).
 
   **Rule**: two parties that need not share a lock can still exclude
   each other by "store mine, then read yours" with a full barrier in
