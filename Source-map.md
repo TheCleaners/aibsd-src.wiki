@@ -1489,7 +1489,7 @@ See [CTF](CTF-type-data-for-DTrace).
   `dostatvfs()`** — mount point names with the caller's root prefix,
   stripped again for a chrooted reader; `chroot("/")` as an empty
   prefix.
-- **`linux/linux_ww_mutex.c`** — states `WW_OWNED`, `WW_CTX`, `WW_WANTOWN`; a waiting context takes an unlocked mutex it wakes to, and treats `WW_WANTOWN` like `WW_CTX`; test `misc_ww_mutex`, model `tests/models/linux/WwMutex.tla`.  `ww_acquire_done_check`: a lock
+- **`linux/linux_ww_mutex.c`** — states `WW_OWNED`, `WW_CTX`, `WW_WANTOWN`; `WW_WANTOWN` treated like `WW_CTX`; turns via `wwm_nowait` (`include/linux/ww_mutex.h`); `ww_mutex_may_claim()`, `ww_mutex_must_die()` in `ww_mutex_lock_wait()`; the slow path never `-EDEADLK`; test `misc_ww_mutex`, model `tests/models/linux/WwMutex.tla`.  `ww_acquire_done_check`: a lock
   after `ww_acquire_done` by a context not already holding it:
   `WARN_ONCE`, then acquired (Linux: `DEBUG_LOCKS_WARN_ON` in debug
   kernels only).  amdgpu's dma-buf `move_notify` locks importers'

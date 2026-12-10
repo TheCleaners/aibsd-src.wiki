@@ -29,7 +29,7 @@ describe.  Nothing there is built or installed.
 | `linux/RcuWork.tla` | work queued after a grace period against cancel and disable (`queue_rcu_work`, the RCU callback, `cancel_work_sync`, `disable_work[_sync]`) | NoAssert, Shape, Returns (below) |
 | `vfs/HoldPaths.tla` | K16's hold layer with paths that reset and come back, a page daemon and a restorer; design model, the layer does not exist yet ([Roadmap K16](Roadmap#phase-3--developer-platform-and-buses)) | NoAssert, Resumes (below) |
 | `kern/CalloutMove.tla` | `callout_schedule()` moving a callout to another CPU against `callout_halt()` | NoAssert, Returns (below) |
-| `linux/WwMutex.tla` | one ww_mutex locked by two acquire contexts and a thread without one (`linux_ww_mutex.c`) | NoAssert, Finish (below) |
+| `linux/WwMutex.tla` | two ww_mutexes locked by three acquire contexts in opposite orders and a thread without one (`linux_ww_mutex.c`) | NoAssert, NoStarve, Finish (below) |
 | `linux/ResvWalk.tla` | a lockless walk of a reservation object's fence list while writers publish new lists and free old ones, a new list possibly at an old one's address (`linux_dma_resv.c`) | NoAssert: the walk goes on at its remembered place only in the list it remembers and never reads a freed list; the test by address alone, kept outside the tree, fails.  Not modelled: the entries and fence references, more than one walk, the count wrapping around |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
@@ -330,14 +330,20 @@ scheduling CPU regardless of a running function.  Not modelled: the
 wheel and times, bound callouts, the destination lock being busy, the
 interlock dropped while waiting, non-MP-safe callouts.
 
-**What WwMutex shows.**  Two contexts and one context-less thread, two
-rounds each: **NoAssert** (one owner at a time) and **Finish** (every
-thread gets through; liveness), about 1,900 states.  Three variants
-fail Finish and are kept outside the tree: a waiting context that does
-not take an unlocked mutex it wakes to; contexts that wait out
-`WW_WANTOWN`; and both together.  Not modelled: more than one mutex
-(the cycle `-EDEADLK` breaks needs two; a context that backs off here
-just retries), the interruptible variants, the slow path, trylock.
+**What WwMutex shows.**  Three contexts of different ages over two
+mutexes taken in opposite orders (the oldest takes 1 then 2, the
+middle one 2 then 1, the youngest 1) and a thread without a context on
+mutex 1: **NoAssert** (one owner at a time), **NoStarve** (while a
+thread without a context waits, at most one waiting context gets the
+mutex before it), and **Finish** (every thread gets through: none
+sleeps on an unlocked mutex, none waits for itself, no two wait for
+each other; liveness).  The model follows the four rules of the
+compat layer's ww_mutex
+([compat layer](Linux-compatibility-layer#design-notes-per-api)).
+Variants kept outside the tree fail: waiting contexts that never look
+at a new owner (two wait for each other), no count of the
+context-less waiters (NoStarve), waiting contexts that wake only for a
+hand-over.  Not modelled: the interruptible variants, trylock.
 
 **What ClockProLock shows.**  Three kinds of thread take the locks:
 a fault that hands a page to the policy with its object locked, shared
@@ -469,8 +475,8 @@ Planned unless marked done, ranked by benefit against effort:
    the item is complete as planned.
 4. **dma_resv's lockless readers**: TLA+ for the protocol, a
    weak-memory checker for the barriers.
-5. **ww_mutex** wound/wait (TLA+).  Done for a single mutex (WwMutex);
-   a two-mutex model (the cycle and the slow path) stays open.
+5. **ww_mutex** wound/wait (TLA+).  Done (WwMutex): two mutexes, the
+   cycle `-EDEADLK` breaks, the slow path and context-less lockers.
 6. **The vnode lifecycle** under revoke and forced unmount, when K16
    reaches it (TLA+).
 7. **Futex** robust mutexes and shared keys (TLA+).
