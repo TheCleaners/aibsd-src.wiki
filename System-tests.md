@@ -32,8 +32,12 @@ model checker over every model;
 [Models of kernel protocols](Models-of-kernel-protocols)).  A second
 stage, run on request, builds a kernel with the CLOCK-Pro page
 replacement policy (`options PDPOLICY_CLOCKPRO`), which nothing else
-builds, and runs the kernel, module and memory tests on it.  The run builds amd64 with GCC
-only ([Backlog](Backlog#testing)).
+builds, and runs the kernel, module and memory tests on it.  The run
+also builds the test kernel configuration a second time with clang
+(`HAVE_LLVM=yes`), CTF included; that step is build-only -- the image
+still boots the GCC kernel -- so a clang compile or CTF-conversion
+break is caught before a push, a clang-only run-time fault is not
+([Backlog](Backlog#testing)).
 
 ## The dev VM: install once, then copy
 

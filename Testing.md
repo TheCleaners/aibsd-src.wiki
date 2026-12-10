@@ -48,7 +48,9 @@ objects of interest, in a kernel build directory configured for that
 port, with that port's tool directory:
 
 In a kernel build directory, `HAVE_LLVM=yes` on the make command line
-selects clang instead of GCC.
+selects clang instead of GCC.  The pre-push run builds its test kernel this way
+too, CTF included, besides the GCC kernel it boots
+([System tests](System-tests#the-automated-run)).
 
 ```sh
 # once per port: its tools (build.sh -m evbarm -a aarch64 ... tools)
