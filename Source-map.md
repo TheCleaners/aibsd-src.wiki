@@ -886,6 +886,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`sys/dev/acpi/acpi_dev.c`, `acpi_find_table()`,
   `acpi_find_table_listed()`** — which addresses `/dev/acpi` serves;
   every table the XSDT/RSDT lists, entries read with `memcpy`.
+- **`sys/dev/acpi/acpi_cppc.c`**, **`acpi_cppc_acpi.c`**,
+  **`acpi_cppcvar.h`** (`struct acpicppc_md`); **`sys/arch/x86/acpi/acpi_cppc_x86.c`**
+  — acpicppc(4) (manual `share/man/man4/acpicppc.4`): `_CPC` entries,
+  FFH as MSR bit fields by cross-call, levels to rates through the
+  nominal level, the AMD preferred-core correction; `x86_selfgov_present`
+  (`identcpu.c`).
 - **`sys/arch/x86/x86/hwp.c`** — hwp(4) (manual `share/man/man4/man4.x86/hwp.4`): HWP switched on per CPU by
   cross-call in a `config_finalize` hook, `MSR_HWP_CAPABILITIES` into
   range domains, `MSR_HWP_REQUEST` (or the energy-performance bias),

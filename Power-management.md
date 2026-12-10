@@ -187,10 +187,13 @@ governs itself); a refused range delays only that same range; updating
 or removing a request asserts it is not in interrupt context.
 
 **Which driver governs.**  One domain per CPU is enforced by the
-layer, and the drivers come in an order of precedence: the CPU's own
-self-governing mode (hwp(4)), then ACPI CPPC (not yet), then ACPI
-P-states (acpicpu(4)), then the legacy drivers.  Each can be disabled
-at boot to fall through to the next.
+layer, and the drivers come in an order of precedence: the processor's
+own driver (hwp(4), match score 2), then ACPI CPPC (acpicppc(4), score
+1), then ACPI P-states (acpicpu(4)), then the legacy drivers.  On x86
+the self-governing driver that took the CPUs sets `x86_selfgov_present`;
+acpicpu then leaves the P-states alone and still does C-states and the
+firmware's limit.  Each driver can be disabled at boot to fall through
+to the next.
 
 ### acpicpu(4): P-states as a clock domain
 
@@ -206,6 +209,53 @@ request in both modes -- P-states driven by the layer, or hwp attached
 itself (`_PPC` 0: none).  Firmware may cap the rate on battery this way
 (a `_PPC` naming the first non-turbo state); it shows in `.requests`
 and `.firmware=0` overrides it.
+
+### acpicppc(4): ACPI CPPC
+
+acpicppc(4) is the second self-governing driver.  The common part is
+`sys/dev/acpi/acpi_cppc.c`, with two attachments: `acpicppc_acpi` at the
+processor's ACPI node (`acpi_cppc_acpi.c`), and on x86 `acpicppc_cpu` at
+the cpufeaturebus under the "selfgov" name (`sys/arch/x86/acpi/acpi_cppc_x86.c`):
+x86 ignores ACPI0007 nodes at acpi, so the CPU is the parent and
+`acpi_match_cpu_info` finds its node.  What a port gives is `struct
+acpicppc_md` (`acpi_cppcvar.h`): functional-fixed-hardware read and
+write (called on the CPU that owns the register), a nominal rate in kHz
+where `_CPC` gives none, a correction for the highest level, and a hook
+for "the driver governs these CPUs".
+
+- **A `_CPC` entry** is an integer (a constant), a register (a generic
+  address: space, bit width, bit offset, address) or a null register
+  (not supported).  In functional-fixed-hardware space on x86 the
+  address is an MSR number and width and offset select a bit field, so
+  the access must run on that CPU: the driver sends one cross-call per
+  operation, and uses a plain loop for PCC or memory registers, which
+  may sleep.
+- **Levels to rates** are proportional through the nominal level: rate
+  = nominal kHz × level / nominal level, the nominal frequency from
+  `_CPC` revision 3 or, on x86, the base (TSC) frequency.
+- **Start**: write the enable register first (levels can read zero
+  before), read the lowest, nominal and highest levels (and lowest
+  nonlinear, guaranteed, reference), write autonomous-selection enable
+  where it is a register, and write 0 to the desired register (no level
+  asked for).
+- **The range** is written maximum then minimum or minimum then
+  maximum, so the lowest is never above the highest on the way; the
+  preference goes to the EPP register, 0 to 255, unchanged.  The
+  current rate comes from the delivered and reference counters' deltas
+  (masked to the register's width) times the reference level's rate.
+- **A capability may carry scheduling hints.**  AMD processors with
+  preferred cores report, as the highest level, the order in which
+  cores should be chosen, not what they reach; taken literally that
+  makes a domain per core and top rates that do not exist.  The level
+  the cores reach is fixed for the model (166; 196 for family 19h,
+  models 70h-7fh), and cores of different kinds keep their own.  The
+  rule: check a firmware-described capability against the nominal
+  frequency ratio.
+- **Without autonomous selection** a machine keeps
+  `machdep.cpufreq.cpuN.{target,current,available}`, not on the layer.
+- `acpi_pcc.c` builds on x86 (its store barrier is `membar_sync` there).
+
+Manual page: acpicppc(4).
 
 ### hwp(4): Intel hardware-controlled performance states
 
@@ -239,7 +289,7 @@ P-state path back.  The resume handler re-enables HWP and rewrites the
 last request.
 
 Gaps and the drivers still to move onto the layer are on the
-[Backlog](Backlog#netbsd-core-changes) (rows 55-63).
+[Backlog](Backlog#netbsd-core-changes) (rows 55-66).
 
 ## Further reading
 
