@@ -722,21 +722,44 @@ its own plan page when it starts.
   own; one update procedure for all, and set lists generated from what
   the drivers declare.  The old NetBSD-format images (ral, run, rum,
   zyd) stay as they are.  Before N4 and M3, whose chips load firmware.
-- **N6 net80211 from current FreeBSD, then iwx(4)**: started.
+- **N6 net80211 from current FreeBSD, then iwx(4)**: stage 1 in
+  progress.
   NetBSD's net80211 predates 802.11n: no high-throughput or very-high-
   throughput support (no 802.11n or 802.11ac aggregation, wider
   channels or MIMO rates), no virtual access points (VAPs, several
   interfaces on one radio), no rate-control framework (AMRR and
   rssadapt are built in) and no regulatory-domain framework.  That is why Wi-Fi stops
   before Wi-Fi 6, and why iwx(4) could not be ported onto it.  The
-  work:
-  1. **net80211 brought up to current FreeBSD's**: VAPs, 802.11n and
-     802.11ac, and its framework for crypto, rate control and
-     regulatory domains.  Staged so that every existing NetBSD driver
-     keeps working at each stage; the stage plan is to come.
-  2. **iwx(4)** on it, for Intel's AX200, AX201, AX210 and AX211 class,
-     including the CNVi parts of Alder Lake-N platforms.  Its firmware
-     is already in the tree's linux-firmware import (F4).
+  goal: net80211 brought up to current FreeBSD's -- VAPs, 802.11n and
+  802.11ac, and its framework for crypto, rate control and regulatory
+  domains -- and iwx(4) on it, for Intel's AX200, AX201, AX210 and
+  AX211 class, including the CNVi parts of Alder Lake-N platforms
+  (its firmware is already in the tree's linux-firmware import, F4).
+
+  **Two stacks during the transition.**  FreeBSD's net80211 has no
+  compatibility layer for the old driver interface, and a shim faking
+  it on top of VAPs would be large and fragile.  So the current stack
+  stays, as a *legacy* stack beside the new one, until every driver has
+  moved: it moves to its own directory and kernel attribute, its global
+  symbols are renamed at compile time and its headers included under a
+  new path, so both stacks can be in one kernel and each driver depends
+  on one of them.  Every stage builds every kernel configuration
+  (amd64, i386 and aarch64 at least, with GCC and with clang) with each
+  driver attached to one of the two.  Seven drivers have no FreeBSD
+  version to port and no test hardware -- an, wi, awi, atw, rtw, atu
+  and malo's PCMCIA attachment -- and stay on the legacy stack for now.
+
+  | Stage | Content |
+  |---|---|
+  | 0 | survey of NetBSD's own draft port ("wifi" topic), which carries FreeBSD's net80211 of some years ago with NetBSD glue, parameterised cloning, a USB Wi-Fi helper layer and eight converted drivers: its glue is the starting point, updated to current FreeBSD (done) |
+  | 1 | the legacy move; interface cloning with parameters (`ifconfig wlan0 create wlandev ...`); FreeBSD's current net80211 core with the NetBSD glue (locks, workqueues, callouts, counters, sysctl, media, bpf and radiotap, the wlan cloner, the VAP's ifnet, the network console); tests without hardware: known-answer tests in rump (the ciphers, frame and element parsing, regulatory channel lists, rate control), and wtap(4) software radios in CI, two of which associate over WPA2 |
+  | 2 | first drivers on the new stack: iwx, iwm, run, rtwn (urtwn's successor), bwfm (the Raspberry Pi's Wi-Fi) |
+  | 3 | userland: lib80211 and the regulatory database, ifconfig's VAP support, the FreeBSD-API backend for wpa_supplicant and hostapd (the current backend kept for legacy interfaces, chosen per interface), rc.d, manual pages |
+  | 4 | the remaining drivers in groups, then the legacy stack and its userland paths removed |
+
+  A later option, recorded: Linux's iwlwifi on the Linux
+  compatibility layer, through an 802.11 layer such as FreeBSD's
+  LinuxKPI one, for the widest coverage of Intel chips.
 
   Related: the network console over 802.11 is being added, generically
   in net80211: any 802.11 interface is to carry it once associated,
