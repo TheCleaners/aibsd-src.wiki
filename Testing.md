@@ -286,6 +286,19 @@ can make a test fail or hang:
   (`linux_slab.c`'s `_RUMPKERNEL` branch), and `linux_kmalloc_is_run`
   is false: tests exercise the fallback path, never the page runs
   ([Memory and DMA](Memory-and-DMA#runs-above-a-page)).
+- **Not the kernel's locks or timers.**  A rump kernel has its own lock
+  implementation on host mutexes (`sys/rump/librump/rumpkern/locks.c`),
+  no soft clock interrupt per CPU (its clock and soft interrupts are
+  ordinary threads), no heartbeat, and a sleep there does not wait on
+  the kernel's callout wheel.  So the faults that come from how the
+  real kernel runs callouts -- a callout function blocked on a mutex
+  stalling its CPU's timers, a lock holder waiting for its own sleep
+  timeout ([Kernel programming basics](Kernel-programming-basics#one-soft-interrupt-runs-all-of-a-cpus-callouts))
+  -- cannot show in rump, and neither can affinity
+  (`lwp_setaffinity()` returns `EOPNOTSUPP`).  For locking code, a
+  module test on a booted kernel (`tests/modules`, with a tester
+  module running the same test bodies as the rump test) is required
+  evidence; the rump run is the fast first check, not the proof.
 - **The calling host thread runs on an implicit lwp**, which
   `rump_lwproc_curlwp()` reports as NULL and which cannot be switched
   back to; run tests that create processes in a kthread.
@@ -391,6 +404,10 @@ covered when each class has a test that could see it.
 - **Kernel stress loops** for pmap work find hardware-coherence bugs:
   stale TLB entries after page-table changes (see
   [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types#pitfall-stale-translations-of-page-tables)).
+- **The same test bodies in a booted kernel** (a tester module beside
+  the rump test) find faults of the real lock and timer machinery that
+  rump replaces: a callout's soft interrupt waiting for a lock, CPU
+  affinity, the interrupt level.
 - **Loading the real modules** (a test module that depends on
   `drmkms_linux`) checks module linkage — link sets, unresolved
   symbols — which no compile test sees.

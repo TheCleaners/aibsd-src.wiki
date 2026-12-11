@@ -364,8 +364,8 @@ The order follows from a few hard dependencies:
   LUKS2 under LVM needs dm(4)'s targets as they are, thin and cache
   volumes need more.
 - **FreeBSD disks** (I3): UFS2 needs nothing first; OpenZFS needs its
-  crypto (I2's fast paths) and the kernel's taskqueue and kmem shapes
-  mapped, which FreeBSD's layer shows.
+  crypto (I2's fast paths) and the kernel's kmem shapes mapped, which
+  FreeBSD's layer shows; taskqueue(9) is in the tree.
 - **Linux binaries** (X1): futexes (C1, done), epoll and the event
   interfaces as NetBSD has them; autoload after the audit.  Linux's
   namespace calls (`unshare`, `setns`, the `CLONE_NEW*` flags of
@@ -597,7 +597,11 @@ its own plan page when it starts.
   layer's sub-tick sleeps and hrtimers (a GPU driver's register waits,
   a 1 ms scheduling timeslice, short power-state releases), virtual
   displays' vertical blanks, and the timers of FreeBSD code such as
-  net80211 ([N6](#phase-2--the-desktop)).  Callouts run on
+  net80211 ([N6](#phase-2--the-desktop)).  The rework of the callout
+  wheel is also where sleep timeouts leave the callouts' soft interrupt,
+  so that a callout function blocked on a mutex can no longer hold up
+  a sleeper's wake-up ([Backlog](Backlog#netbsd-core-changes), core
+  change 79).  Callouts run on
   the periodic hardclock tick (`hz`, 100 on most ports): no timer fires
   sooner than one tick (10 ms), every timeout is rounded up to whole
   ticks, and the tick wakes idle CPUs, which costs power.  The timer
@@ -794,7 +798,7 @@ its own plan page when it starts.
   | Stage | Content |
   |---|---|
   | 0 | survey of NetBSD's own draft port ("wifi" topic), which carries FreeBSD's net80211 of some years ago with NetBSD glue, parameterised cloning, a USB Wi-Fi helper layer and eight converted drivers: its glue is the starting point, updated to current FreeBSD (done) |
-  | 1 | the legacy move; interface cloning with parameters (`ifconfig wlan0 create wlandev ...`); FreeBSD's current net80211 core with the NetBSD glue (locks, workqueues, callouts, counters, sysctl, media, bpf and radiotap, the wlan cloner, the VAP's ifnet, the network console); tests without hardware: known-answer tests in rump (the ciphers, frame and element parsing, regulatory channel lists, rate control), and wtap(4) software radios in CI, two of which associate over WPA2 |
+  | 1 | the legacy move; interface cloning with parameters (`ifconfig wlan0 create wlandev ...`); FreeBSD's current net80211 core with the NetBSD glue on the kernel services already in the tree -- taskqueue(9), recmutex(9), callouts bound to a lock, kernel threads kept to a set of CPUs, mbuf jumbo clusters of a page, a bpf write function per link type for frames with a radio header ([Kernel programming basics](Kernel-programming-basics#task-queues-and-how-they-differ-from-workqueues)) -- (locks, counters, sysctl, media, bpf and radiotap, the wlan cloner, the VAP's ifnet, the network console); tests without hardware: known-answer tests in rump (the ciphers, frame and element parsing, regulatory channel lists, rate control), and wtap(4) software radios in CI, two of which associate over WPA2 |
   | 2 | first drivers on the new stack: iwx, iwm, run, rtwn (urtwn's successor), bwfm (the Raspberry Pi's Wi-Fi) |
   | 3 | userland: lib80211 and the regulatory database, ifconfig's VAP support, the FreeBSD-API backend for wpa_supplicant and hostapd (the current backend kept for legacy interfaces, chosen per interface), rc.d, manual pages |
   | 4 | the remaining drivers in groups, then the legacy stack and its userland paths removed |
@@ -1917,9 +1921,14 @@ its own plan page when it starts.
   tools); meta mode's compilation database (F3) for the counting pass;
   the high-resolution timers
   ([K9](#phase-1--toolchain-and-graphics-in-parallel)), which change
-  the callouts stage 1 models; and the core services for imported
+  the callouts stage 1 models.  The core services for imported
   network code -- task queues, callouts bound to a lock, the recursive
-  lock -- in progress, not on trunk ([N6](#phase-2--the-desktop)).
+  mutex -- are in the tree with their first models (`Taskqueue`,
+  `CalloutLock`, `Recmutex`;
+  [Kernel programming basics](Kernel-programming-basics#task-queues-and-how-they-differ-from-workqueues)),
+  and the check for sleeping with a mutex held that callouts need is
+  stage 2's first rule ([Backlog](Backlog#netbsd-core-changes), core
+  change 79).
 - **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
   to 1.9.9, GPL since 2.0, which as a separate program does not touch
   the system's licensing), platform drivers from OpenBSD's (ISC), the

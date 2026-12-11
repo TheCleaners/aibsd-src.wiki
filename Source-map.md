@@ -636,6 +636,20 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `sbin/ttyflags/ttyflags.c` (`-a` skips non-console `onifconsole`
   lines); `sbin/devpubd/hooks/04-getty`; `etc/etc.evbarm/ttys`;
   `usr.sbin/ac/ac.c`.
+- **`kern/subr_taskqueue.c`, `sys/taskqueue.h`, `sys/_task.h`** —
+  taskqueue(9), FreeBSD's task queues on NetBSD primitives; tests
+  `tests/rump/kernspace/taskqueue.c` with `tests/modules/t_taskqueue`.
+  **`kern/kern_recmutex.c`** — recmutex(9), recursive mutexes for imported code
+  (`tests/modules/t_recmutex`).  **`kern/kern_timeout.c`,
+  `callout_init_mtx()`, `callout_init_recmutex()`,
+  `callout_lock_barrier()`** — lock-bound callouts (`cc_exec`,
+  `cc_leaving`, `cc_exec_lock`; `tests/modules/t_callout`).
+  **`kern/sys_sched.c`, `lwp_setaffinity()`** — kernel threads kept
+  to a CPU set (`tests/modules/t_affinity`).  **`kern/kern_entropy.c`,
+  `entropy_cold_enter()`/`_exit()`** — exclusion while cold.
+  **`kern/uipc_mbuf.c`** — jumbo clusters of a page (`m_get2()`,
+  `m_getjcl()`, `m_cljget()`, `kern.mbuf.nmbjumbop`).
+  **`net/bpf.c`, `bpf_set_write()`** — a write function per link type.
 - **`net/netcons.c`, `net/netcons.h`** — network console: output ring
   (`netcons_putc`, `netcons_flush` builds Ethernet/IP/UDP frames),
   `netcons_input` (commands, ARP replies), `netcons_intr` (reset, ddb),
@@ -1057,7 +1071,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `kern/CpuFreqSleep.tla`, `acpi/CppcRates.run.c` (run, not model-checked), `dev/VioifDetach.tla`, `vfs/NfsRootPath.tla`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/Taskqueue.tla`, `kern/Recmutex.tla`, `kern/CalloutLock.tla`, `kern/EntropyCold.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `kern/CpuFreqSleep.tla`, `acpi/CppcRates.run.c` (run, not model-checked), `dev/VioifDetach.tla`, `vfs/NfsRootPath.tla`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and

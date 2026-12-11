@@ -358,6 +358,36 @@ since it may have changed in between.  A read lock pays off only when
 reads are frequent, long and rarely overlap writes; otherwise a mutex
 is cheaper.
 
+### Before the system is warm: who excludes whom
+
+While the kernel is `cold`, code often assumes one CPU and protects
+shared state by raising the interrupt level alone.  That holds only
+while exactly one thread runs.  The entropy pool is an example of
+doing it properly (`kern_entropy.c`): while cold, samples go straight
+into the global pool, and exclusive access to it is **the global
+entropy lock together with the raised interrupt level**
+(`entropy_cold_enter()`, `entropy_cold_exit()`):
+
+- the lock is taken once it exists (before `entropy_init()` only one
+  thread runs) and unless the caller is a hard interrupt handler,
+  which meets only the thread it interrupted and is kept out by the
+  interrupt level;
+- it is taken *before* the level is raised, so nobody waits for an
+  adaptive lock with interrupts blocked;
+- each function reads `cold` once and releases what it took, since
+  another thread may clear `cold` in between (the booting thread does);
+- a caller that may hold spin locks (`entropy_enter_intr()`) only tries
+  the lock and drops the sample if it is taken, and a sample is
+  dropped whole or entered and counted under one hold;
+- around a source's callback the lock and the level are given up, so
+  the callback can take the lock itself at the low level.
+
+On hardware this changes nothing, since the boot CPU is alone while
+cold; it matters where threads run while cold, as in a rump kernel,
+whose clock thread enters samples while another thread uses the pool.
+`tests/models/kern/EntropyCold.tla` models the clock thread, an
+extracting thread and the booting thread.
+
 ### Lock order
 
 Two locks taken in opposite orders by two threads deadlock.  NetBSD
@@ -579,6 +609,7 @@ Consequences:
 | short work from interrupts | softint(9) | softirq, tasklet, `irq_work` | tasklets and irq_work on softints |
 | long-lived thread | kthread(9) | kthread | `linux_kthread.c` (see [threads](Threads-processes-and-tasks)) |
 | ordered work items | a dedicated workqueue | `kthread_worker` | an ordered Linux workqueue |
+| tasks with counts, priorities, cancel (FreeBSD code) | taskqueue(9) | -- | -- |
 
 - **callout(9)**: `callout_init(&c, CALLOUT_MPSAFE)`,
   `callout_setfunc(&c, fn, arg)`, `callout_schedule(&c, ticks)`; the
@@ -603,6 +634,146 @@ Two callout details matter when emulating Linux timers:
 already fired (its function may be running), while `callout_halt()`
 waits for a running function to finish.  Linux's `del_timer_sync` and
 `hrtimer_cancel` wait; `hrtimer_try_to_cancel` does not.
+
+### Task queues, and how they differ from workqueues
+
+`taskqueue(9)` (`sys/kern/subr_taskqueue.c`) is FreeBSD's task queue
+on NetBSD's mutexes, condition variables, kernel threads, soft
+interrupts and callouts, for code that comes from FreeBSD.  It is in
+every kernel and in rump's librump, because the predefined queues
+(`taskqueue_thread`, `taskqueue_swi`, `taskqueue_fast`) are variables
+that modules use without asking, as they use workqueue(9).
+
+| | workqueue(9) | taskqueue(9) |
+|---|---|---|
+| enqueue while queued | not allowed: a `struct work` is on a queue once | allowed: the task runs once and is told how often it was enqueued (its pending count) |
+| order | FIFO per queue | by priority |
+| cancel | none | `taskqueue_cancel()`: off the queue, the count reported, no thread woken |
+| wait | `workqueue_wait()` for one work item | `taskqueue_drain()` (one task), `_drain_all()`, `_quiesce()` (nothing queued or running) |
+| delayed | a callout that enqueues | timeout tasks (`taskqueue_enqueue_timeout()`, `_cancel_timeout()`, `_drain_timeout()`) |
+| served by | its own threads | its own threads, or a notification function of the caller's; `taskqueue_create_fast()` queues take a spin mutex, for hard interrupt handlers |
+
+**What `taskqueue_block()` guarantees is little**: while a queue is
+blocked an enqueue does not notify it, so idle threads stay idle; a
+thread already at work, or notified before, goes on taking tasks.
+FreeBSD's callers block a queue and then drain a task of it, and the
+drain returns only because the running thread keeps going.  For
+"nothing runs" there are `taskqueue_quiesce()` and
+`taskqueue_drain_all()`.  Where the port differs from FreeBSD:
+`taskqueue_cancel()` wakes those draining the task it took off the
+queue, and `taskqueue_free()` lets armed timeout tasks fire while the
+threads still run.  `tests/models/kern/Taskqueue.tla` models the
+counts, block, drain and cancel.
+
+### Recursive mutexes, for imported code only
+
+A `recmutex_t` (`recmutex(9)`) is an adaptive mutex plus its owner and
+the number of times the owner entered: `recmutex_enter()`,
+`_tryenter()`, `_exit()`, `_owned()`, `_recursed()`.  Code written for
+FreeBSD's `MTX_RECURSE` takes a lock in functions that are also called
+with the lock held; rewriting every such path is a change to the
+imported code, so it gets this type instead.  New code does not use
+it.  The rules:
+
+- levels `IPL_NONE` and the soft levels only: the owner is known by
+  `curlwp`, and a hard interrupt handler has the `curlwp` of the thread
+  it interrupted;
+- a wait gives the mutex up (`recmutex_cv_wait()` and its variants,
+  and `recmutex_sleep()` for code written for `msleep()`), and requires
+  that it was entered once: an outer holder does not expect to lose the
+  lock;
+- LOCKDEBUG tracks the mutex inside like any other.
+
+`tests/models/kern/Recmutex.tla` checks the owner read without the
+mutex, the depth and the wait.
+
+### Callouts bound to a lock
+
+`callout_init_mtx()` and `callout_init_recmutex()` tie a callout to a
+mutex or a recursive mutex: the soft interrupt takes the lock before it
+calls the function and releases it afterwards (or leaves that to the
+function, `CALLOUT_RETURNUNLOCKED`), and `callout_schedule()`,
+`callout_reset()` and `callout_stop()` are called with the lock held.
+What the binding gives is a decision made under one lock:
+
+- **stop with the lock held** prevents a call that the soft interrupt
+  has already taken off the wheel and is waiting to make: it returns
+  false, and from then on the callout is neither pending nor active
+  and the facility does not refer to it again.  The holder may
+  `callout_destroy()` and free it at once, without `callout_halt()`
+  (except after `CALLOUT_RETURNUNLOCKED`, when the function may still
+  be running);
+- **schedule or reset with the lock held** replace such a call by one
+  at the new time;
+- **`callout_halt()` with the lock as interlock** prevents the call,
+  waits for the soft interrupt to let go of the callout, and stops it
+  again each time it had to give the lock up.
+
+**The lock must outlive the callout.**  A cancelled soft interrupt still
+takes and releases the lock, and one whose function has returned still
+releases it, so for that time each CPU keeps the callout's address
+(`cc_leaving`) and the lock's (`cc_exec_lock`).  `callout_halt()`
+waits for that too, after which the lock may be destroyed.  A callout
+freed after `callout_stop()` cannot be halted; for its lock there is
+`callout_lock_barrier(lock)`, which returns when no soft interrupt has
+that lock left to take or to give up.  The owner of a lock that many
+callouts used over time calls it once, with all callouts stopped,
+before it destroys the lock.  `callout_halt()` with `NULL` or another
+interlock, by a caller holding the callout's lock, is asserted against:
+the two would wait for each other.  `tests/models/kern/CalloutLock.tla`
+models stop, schedule and halt against a soft interrupt waiting for
+the lock.
+
+### One soft interrupt runs all of a CPU's callouts
+
+Each CPU has one soft interrupt thread per level, and all the callouts
+of a CPU run one after another on its `SOFTINT_CLOCK` thread
+(`callout_softclock()`, `kern_timeout.c`).  The timer that ends a
+**sleep with a timeout** is one of those callouts, armed on the CPU the
+sleeper went to sleep on; so are `kpause()`, `cv_timedwait()`, the
+timeouts of `select`, `poll` and `nanosleep`, interval timers, protocol
+timers, watchdogs and `heartbeat(9)`.  A soft interrupt thread may block
+on an adaptive mutex.  Two consequences:
+
+- **A stall.**  A callout function blocked on an adaptive mutex holds up
+  every later callout of its CPU, sleep timeouts included, for as long
+  as the owner keeps the mutex.
+- **A deadlock.**  An owner that sleeps with a timeout while holding
+  that mutex -- legal for an adaptive mutex, and not reported by
+  LOCKDEBUG -- waits for its own wake-up if its timer is due on the
+  same CPU behind the blocked callout: the soft interrupt waits for the
+  mutex, the owner for the timer.  With `options HEARTBEAT` the kernel
+  panics "softints stuck"; without it that CPU's timers are dead.
+
+Hence the rule callout(9) states for lock-bound callouts and that holds
+for every mutex a callout function takes: **the holder must not sleep
+with a timeout, or wait for anything a callout brings about**, and the
+lock is for short sections.  At least 82 of the tree's 573 callout
+functions take a mutex themselves; nothing checks the rule yet
+([Backlog](Backlog#netbsd-core-changes), core change 79).
+FreeBSD avoids the deadlock by construction: sleep timeouts run
+directly from the timer interrupt (`C_DIRECT_EXEC`), not in the
+callout threads, so a blocked callout cannot stall a wake-up; sleeping
+with a regular mutex held is an error, which WITNESS reports and,
+without WITNESS, the turnstile code panics on when a thread blocks on
+a mutex whose owner sleeps; and a callout may be bound
+only to a lock that cannot be held across a sleep.
+
+### Kernel threads on a set of CPUs
+
+`lwp_setaffinity(l, set)` restricts an LWP to a `kcpuset(9)` and moves
+it there; NULL or an empty set lifts the restriction.  It is the
+affinity system call's check-and-migrate without the credential check,
+the copy-in and the refusal of system processes, so kernel threads
+can be kept near their device.  A set must have an online CPU outside
+any processor set.  A thread that `kthread_create()` bound to one CPU,
+or one inside a `curlwp_bind()` section, is refused (`EINVAL`): it
+relies on staying where it is.  While such a thread sleeps on its CPU,
+that CPU cannot be set offline or put into a processor set.  To
+restrict a thread before it first runs: `KTHREAD_IDLE`,
+`lwp_setaffinity()`, then `setrunnable()` (kthread(9)).
+`taskqueue_start_threads_cpuset()` uses it.  In a rump kernel LWPs run
+on whichever virtual CPU is free, and the call returns `EOPNOTSUPP`.
 
 ### Out of an interrupt handler
 
