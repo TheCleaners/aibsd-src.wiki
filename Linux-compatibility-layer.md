@@ -374,21 +374,26 @@ parameters (`drm_sysctl_init`).
 
 **Link sets in loadable modules.**  A link set's bounds,
 `__start_link_set_X` and `__stop_link_set_X`, are made by the linker
-when it merges the set's sections.  A kernel module gets them only if
-it is linked with a generated linker script, `MKLDSCRIPT=yes` in its
-Makefile; without one, `modload` fails with "symbol
-`__stop_link_set_X` not found".  Every module with Linux code sets it.
+in a final link only.  A kernel module is a relocatable link, so the
+module loader defines them for every `link_set_*` section the module
+carries ([Booting and kernel modules](Booting-and-kernel-modules)).
+Modules with Linux code are also linked with a generated linker
+script (`MKLDSCRIPT=yes`) that defines the bounds itself; the loader
+leaves those alone.
 
-`__link_set_decl()` declares the end as a *weak* symbol, and the
-kernel's module linker (kobj) rejects unresolved symbols, weak or not.
-A declaration at file scope would put that reference into every object
-including the header, entries or not.  So `LINUX_STATIC_INIT_RUN()`
+A module **without** the section gets the kernel's set of that name,
+and fails to load where the kernel has none: the module loader (kobj)
+rejects unresolved symbols, weak or not.  A declaration at file scope
+would put that reference into every object including the header,
+entries or not.  So `LINUX_STATIC_INIT_RUN()`
 and `LINUX_INITCALLS_RUN()` declare their set inside their own braces,
 and only code that runs a set refers to it.
 
 That still leaves a module that runs a set with no entries -- TTM has
-no `module_init`, so its set of init calls is empty.  Running a set
-therefore also adds an *anchor* entry to it, which the run loops skip.
+no `module_init`, so its set of init calls is empty, and a module
+without the section would walk the kernel's set or fail to load.
+Running a set therefore also adds an *anchor* entry to it, which the
+run loops skip.
 The anchor points to a sentinel object (`linux_link_set_anchor`), not
 to `NULL`, because the generated linker script (`sys/conf/mkldscript.sh`)
 lists only sets whose entries have relocation records, and a null

@@ -612,6 +612,14 @@ VideoCore's uncached alias of the first gigabyte).  So vc4drm takes the
 scaler's tag (found by its compatible string) for the whole display, as
 Linux does ([Console and display](Console-and-display#frame-buffer-addresses-for-the-scaler-bcm2711)).
 
+A node has **one** DMA tag: the first call for a node makes it and
+every later call returns the same one (fdt keeps them by node).  A
+tag cannot be given back -- the ports build them by hand, with no
+destroy function -- so making a new one per call would leak a tag at
+every attach of a driver that asks for another node's tag.  The ranges
+read from `dma-ranges` on the way are freed once the tag holds its
+copy, and a `dma-ranges` shorter than one entry reads as no ranges.
+
 ### Segments are part public, part private
 
 `bus_dma_segment_t` has `ds_addr` and `ds_len` for everyone and, behind

@@ -105,7 +105,7 @@ them and linked relatively.
 7. **Images and VMs** [notes]
    - The amd64 live image (GPT, EFI, `resize_gpt`/`resize_root`)
    - The test VMs: q35, UEFI without secure boot, NVMe,
-     TPM 2.0 over TIS (why not CRB), virtio-gpu, no vIOMMU
+     TPM 2.0 over TIS, virtio-gpu, no vIOMMU
    - Growing disks; GPU passthrough candidates **[todo]**
 
 ## Part III — Hacking on the kernel

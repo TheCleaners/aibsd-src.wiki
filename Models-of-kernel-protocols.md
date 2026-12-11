@@ -34,6 +34,8 @@ describe.  Nothing there is built or installed.
 | `kern/CpuFreq.tla` | who decides a CPU clock domain's rate and who sets it (`cpufreq_tick`, `cpufreq_thread`, `cpufreq_resolve`) | Settled, Quiesce (below) |
 | `kern/CpuFreqGone.tla` | a clock domain that goes away while a tick, the soft interrupt, the thread or a request may still use it (`cpufreq_domain_unregister`) | Safe, Placed, Ends (below) |
 | `kern/CpuFreqPick.c` | the arithmetic of the same (`cpufreq_pick`, `cpufreq_util_step`, `cpufreq_want`), checked with CBMC | below |
+| `kern/CpuFreqSleep.tla` | a clock domain across a suspend (`cpufreq_domain_suspend`, `cpufreq_domain_resume`, the thread, the range thread, `cpufreq_domain_rate`, and the drivers' power handlers) | Safe, Settled, Ends (below) |
+| `acpi/CppcRates.run.c` | the rates of a CPPC domain the kernel governs (`cppc_rates`, `cppc_level_to_khz`, `cppc_khz_to_level`), checked by running | below |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
 
@@ -368,6 +370,34 @@ whole range when left alone; one rate for the policies other than
 `auto`; an allowed fixed rate is given as it is.  Not modelled: several
 CPUs, the holds, a set function that fails.
 
+**What CpuFreqSleep shows.**  Two CPUs of one domain, two suspends
+(each of which may stop early, a device having refused), changes of
+what is wanted, and readers of the rate, in any order.  **Safe**:
+nothing is written to or read from a CPU whose hardware is not on
+again.  **Settled**: whenever the thread sleeps with nothing on its
+way, every CPU holds what is wanted.  **Ends** (liveness): that state
+is reached and stays.  Four variants kept outside the tree fail: a
+thread that does not look at the suspend count (it writes to a CPU not
+yet on), a suspend that does not wait for the driver to empty (a write
+under way lands after the sleep), a resume that marks nothing gone
+(the hardware never gets the rate again), and a flag where the count
+is (the first device back lets the thread at the others).  Not
+modelled: a set the driver refuses, the domain going away
+(CpuFreqGone), the load (CpuFreq).
+
+**What CppcRates checks, and why by running.**  For each set of
+levels: at least one rate and no more than the list holds; ascending,
+none twice; the first the lowest level's rate, the last the highest's,
+the nominal level's among them; and for each rate, the level asked for
+is a level the processor has that runs at exactly that rate.  CBMC
+does not decide the 64-bit divisions by a divisor it must take as
+unknown in reasonable time, at any width tried, with its own solver or
+z3.  So the check runs instead: every set of levels up to 64 for 29
+nominal frequencies picked for the rounding cases, and 20 million
+random ones at full width.  Exhaustive over a small range plus random
+beyond is weaker than a proof, and is the fallback only where the
+solver gives out.
+
 **What CpuFreqGone shows.**  **Safe**: nothing touches the domain once
 it is freed, and no tick asks for a soft interrupt that is gone.
 **Placed**: a request is on the domain's list only while the domain is
@@ -437,7 +467,10 @@ such line is a place where a fault could hide from the model, and a
 reason for a test or an assertion there.
 
 **`run-models`** runs TLC over every configuration beside a model
-(`Model_variant.cfg` is a second run of `Model.tla`).  The pre-push run
+(`Model_variant.cfg` is a second run of `Model.tla`), CBMC over the C
+models, and compiles and runs each `*.run.c` check with the host's
+`cc`: it must print "ok" as it is and fail with `-DNO_BARRIER` (for
+CppcRates, a list that repeats a rate).  The pre-push run
 does both, `check-sync` and `run-models`
 ([System tests](System-tests#the-automated-run)).
 
@@ -473,7 +506,10 @@ does both, `check-sync` and `run-models`
 - **Interleavings** -- who can do what in which order -- in TLA+ (or
   PlusCal), as here.
 - **C arithmetic and memory safety** of a small function in a bounded
-  model checker over the C itself (CBMC and the like).
+  model checker over the C itself (CBMC and the like); arithmetic the
+  solver does not decide in reasonable time (divisions by an unknown
+  divisor) is run instead, exhaustively over a small range and at
+  random beyond (`*.run.c`).
 - **Behaviour over time** -- how well a policy does, not whether it is
   right -- in a simulator running the kernel's own code, as
   [pdsim](UVM-internals#running-the-policies-outside-the-kernel-pdsim)

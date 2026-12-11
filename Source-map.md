@@ -464,7 +464,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
   records (aiBSD); `exec_multiboot{1,2}.c` skip them.
 - **`kern/subr_kobj.c`, `kobj_sym_lookup()`** — a module's undefined
   symbols resolved by name through `ksyms_getval_unlocked()`: every
-  global kernel symbol is module interface.  **`sys/cdefs_elf.h`** —
+  global kernel symbol is module interface; `kobj_linkset_bounds()`
+  defines the bounds of a module's own link sets (test
+  `tests/modules/t_linkset`).  **`sys/cdefs_elf.h`** —
   link set entries (`static`, `__used`, section `link_set_<set>`).
   **`share/mk/bsd.kmodule.mk`** — modules are `ld -r` links; CTF
   merged over `${OBJS}`.
@@ -877,6 +879,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   (`ca_range`, `cpufreq_range`, `cpufreq_range_thread`), requests
   (`cpufreq_req_add`, `cpufreq_req_add_cpu`, `CPUFREQ_REQ_FIRMWARE`),
   `cpufreq_domain_unregister` (barrier before the soft interrupt goes);
+  `cpufreq_domain_suspend`/`cpufreq_domain_resume` (counted, the
+  drivers' power handlers); `kern.cpufreq.ungoverned`;
   acpicpu's "cpu" domain in `dev/acpi/acpi_cpu.c`, `cpufreq_pick`, one thread per domain, sysctl
   `kern.cpufreq`; first driver `arch/evbarm/rpi/rpi_vcmbox.c`.
 - **`sys/dev/wscons/wsmux.c`, `wsmux_detach_sc()`**;
@@ -886,11 +890,17 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`sys/dev/acpi/acpi_dev.c`, `acpi_find_table()`,
   `acpi_find_table_listed()`** — which addresses `/dev/acpi` serves;
   every table the XSDT/RSDT lists, entries read with `memcpy`.
+- **`sys/dev/ic/tpm.c`**, **`sys/dev/acpi/tpm_acpi.c`**,
+  **`sys/dev/acpi/tpm_crb.c`** — tpm(4): TIS and CRB (control area,
+  start methods, buffers mapped with `AcpiOsMapMemory`), the entropy
+  exclusion, `TPM2_Shutdown`/`TPM2_Startup(STATE)` across suspend
+  ([Firmware](Firmware#tpms-two-register-interfaces-one-driver)).
 - **`sys/dev/acpi/acpi_cppc.c`**, **`acpi_cppc_acpi.c`**,
   **`acpi_cppcvar.h`** (`struct acpicppc_md`); **`sys/arch/x86/acpi/acpi_cppc_x86.c`**
   — acpicppc(4) (manual `share/man/man4/acpicppc.4`): `_CPC` entries,
   FFH as MSR bit fields by cross-call, levels to rates through the
-  nominal level, the AMD preferred-core correction; `x86_selfgov_present`
+  nominal level, kernel-governed domains without autonomous selection
+  (`cppc_rates`, domains from `_PSD`), the AMD preferred-core correction; `x86_selfgov_present`
   (`identcpu.c`); `rdmsr_safe` and `wrmsr_safe` in
   `sys/arch/{amd64/amd64,i386/i386}/cpufunc.S`.
 - **`sys/arch/x86/x86/hwp.c`** — hwp(4) (manual `share/man/man4/man4.x86/hwp.4`): HWP switched on per CPU by
@@ -1023,7 +1033,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `kern/CpuFreqSleep.tla`, `acpi/CppcRates.run.c` (run, not model-checked), `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and
@@ -1302,7 +1312,7 @@ See [CTF](CTF-type-data-for-DTrace).
   128 bytes on the stack; success by `vcprop_buffer_success_p()` only,
   not the tag response bit.
 - **`sys/dev/fdt/fdtbus.c`, `fdtbus_node_dma_tag()`** — the DMA tag of
-  another node, from the `dma-ranges` above it; **vc4's `vc4_netbsd.c`**
+  another node, from the `dma-ranges` above it, one per node and kept; **vc4's `vc4_netbsd.c`**
   takes the scaler's (HVS) tag for the whole display.
 - **`arch/evbarm/rpi/rpi_fw.c`** — the clock readout (`hw.rpifwclk0.<clock>.rate` and `.measured`); the V3D core's bus bridge (`rpivid_asb`: `ASB_V3D_S_CTRL`, `ASB_V3D_M_CTRL`, clear request and acknowledge) and its reset through the PM block (`PM_GRAFX`, `PM_PASSWORD`); `rpifwgpio` (lines from 128,
   serialized updates; config tags 0x00030043/0x00038043), `rpifwclk`

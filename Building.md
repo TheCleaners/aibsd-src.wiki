@@ -356,8 +356,8 @@ A libvirt VM modelled on a modern machine: q35 with 12 PCIe root
 ports, UEFI without secure boot (NetBSD does not support it), 16 vCPUs
 host-passthrough, 24 GiB, an NVMe root disk (a 256 GiB thin qcow2
 image; grow with `qemu-img resize`), a SATA CD drive, virtio
-net/gpu/rng/balloon, TPM 2.0 on **TIS** (NetBSD's `tpm(4)` rejects
-CRB), serial console, SPICE on localhost.  No virtual IOMMU (NetBSD
+net/gpu/rng/balloon, TPM 2.0 on **TIS** (`tpm(4)` drives CRB as well,
+[Firmware](Firmware#tpms-two-register-interfaces-one-driver)), serial console, SPICE on localhost.  No virtual IOMMU (NetBSD
 has no driver for one).  Keep a copy of the domain XML outside libvirt, so the machine can be
 recreated.  Keep two such VMs: one for interactive work, and an
 identical, disposable one whose disk automated test runs overwrite.

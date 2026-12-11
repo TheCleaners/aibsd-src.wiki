@@ -219,8 +219,9 @@ table, which the boot loader hands over).  Three rules follow.
   module is a relocatable (`-r`) link, and the loader places each of
   its sections separately.  Modules with `MKLDSCRIPT=yes` (the DRM
   ones) get a generated linker script (`sys/conf/mkldscript.sh`) that
-  defines the bounds.  Written *between* output sections of a `-r`
-  link, such a symbol has no section of its own, and the linkers
+  defines the bounds themselves (the loader leaves bounds a module
+  defines alone).  Written *between* output sections of a `-r`
+  link, a bound has no section of its own, and the linkers
   disagree about where it goes: GNU ld attaches it to the section that
   follows (the start is offset 0 of the set), lld to the section
   before (the start is that section's end, nowhere near the set once
@@ -231,12 +232,27 @@ table, which the boot loader hands over).  Three rules follow.
   `${LD}`, GNU ld.)  A symbol assignment between the sections of a
   relocatable link is not portable across linkers.
 - **Without a script, neither linker defines the bounds** in a `-r`
-  link: they stay undefined in the `.kmod`, and `kobj_checksyms()`
-  resolves them against the kernel's symbols of the same name.
-  dtrace_sdt relies on that on purpose (it walks the kernel's SDT sets).
-  A module that has a `link_set_<set>` section of its own but no
-  bounds would walk the kernel's set instead
-  ([Backlog](Backlog#netbsd-core-changes)).
+  link (the linker makes `__start_`/`__stop_` symbols in a final link
+  only): they stay undefined in the `.kmod`.  So the loader defines
+  them: `kobj_linkset_bounds()` (`sys/kern/subr_kobj.c`), run by
+  `kobj_load` before symbols are checked and relocations applied, gives
+  every undefined `__start_link_set_<set>` and `__stop_link_set_<set>`
+  whose `link_set_<set>` section the module carries the address of that
+  section as it was placed, and its end.  The bounds become **local**
+  symbols -- `__link_set_decl()` declares them hidden, so they are the
+  module's own, and no other module can find them in the kernel's
+  symbol tables.  A module **without** the section keeps the bounds
+  undefined, and `kobj_checksyms()` resolves them against the kernel's
+  set of the same name; dtrace_sdt relies on that on purpose (it walks
+  the kernel's SDT sets).  `__link_set_decl()` declares the end bound
+  weak, so for that case the loader makes it global, to resolve (or
+  fail the load) as the start does.  A set spread over two sections
+  that both have contents (same name, different flags, kept apart in a
+  relocatable link) has no single pair of bounds, and the load fails;
+  neither linker produces one.  The approach is FreeBSD's
+  (`link_elf_fix_link_set`).  `tests/modules/t_linkset` loads a module
+  with a set of its own, a set the kernel also has, and a reference to
+  a set only the kernel has.
 - **GOT references are relaxed.**  A module has no global offset
   table, but on aarch64 the compiler reaches a weak symbol through one
   even when the symbol is defined, as the end of a link set is

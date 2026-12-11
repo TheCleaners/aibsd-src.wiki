@@ -154,6 +154,34 @@ matters is what `tests/models/kern/CpuFreq.tla` shows
 the rate at the lowest listed rate that is enough), `min` and `max`
 (the administrator's requests, in kHz), `available`, `changes`,
 `hold`, `cost` (the measured time of a change) and `headroom`.
+`kern.cpufreq.ungoverned` lists the CPUs that no clock domain has:
+they run at whatever rate the firmware or their own hardware chooses,
+and no limit asked for here reaches them.  It is empty where all is
+well.
+
+**Across a suspend** the hardware forgets the rate or range it was
+given, and HWP and CPPC forget that they were switched on; until a
+CPU's driver has switched it on again, a write to it is lost or a
+fault, and a read means nothing.  Each CPU is a device of its own, so
+the power handlers bring a domain's CPUs back one by one, while the
+domain's thread is still kicked (a firmware limit moved over the
+sleep, the administrator) and the rate is still read.  The layer
+therefore takes the driver's word:
+
+- the driver's suspend handler, for each device, calls
+  `cpufreq_domain_suspend`: the device is counted in, and the call
+  returns once nobody is in the driver (callers count themselves in
+  under the domain's lock);
+- while any device is counted, neither the thread nor the range thread
+  calls `ca_set` or `ca_range`, and `cpufreq_domain_rate` does not call
+  `ca_get`;
+- the resume handler brings its hardware back and calls
+  `cpufreq_domain_resume`, which marks what the hardware was given as
+  gone; when the last device is back the thread hands the rate, or the
+  range, down again -- the same one too.
+
+A count, not a flag: with a flag, the first device back would let the
+thread at the others (`tests/models/kern/CpuFreqSleep.tla`).
 
 **Vocabulary, against Linux's:**
 
@@ -201,11 +229,17 @@ acpicpu's `_PSS` P-states are a kernel-governed clock domain named
 "cpu" of every CPU: the rates from `_PSS` in ascending order, in kHz
 (the turbo state shows as the P1 rate plus 1 MHz, as ACPI tables give
 it).  The set function goes through cpufreq(9)'s `cpufreq_set_all` and
-verifies with `cpufreq_get`; `machdep.cpu.frequency.target` is the
+then checks every CPU with P-states, not only the calling one
+(`acpicpu_pstate_set` leaves `sc_pstate_current` at the rate it set
+and at 0 where it failed).  One CPU that refused is the domain's
+failure: the domain keeps its old rate and offers the new one again
+after a wait that doubles, while the CPUs that took it stay there.
+The resume handler follows the suspend protocol above and drops each
+CPU's cached rate; `machdep.cpu.frequency.target` is the
 fixed policy on the domain, and the domain is unregistered at detach.
 `_PPC`, the firmware's ceiling, is a firmware-marked "not above"
 request in both modes -- P-states driven by the layer, or hwp attached
--- and is read again on resume; the P-state code no longer enforces it
+-- and is read again on resume; the P-state code does not enforce it
 itself (`_PPC` 0: none).  Firmware may cap the rate on battery this way
 (a `_PPC` naming the first non-turbo state); it shows in `.requests`
 and `.firmware=0` overrides it.
@@ -251,8 +285,44 @@ for "the driver governs these CPUs".
   models 70h-7fh), and cores of different kinds keep their own.  The
   rule: check a firmware-described capability against the nominal
   frequency ratio.
-- **Without autonomous selection** a machine keeps
-  `machdep.cpufreq.cpuN.{target,current,available}`, not on the layer.
+- **Without autonomous selection**, or with none that takes a range,
+  the CPUs form **kernel-governed** domains, governed from the load as
+  P-states are.  The rates (`cppc_rates`) are the lowest level's, then
+  from the lowest level that is still efficient to the highest in up
+  to sixteen even steps, with the nominal level's among them; setting a
+  rate asks each CPU of the domain for the level of that rate on its
+  own scale (rounding up, kept between lowest and highest).  Which CPUs
+  share a domain is the firmware's to say: those a `_PSD` names as
+  depending on each other with the operating system to set them alike
+  (all of them, or any one) form one domain; with the platform
+  coordinating them, or without a `_PSD`, each CPU is a domain of its
+  own.  Starting such a CPU switches autonomous selection off where
+  there is a register for it and opens the whole range, and the domain
+  begins at its highest rate; a CPU that refuses a level fails the set
+  for the domain.  On x86 this takes the CPUs from the P-states, as
+  autonomous selection does, including where the registers are the
+  processor's own.  `machdep.cpufreq.cpuN.{target,current,available}`
+  remain as older names for the domain's rate in MHz.  Only where
+  neither the firmware nor the port says what frequency a level stands
+  for is the level still set by hand, through those nodes, in the
+  firmware's own numbers (and not at all through processor
+  registers).  A highest rate that is no number of kHz in 32 bits is
+  refused.  `tests/models/acpi/CppcRates.run.c` checks the rate
+  arithmetic.
+- **A CPU that fails after the first** -- at attach or at the look
+  once every CPU runs -- is named with the step that failed and listed
+  in `kern.cpufreq.ungoverned`.  If CPPC was already on, it is handed
+  to the platform's own choice where there is one, and else asked for
+  its nominal level, so it is not left at whatever the registers held.
+  The claim cannot wait for every CPU: the levels answer only once the
+  interface is on, and switching it on is what takes the CPU from the
+  P-states.
+- **Resume** only starts CPPC again, inside the driver; the range or
+  rate comes from the domain's thread once every CPU of the domain is
+  back (the suspend protocol above).  A CPU that does not start again
+  is named and left out.  The registers' providers need no ordering: a
+  CPU's own registers are there when it runs, ACPICA is back before any
+  device resumes, and a PCC subspace has no state to restore.
 - `acpi_pcc.c` builds on x86 (its store barrier is `membar_sync` there).
 - **Firmware-named registers are accessed with the `_safe` forms**:
   `rdmsr_safe` and `wrmsr_safe(msr, value)` (amd64 and i386,
@@ -294,8 +364,16 @@ cross-call:
 
 With hwp attached, acpicpu(4) does no P-state control but still
 passes `_PPC` on as a request (above).  Disabling hwp at boot gives the
-P-state path back.  The resume handler re-enables HWP and rewrites the
-last request.
+P-state path back.  The resume handler follows the suspend protocol
+above: it re-enables HWP, writes the last request back at once, and
+reads the APERF/MPERF counters anew so that the sleep is not
+measured.
+
+A CPU that fails at the later look is named, with the reason (no HWP
+on it, or levels that make no sense), and listed in
+`kern.cpufreq.ungoverned`.  With HWP already on, such a CPU goes on
+choosing its level itself between the limits it woke up with: HWP
+cannot be switched off again.
 
 Gaps and the drivers still to move onto the layer are on the
 [Backlog](Backlog#netbsd-core-changes) (rows 55-66).

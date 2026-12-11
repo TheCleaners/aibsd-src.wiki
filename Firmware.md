@@ -412,6 +412,61 @@ such a table and stop with "can't read table" for the whole machine.
 XSDT entries are 8 bytes after a 36-byte header, so they are unaligned
 and read with `memcpy`.
 
+## TPMs: two register interfaces, one driver
+
+A TPM 2.0 is announced in ACPI by a `MSFT0101` node and the `TPM2`
+table, whose start method says how commands reach it:
+
+- **TIS** (the FIFO interface, start method "memory mapped"): the
+  command is fed through a data register byte by byte, as discrete TPMs
+  and most virtual ones do.  The node's `_CRS` gives the registers.
+- **CRB** (command response buffer): the table gives a **control
+  area**, which names a command buffer and a response buffer (often the
+  same memory); the command is copied in whole, started, and the
+  response read back whole.  Firmware TPMs and TPMs inside the processor
+  use it (AMD's firmware TPM, Intel PTT).  How a command is started
+  varies: the control area's start register alone; that plus an ACPI
+  method (`_DSM`) the firmware runs, which on x86 traps to system
+  management mode; both announced together; or Pluton's mailbox of two
+  registers.
+
+`tpm(4)` (`sys/dev/ic/tpm.c`) drives both.  The CRB part,
+`sys/dev/acpi/tpm_crb.c`, is derived from FreeBSD's driver and fits
+the driver's interface table: a write to `/dev/tpm` collects the
+command and runs it, a read returns the response.  Points that follow
+from the hardware:
+
+- **The buffers are mapped through ACPI** (`AcpiOsMapMemory`), not a
+  bus space of the driver's own: firmware may place them in memory the
+  kernel has already set aside as ACPI's.  A buffer inside the node's
+  own register resource uses that mapping; one that straddles its edge
+  means the tables are wrong, and the attach fails.
+- **Idle and ready states**: with the ACPI start methods, firmware
+  often does not acknowledge state requests, and the references
+  disagree or say nothing.  The device is asked once at attach whether
+  it has the states, and the answer is believed from then on.
+- **One response at a time.**  A flag (`sc_userpending`) keeps the
+  entropy worker from running a command of its own between a
+  program's write and its read, which would lose the one buffered
+  response.
+- **Not an entropy source** on AMD processors, whose firmware TPM can
+  hold up every CPU for the length of a command (AMD advisory
+  PA-410), nor with the ACPI start methods, whose commands run in
+  system management mode, where every CPU waits as well.  Random
+  numbers are asked for all the time; a stall of every CPU for each
+  is too high a price.  `/dev/tpm` still serves them.
+- **Suspend and resume**, for every TPM 2.0: the suspend handler takes
+  the driver's lock and sends `TPM2_Shutdown(STATE)`, so the TPM saves
+  its state (a response with a short header is an error); a response
+  nobody has read yet is lost to it.  On resume the firmware normally
+  starts the TPM again with `TPM2_Startup(STATE)`; the driver sends it
+  too, and `TPM_RC_INITIALIZE` means the firmware already did.
+
+Random numbers, a capability query through `/dev/tpm`, and suspend
+have run on an AMD firmware TPM (CRB with ACPI start) and an Intel
+PTT.  Start methods neither of them uses, and the changed suspend and
+resume path with a TIS TPM, have not run ([Backlog](Backlog#drivers)).
+
 ## Try it
 
 - `sysctl hw.firmware.path`; list `/libdata/firmware/amdgpu`.
