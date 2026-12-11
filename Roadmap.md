@@ -62,7 +62,7 @@ updated as milestones land.
 | Kernel: power | ACPI P-states, which work on current AMD processors (boost included); no AMD CPPC or Intel HWP control, idle states chosen without the next timer, periodic tick, no s0ix |
 | Kernel: scheduling | 4BSD (default) or M2, chosen at compile time; knows SMT and packages, not shared caches, core ranking or hybrid cores; no balancing between busy CPUs; no `sched` probes, and no tests beyond the POSIX calls |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
-| Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6, old ZFS port |
+| Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6 (net80211 predates 802.11n; [N6](#phase-2--the-desktop)), old ZFS port |
 | File systems | ext2fs reads ext4's extents but writes none of ext4's current features, so volumes made by today's Linux installers mount read-only; no journal replay, no fscrypt, no btrfs or XFS; FreeBSD's UFS2 flag bits clash with NetBSD's |
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
 | Disk encryption | cgd; no LUKS format, no VAES |
@@ -363,6 +363,9 @@ The order follows from a few hard dependencies:
   D-Bus; Bluetooth audio routes through it; display audio needs the
   display-to-audio link of core change 7, and on SoCs the ASoC and
   DMA-engine bridges.
+- **Wi-Fi** (N6): current FreeBSD net80211 first, every existing
+  driver kept working, then iwx(4) on it, with firmware from F4's
+  sources; K7 (Wi-Fi 6/7) builds on it.
 - **Wi-Fi security** (N4, N5): WPA3 needs protected management frames
   in net80211 for every driver, and firmware from F4's sources where
   the chip offloads SAE.
@@ -719,6 +722,32 @@ its own plan page when it starts.
   own; one update procedure for all, and set lists generated from what
   the drivers declare.  The old NetBSD-format images (ral, run, rum,
   zyd) stay as they are.  Before N4 and M3, whose chips load firmware.
+- **N6 net80211 from current FreeBSD, then iwx(4)**: started.
+  NetBSD's net80211 predates 802.11n: no high-throughput or very-high-
+  throughput support (no 802.11n or 802.11ac aggregation, wider
+  channels or MIMO rates), no virtual access points (VAPs, several
+  interfaces on one radio), no rate-control framework (AMRR and
+  rssadapt are built in) and no regulatory-domain framework.  That is why Wi-Fi stops
+  before Wi-Fi 6, and why iwx(4) could not be ported onto it.  The
+  work:
+  1. **net80211 brought up to current FreeBSD's**: VAPs, 802.11n and
+     802.11ac, and its framework for crypto, rate control and
+     regulatory domains.  Staged so that every existing NetBSD driver
+     keeps working at each stage; the stage plan is to come.
+  2. **iwx(4)** on it, for Intel's AX200, AX201, AX210 and AX211 class,
+     including the CNVi parts of Alder Lake-N platforms.  Its firmware
+     is already in the tree's linux-firmware import (F4).
+
+  Related: the network console over Wi-Fi is generic, in net80211:
+  any 802.11 interface carries it once associated, and several
+  interfaces with failover between them.  A console over WPA from
+  early boot, before wpa_supplicant runs, would need a WPA2-PSK
+  handshake in the kernel -- the same need as K16's resident recovery
+  chain, where a wireless failover path for a network root must not
+  depend on a program on that root
+  ([K16](#phase-3--developer-platform-and-buses), point 5).
+  Depends on F4's firmware sources; N4's protected management frames
+  and K7 (Wi-Fi 6/7) build on it.
 - **N4 WPA3 and protected management frames**: WPA3 requires 802.11w,
   which NetBSD's net80211 lacks, so this is work for every Wi-Fi
   driver, not for one.  In net80211: protected deauthentication and
@@ -1503,7 +1532,7 @@ its own plan page when it starts.
   against the current one.
 - **C4 Locale data** from current CLDR.
 - **K6 User superpages** (contiguous runs for them come from K14's
-  relocation and contiguous allocation), **K7 Wi-Fi 6/7** (driver and 802.11ac/ax),
+  relocation and contiguous allocation), **K7 Wi-Fi 6/7** (802.11ax and 802.11be, on N6's net80211 and drivers),
   **K8 AMX state**, OpenZFS (I3).
 - **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;
   inline TLS and IPsec on NICs that have it; a kernel QUIC transport
