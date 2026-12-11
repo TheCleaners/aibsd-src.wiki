@@ -82,10 +82,10 @@ directory point into the compat tree in the compat build.
 The kernel starts a 32-bit dynamic program with `ld.elf_so-i386`
 (the compat build's ld.elf_so, `PROG=ld.elf_so-${MLIBDIR}`), which
 is built with `RTLD_ARCH_SUBDIR` set.  Its **default** search
-directories are the native ones followed by the same directories with
-`/i386` appended (`rtld.c`): `/usr/lib`, then `/usr/lib/i386`.  A
-64-bit library found first fails ld.elf_so's ELF class check, and the
-search goes on.  Nothing else gets the suffix: `LD_LIBRARY_PATH` and
+directories put the `/i386` subdirectory of each default directory
+first (`rtld.c`): `/usr/lib/i386`, `/usr/lib`, `/usr/X11R7/lib/i386`,
+`/usr/X11R7/lib`.  A 64-bit library found in a native directory fails
+ld.elf_so's ELF class check, and the search goes on.  Nothing else gets the suffix: `LD_LIBRARY_PATH` and
 **run paths** are searched exactly as written
 ([The dynamic linker](The-dynamic-linker#finding-the-libraries)).
 So a compat library or program whose run path names

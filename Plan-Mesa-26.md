@@ -38,10 +38,11 @@ DRI drivers directory, where libva looks for them.  radv compiles with
 ACO and, with LLVM, its second compiler; it and its layers are
 installed with their manifests under `share/vulkan`, where the loader
 finds them.  (No screenshot layer: the base system has no libpng.)
-The Vulkan libraries and tools are under the X11 prefix; the tools get
-the run path every X program gets (`bsd.x11.mk`), since `vkcube` and
-`vkcubepp` open `libvulkan.so.1` by name and link no X library that
-would otherwise give them one.
+The Vulkan libraries and tools are under the X11 prefix, whose library
+directory the runtime linker searches by default after the system's
+([The dynamic linker](The-dynamic-linker#finding-the-libraries)), so
+`vkcube` and `vkcubepp`, which open `libvulkan.so.1` by name, and
+programs built outside the tree find it without a run path.
 
 X11 programs keep what they link: `libGL` (GLX), `libEGL`, `libgbm`
 and the DRI drivers the X server loads; where Mesa

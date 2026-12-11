@@ -128,7 +128,18 @@ untrusted program it must be absolute.  Any other name is looked for
    (`headers.c` treats the two alike; both come after
    `LD_LIBRARY_PATH`, and an object's run path serves its own
    dependencies only);
-3. in the default directory, `/usr/lib`.
+3. in the default directories: the system's, `/usr/lib`, then the X
+   libraries', `/usr/X11R7/lib` (`RTLD_DEFAULT_X11_LIBRARY_PATH`, set
+   from `X11ROOTDIR` in ld.elf_so's Makefile).  The ld.elf_so of a
+   compat ABI puts the ABI's own subdirectory of each first:
+   `/usr/lib/i386`, `/usr/lib`, `/usr/X11R7/lib/i386`, `/usr/X11R7/lib`.
+
+The system directory comes first, so a system library wins over an X
+library of the same name.  A program needs no run path to find X
+libraries: one that opens `libvulkan.so.1` or `libEGL.so.1` by name
+with `dlopen`, as GL and Vulkan clients do, finds them, and the run
+paths X binaries carry are not needed to find X libraries.  `ldd` resolves with the same default directories
+(`usr.bin/ldd`), so what it prints is what the program gets.
 
 **`dlopen` searches too.**  `dlopen("libfoo.so.1")` runs the same
 search, with the main program as the requesting object

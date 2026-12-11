@@ -133,6 +133,11 @@ marked **(gotcha)** caused a bug or a wasted hour.
   base = POSIX locale), `nb_lc_template.h`;
   `lib/libc/citrus/citrus_lc_ctype.c`, `update_global` (globals follow
   setlocale only).
+- **`libexec/ld.elf_so/rtld.c`, the default search path** — the X
+  library directory (`RTLD_DEFAULT_X11_LIBRARY_PATH`) appended after
+  the system's, a compat ABI's subdirectory of each first;
+  **`usr.bin/ldd`** (`ldd_elfxx.c`) resolves the same way; test
+  `tests/libexec/ld.elf_so/t_dlopen_x11.c`.
 - **`libexec/ld.elf_so/expand.c`**, `c_isalpha` — no libc locale state
   in the dynamic linker.
 
