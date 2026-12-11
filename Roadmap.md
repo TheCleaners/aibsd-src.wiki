@@ -142,12 +142,20 @@ kernel looks for an interface with the same link address -- soon after
 any attach, and at intervals that double up to 8 s while the path is
 lost -- and gives it the recorded setup.  It only adds, and only to an
 interface without an IPv4 address; one that userland has configured is
-taken as the path as it is.  The take happens under the lock the
+taken as the path as it is.  The setup works on the interface itself,
+not its name, held only for each step so that a detach need not wait
+for the link wait; before the flags and again before the address it
+checks, under the interface's ioctl lock, that the interface is still
+attached at that index with the path's link address and has no IPv4
+address, so another adapter that takes a gone interface's name never
+gets the root's address; the default route is added only while the
+interface still has the address.  The take happens under the lock the
 detach hook takes, after checking that the interface is still attached
 and still has the link address, so a detach in between is never missed
 (`tests/models/vfs/NfsRootPath.tla`).  `vfs.nfs.root.*` shows the
 server and export, the interface, the usable paths and the counts;
-`vfs.nfs.root.reattach=0` leaves a returning interface alone
+`vfs.nfs.root.reattach=0` leaves a returning interface alone, and
+setting it back to 1 while the path is lost starts the search at once
 (diskless(8)).  Failover to another interface is a hook only
 (`nfs_bootroot_path_lost`, `nfs_bootroot_path_take`), for a later
 policy.  The record of a target and its paths (`<sys/storpath.h>`:
@@ -580,7 +588,11 @@ its own plan page when it starts.
   same-cookie work to fill units and measures the idle it costs.
 - **K9 High-resolution timers and realtime scheduling**
   ([plan](Plan-high-resolution-timers-and-realtime)); K16's adaptive
-  path-check interval runs on it.  Callouts run on
+  path-check interval runs on it.  Waiting on it as well: the Linux
+  layer's sub-tick sleeps and hrtimers (a GPU driver's register waits,
+  a 1 ms scheduling timeslice, short power-state releases), virtual
+  displays' vertical blanks, and the timers of FreeBSD code such as
+  net80211 ([N6](#phase-2--the-desktop)).  Callouts run on
   the periodic hardclock tick (`hz`, 100 on most ports): no timer fires
   sooner than one tick (10 ms), every timeout is rounded up to whole
   ticks, and the tick wakes idle CPUs, which costs power.  The timer
@@ -664,7 +676,9 @@ its own plan page when it starts.
   attach again (container and VM consoles; screens independent of
   displays).
 - **D2 Wayland**: Weston as the default session, on upstream libinput
-  over K3's evdev; the wscons console handing over cleanly (screens
+  over K3's evdev (one hotplug event source, with a libudev-compatible
+  front, serves libinput, Weston and Mesa's Vulkan display WSI:
+  [Backlog](Backlog#netbsd-core-changes), core change 75); the wscons console handing over cleanly (screens
   independent of displays, [plan item 10](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)).
   Input and seats ([plan](Plan-input-and-seats)): evdev fed by every
   input driver beside wscons, HID multitouch for precision touchpads
@@ -731,7 +745,11 @@ its own plan page when it starts.
   ASoC and DMA-engine stand-ins become bridges to audio(4) and the fdt
   DMA controllers.  The firmware's audio path (vcaudio) is not
   expected to drive HDMI once vc4 owns it.
-- **F4 Firmware sources**: every driver's firmware resolved from the
+- **F4 Firmware sources** (shared groundwork beside it, for GPU and
+  Wi-Fi drivers: firmware available before the root is mounted, from
+  boot-loader modules searched first, so a driver need not defer its
+  whole attach to the root mount; a search path for shared files that
+  belong to no one driver; a cache of loaded images): every driver's firmware resolved from the
   linux-firmware submodule by `firmware.sh`, as the DRM drivers' is
   ([Firmware](Firmware#where-gpu-firmware-comes-from)), in place of the
   per-driver copies under `external/<vendor>/` and `sys/dev/microcode/`,
@@ -1066,7 +1084,9 @@ its own plan page when it starts.
   K14's compressed memory (e) is built on it; kernel TLS and the NIC
   offloads of N2 use it.
 - **K14 Physical memory: relocation, contiguous runs, compressed
-  memory.**  A contiguous allocation searches for a free run without
+  memory.**  Waiting on it besides: large pages for GPU buffer objects
+  (anonymous objects backed by large pages from contiguous runs, so the
+  GPU's page tables can use their 64 KiB and 2 MiB entries).  A contiguous allocation searches for a free run without
   the free-list locks; for a request that may wait it then makes one by
   relocating the pages in the way, and when that fails it waits for
   memory, searches again, or has the pools release their idle pages,
@@ -1206,8 +1226,11 @@ its own plan page when it starts.
     | Windows (documentation) | a compression store in the memory manager, paged to the page file | page-file encryption option |
 
 - **K16 Storage that survives a momentary loss of its device**, with
-  multipath as the general case.  Planned; nothing is implemented.
-  What is in the tree is under
+  multipath as the general case.  Planned; its first piece, restoring
+  a network root's path on the same interface, is in place (point 8).
+  Waiting on it: the network root's failover and multipath, and the
+  interface events and configuration calls it needs (Backlog core
+  changes 68-70).  What is in the tree is under
   [Storage and networking gaps](#storage-and-networking-gaps) ("No
   multipath"): a detaching disk driver revokes its vnodes, the mount
   is left on a dead vnode, and no layer holds I/O back.  The recovery
@@ -1514,7 +1537,9 @@ its own plan page when it starts.
   IOMMU (VFIO-style), nested paging and posted interrupts measured,
   and GPU sharing with guests (virtio-gpu with venus and native
   contexts, on G1).
-- **K12 Namespaces**: aiBSD's own isolation
+- **K12 Namespaces** (waiting on its network namespaces as well:
+  FreeBSD net80211's per-stack code, compiled out in N6's port, so two
+  software radios on one host can exchange IP traffic in tests): aiBSD's own isolation
   facility, a BSD design drawing on FreeBSD's jails (one structure
   naming what a confined process may see), Linux's namespaces (each
   kind of name separable: mounts, process IDs, network, host name, IPC, users and

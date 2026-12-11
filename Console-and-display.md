@@ -674,6 +674,21 @@ both paths.  The driver also offers every received frame to
 `netcons_input` before the stack sees it and calls `netcons_intr` at
 the end of its interrupt handler, with no locks held.
 
+**A driver that goes away** calls `netcons_deregister` from its detach
+(vioif, usbnet, re and rge do), while another CPU may be printing.
+netcons guards the driver pointer with a send lock that is a flag
+taken by compare-and-swap, since console output runs at any IPL where
+no sleeping lock can be used.  The rule: **deregistering takes the
+send lock first**, then clears the driver and the interface, then
+releases the lock; a sender looks at the driver pointer again once it
+holds the lock (`netcons_flush` before each flush, `netcons_send` for
+each frame), and input polling (`netcons_getc`) runs under the same
+lock except in ddb or a panic, when the other CPUs are stopped.
+Clearing first and waiting afterwards lets a CPU that already holds
+the lock call through a cleared pointer
+(`tests/models/dev/VioifDetach.tla` checks the order).  The cost is a
+short spin in the detach while another CPU sends.
+
 **On USB Ethernet** (`sys/dev/usb/usbnet.c`).  The hooks live in
 usbnet, the framework under ure, axen, cdce and the other USB
 Ethernet drivers, so all of them carry the console.  A USB adapter is

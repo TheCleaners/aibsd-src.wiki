@@ -190,9 +190,16 @@ hot-plugged one) must not be matched again.
 `config_device_register()` (`sys/kern/subr_autoconf.c`) restores
 `booted_device` after the port's hook once `rootvnode` is set, and the
 ports that warn of a double match (x86, Xen, x68k) skip the matching
-then.  When the device that `booted_device` or `root_device` names
+then; since a registration callback may sleep, the saved pointer is
+put back only if the callbacks changed it and no device detached in
+between (else none is kept).  When the device that `booted_device` or `root_device` names
 detaches, `config_detach` clears them (`kern.root_device` reads ""
-while there is none), so nothing keeps a pointer to a freed device; a
+while there is none), so nothing keeps a pointer to a freed device.
+A reader of either name therefore uses `device_global_xname()`, which
+loads the pointer once under `alldevs_lock` and copies the name: the
+detach clears the global before the device leaves the list under that
+lock, so a device seen there is not yet freed (`kern.root_device`,
+`machdep.booted_device` on arm32, powerpc and vax); a
 diskless root's interface that returns becomes `root_device` again.
 
 ### References

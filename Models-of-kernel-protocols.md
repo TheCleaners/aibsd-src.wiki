@@ -378,7 +378,11 @@ what is wanted, and readers of the rate, in any order.  **Safe**:
 nothing is written to or read from a CPU whose hardware is not on
 again.  **Settled**: whenever the thread sleeps with nothing on its
 way, every CPU holds what is wanted.  **Ends** (liveness): that state
-is reached and stays.  Four variants kept outside the tree fail: a
+is reached and stays.  The model also has a refused rate's wait and
+its end, a timer, and the limit changing after a refusal: Settled holds
+whenever the thread sleeps for anything but the refused rate itself,
+and the earlier rule (every rate waiting after a refusal) fails it.
+Four variants kept outside the tree fail: a
 thread that does not look at the suspend count (it writes to a CPU not
 yet on), a suspend that does not wait for the driver to empty (a write
 under way lands after the sleep), a resume that marks nothing gone
@@ -415,19 +419,26 @@ the reset runs on them); a queue freed with the full `virtio_free_vq()`
 after the child detach (it writes queue registers through a transport
 without its queue table); the queues freed before the child detach (an
 interrupt raised before the reset reads a freed ring); the network
-console deregistered after the child detach.
+console deregistered after the child detach.  The console's printer
+looks at the driver, takes the send lock, looks again and sends as
+separate steps; no call goes through a cleared driver, and clearing
+before taking the lock fails, as does either half of the fix alone.
 
 **What NfsRootPath shows.**  Instances of the root's interface detach
 and attach one after another; an attach is reported before the
-interface has an index or a link address.  **Consistent**: the path is
-never an interface that is gone and whose detach hook has run.
-**Ends**: the root ends on the instance that stays.  Variants kept
-outside the tree fail: a take that does not look at the interface
-again under the lock (it takes one whose detach hook has run), and a
+interface has an index or a link address; another adapter may take a
+gone instance's name.  **Consistent**: the path is never an interface
+that is gone and whose detach hook has run.  **OnlyPath**: the root's
+address never goes to another adapter.  **Ends**: the root ends on the
+instance that stays.  Variants kept outside the tree fail: adding the
+address by name without looking at the interface again (an instance
+that goes during the link wait, and an adapter that takes its name,
+get the root's address); a take that does not look at the interface
+again under the lock (it takes one whose detach hook has run); and a
 look that finds nothing and schedules no next one (an attach whose
-link address was not there yet is never found).  Not modelled: the
-address setup itself, userland configuring the interface, policies
-taking another interface.
+link address was not there yet is never found).  Not modelled:
+userland configuring the interface meanwhile (the same look refuses
+it), policies taking another interface.
 
 **What CpuFreqGone shows.**  **Safe**: nothing touches the domain once
 it is freed, and no tick asks for a soft interrupt that is gone.

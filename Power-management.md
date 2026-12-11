@@ -148,7 +148,16 @@ matters is what `tests/models/kern/CpuFreq.tla` shows
   16 measured rate changes;
 - the headroom grows when a CPU was fully busy below the highest rate
   (the estimate was too low), and shrinks with each slowing down;
-- a rate the hardware refused is tried again after waits that double.
+- a rate the hardware refused is tried again after waits that double,
+  and **only that rate waits**: a refused set after which some CPUs
+  took the new rate leaves the domain's rate unknown, and any other
+  rate wanted meanwhile -- the old one included, when a firmware or
+  thermal limit comes down to it -- is handed down at once
+  (`cpufreq_resolve` says when the rate it gives stands in for a
+  refused one still waiting).  Otherwise the CPUs that took the refused
+  rate would run above the new limit for the whole wait, up to 64 s.
+  A refused range likewise forgets the range last set, and only the
+  refused range itself waits.
 
 **sysctl `kern.cpufreq.<domain>`**: `policy`, `rate` (writing it fixes
 the rate at the lowest listed rate that is enough), `min` and `max`

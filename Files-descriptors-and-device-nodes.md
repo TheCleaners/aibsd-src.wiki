@@ -65,6 +65,14 @@ table, as a thread does, so nothing is closed, and the flag stays with
 the descriptor for a later fork from either side.  FreeBSD's
 `rfork(2)` without `RFFDG` behaves the same.
 
+A process that shares its table and then needs one of its own --
+`exec` while the table is shared, or Linux's
+`close_range(CLOSE_RANGE_UNSHARE)` -- is not a new process, so it gets
+`fd_copy_unshare()`, which keeps close-on-fork descriptors with their
+flag; `exec` then clears the flag and keeps the descriptor, as POSIX
+asks.  `fd_copy()` stays the copy for a new process (fork,
+`posix_spawn`, rump's fork) and leaves them out.
+
 Upstream NetBSD refuses such a clone with `EINVAL` as soon as any
 descriptor of the process is close-on-fork (PR 61160).  libc's time
 zone code keeps its zone file open with `O_CLOFORK`, so after one call

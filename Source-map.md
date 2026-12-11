@@ -43,7 +43,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   hold a descriptor; **`fd_close(fd)` must be called with the
   descriptor held by `fd_getfile`** and releases that hold (gotcha);
   `fd_set_exclose(l, fd, on)`; `fd_clone()` for cloning devices;
-  `fd_copy()` leaves close-on-fork descriptors out of a fork's copy
+  `fd_copy()` leaves close-on-fork descriptors out of a fork's copy,
+  `fd_copy_unshare()` keeps them for exec or `close_range` unsharing
   (`kern/kern_fork.c`: a `CLONE_FILES` clone shares the table instead,
   test `tests/lib/libc/sys/t_clone.c`).
 - **`kern/sys_generic.c`, `sys_ioctl()`** — copies `IOC_IN` arguments
@@ -450,7 +451,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `config_mountroot()`, `config_pending_incr/decr()`;
   `config_device_register()` keeps `booted_device` once the root is
   mounted, `config_detach` clears `booted_device`/`root_device` of a
-  detaching device;
+  detaching device; `device_global_xname()` reads their names;
   `devmon_report_device()` on attach/detach; a detached device's
   `cd_devs` slot is cleared when it is marked, before
   `config_collect_garbage` unlinks it (`config_devunlink` clears it
@@ -632,6 +633,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`net/netcons.c`, `net/netcons.h`** — network console: output ring
   (`netcons_putc`, `netcons_flush` builds Ethernet/IP/UDP frames),
   `netcons_input` (commands, ARP replies), `netcons_intr` (reset, ddb),
+  `netcons_deregister` (send lock first, then the driver cleared),
   `netcons_configure` (words from `BTINFO_NETCONS`, or on arm the
   `netcons=` kernel argument, commas as separators,
   `NC_HAVE_BOOTARGS`), `netcons_write` (the `cn_writetap`), driver hooks
