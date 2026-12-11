@@ -54,6 +54,27 @@ Descriptor functions (`kern/kern_descrip.c`):
 - `fd_getfile(fd)` / `fd_putfile(fd)` — look a descriptor up and
   hold it while using it; `fd_close(fd)` closes (after `fd_getfile`).
 
+### Close-on-fork and a shared table
+
+A descriptor marked close-on-fork (`O_CLOFORK` at open, `FD_CLOFORK`
+through `fcntl`) is closed where the descriptor table is **copied**:
+`fd_copy()` (`kern/kern_descrip.c`), called when `fork(2)` gives the
+child a table of its own, leaves such descriptors out of the copy.
+`clone(2)` with `CLONE_FILES` makes no copy: the child shares the
+table, as a thread does, so nothing is closed, and the flag stays with
+the descriptor for a later fork from either side.  FreeBSD's
+`rfork(2)` without `RFFDG` behaves the same.
+
+Upstream NetBSD refuses such a clone with `EINVAL` as soon as any
+descriptor of the process is close-on-fork (PR 61160).  libc's time
+zone code keeps its zone file open with `O_CLOFORK`, so after one call
+to `localtime(3)` a program could no longer clone with a shared table
+-- which is how the sanitizers stop threads -- and upstream works
+around it in `localtime.c`.  This tree drops the refusal
+(`sys/kern/kern_fork.c`); `tests/lib/libc/sys/t_clone.c` checks both
+cases: a shared table keeps the descriptor and its flag, a copied one
+closes it in the child only.
+
 ### Device nodes and the cdevsw
 
 A device node (`/dev/dri/card0`) is a file whose vnode carries a

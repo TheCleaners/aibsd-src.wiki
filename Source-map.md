@@ -42,7 +42,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   NULL) gives a reservation back; `fd_getfile(fd)`/`fd_putfile(fd)`
   hold a descriptor; **`fd_close(fd)` must be called with the
   descriptor held by `fd_getfile`** and releases that hold (gotcha);
-  `fd_set_exclose(l, fd, on)`; `fd_clone()` for cloning devices.
+  `fd_set_exclose(l, fd, on)`; `fd_clone()` for cloning devices;
+  `fd_copy()` leaves close-on-fork descriptors out of a fork's copy
+  (`kern/kern_fork.c`: a `CLONE_FILES` clone shares the table instead,
+  test `tests/lib/libc/sys/t_clone.c`).
 - **`kern/sys_generic.c`, `sys_ioctl()`** — copies `IOC_IN` arguments
   into a kernel buffer, zeroes `IOC_OUT` ones, and for `IOC_VOID`
   commands stores the user's argument itself in the buffer
