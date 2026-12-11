@@ -738,9 +738,9 @@ its own plan page when it starts.
      including the CNVi parts of Alder Lake-N platforms.  Its firmware
      is already in the tree's linux-firmware import (F4).
 
-  Related: the network console over Wi-Fi is generic, in net80211:
-  any 802.11 interface carries it once associated, and several
-  interfaces with failover between them.  A console over WPA from
+  Related: the network console over 802.11 is being added, generically
+  in net80211: any 802.11 interface is to carry it once associated,
+  with failover between several interfaces.  A console over WPA from
   early boot, before wpa_supplicant runs, would need a WPA2-PSK
   handshake in the kernel -- the same need as K16's resident recovery
   chain, where a wireless failover path for a network root must not
