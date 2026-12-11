@@ -349,9 +349,14 @@ The order follows from a few hard dependencies:
   a persistent record of fatal errors (the panic log); the memory
   decoding is per memory controller, so it follows the platforms the
   workstation targets.
-- **GPU compute** (G4) needs the KFD port first, T1's clang for
-  device code, and for shared virtual memory the MMU notifiers of core
-  change 3; G6's monitoring needs only the hwmon and sysfs bridges.
+- **GPU compute** (G4) needs core change 3 (MMU notifiers and page
+  pinning, modelled first on Q2's teardown template) before KFD, and
+  device-memory pages for shared virtual memory; its userland runs as
+  Linux binaries, so it shares X2's needs (DRM and KFD ioctl
+  translation, a Linux-shaped `/sys` view, the emulation root on K12);
+  OpenCL through rusticl needs only Mesa's Rust step, and Vulkan compute
+  through radv is there; G6's monitoring needs only the hwmon and sysfs
+  bridges.
 - **Toolchain alternatives** (T6) need the versioned installs of T1
   and T2; the compatibility set for the previous LLVM's libraries
   starts with the first LLVM update after 23.
@@ -1537,7 +1542,8 @@ its own plan page when it starts.
   IOMMU (VFIO-style), nested paging and posted interrupts measured,
   and GPU sharing with guests (virtio-gpu with venus and native
   contexts, on G1).
-- **K12 Namespaces** (waiting on its network namespaces as well:
+- **K12 Namespaces** (waiting on it as well: a clean emulation root
+  for X2's games and [G4](#phase-4--depth)'s compute userland, and its network namespaces for
   FreeBSD net80211's per-stack code, compiled out in N6's port, so two
   software radios on one host can exchange IP traffic in tests): aiBSD's own isolation
   facility, a BSD design drawing on FreeBSD's jails (one structure
@@ -1574,7 +1580,9 @@ its own plan page when it starts.
   container runtime, pressure-vessel, needs user namespaces), then
   `compat_linux`'s DRM and amdgpu ioctls and its futex and eventfd
   coverage, and a Linux userland with 32- and 64-bit Mesa in the
-  emulation root.  NetBSD's own 32-bit X11 and GL libraries
+  emulation root.  G4's compute userland runs the same way and adds the
+  KFD ioctls and a Linux-shaped view of the KFD topology
+  ([G4](#phase-4--depth)).  NetBSD's own 32-bit X11 and GL libraries
   (`MKCOMPATX11`, opt-in as in NetBSD) are not on this path: they
   serve native 32-bit NetBSD programs that use GL and a 32-bit Wine
   built for NetBSD.
@@ -1625,26 +1633,49 @@ its own plan page when it starts.
   pristine underneath on the LinuxKPI layer, the GPL-only parts behind
   a build switch as `MKDRM_GPL` is, and audio(4) on top, so
   `audioctl`, mixers and every program use it unchanged.
-- **G4 GPU compute**, ROCm built from source as part of the system,
-  as Debian packages it (rather than AMD's binary releases), in three
-  stages:
-  - **The compute interface**: amdgpu's KFD (`/dev/kfd`, MIT like the
-    rest of amdgpu) ported: user-mode queues, doorbells, events, the
-    topology the runtime reads (Linux's `/sys/class/kfd`, here a
-    `sysctl` tree), and memory: VRAM and system memory mapped for the
-    GPU with eviction under memory pressure.  Shared virtual memory
-    (`SVM`, the GPU following the CPU's page tables) needs MMU
-    notifiers and an HMM equivalent (core change 3); the interface
-    works without it first, as on GPUs that lack it.
-  - **The runtime and HIP**: ROCr (the HSA runtime) and ROCt on that
-    interface, `rocminfo`, HIP on ROCr with `hipcc`; device code from
-    clang's AMDGPU target in T1's LLVM, device libraries (ROCm's
-    `device-libs`) built with it.  Then OpenMP offload (liboffload)
-    and SYCL on the same runtime, and G6's per-process compute use.
-  - **The libraries**: rocBLAS, rocFFT, rocRAND, rocSPARSE, MIOpen
-    and the rest as consumers ask for them; mostly build work once
-    HIP runs, but large (per-GPU-target kernels multiply build time),
-    so the GPU targets built are a list chosen like the drivers'.
+- **G4 GPU compute.**  The kernel side is native; the compute userland
+  runs first as Linux binaries.
+  - **Core change 3 first**: MMU notifiers and page pinning in UVM
+    ([Backlog](Backlog#netbsd-core-changes)).  It is the gate for
+    userptr buffers (Vulkan's external host memory), for KFD, and later
+    for nouveau's shared virtual memory.  It is teardown- and
+    locking-heavy -- a notifier fires while a process exits, unmaps
+    or is paged out, against a driver tearing down its mirror -- so its
+    design is modelled before it is written, on
+    [Q2](#phase-4--depth)'s teardown template.
+  - **Device-memory pages** next (an HMM equivalent: VRAM pages the
+    CPU's page tables can name), for shared virtual memory (`SVM`, the
+    GPU following the CPU's page tables).
+  - **KFD itself**: amdgpu's `/dev/kfd` (MIT like the rest of amdgpu)
+    ported natively: per-process state that follows the process's
+    exit, user-mode queues and doorbells, events, memory (VRAM and
+    system memory mapped for the GPU, evicted under memory pressure),
+    and the topology, natively a `sysctl` tree.  The interface works
+    without shared virtual memory first, as on GPUs that lack it.
+  - **The userland through Linux emulation**: the ROCm runtime (ROCr,
+    the HSA runtime), HIP and the libraries (rocBLAS, rocFFT, MIOpen
+    and the rest) run as Linux binaries from a distribution's or the
+    vendor's packages under `compat_linux`, as the game client of
+    [X2](#phase-3--developer-platform-and-buses) does.  What that needs
+    it shares with X2: translation of the DRM and KFD ioctls (Linux's
+    request encoding and structures) in the emulation layer; a
+    Linux-shaped view of the KFD topology in the emulated `/sys`, beside
+    the native `sysctl` tree -- one source of truth in the kernel shown
+    two ways, the native interface for native tools and the Linux-shaped
+    view only where Linux programs need it; the emulation's coverage of
+    `eventfd`, futexes, `/proc` and device `mmap`; and a distribution's
+    userland installed under the emulation root, which K12's namespaces
+    ([K12](#phase-3--developer-platform-and-buses)) make clean.  To verify from the source
+    before the design: how the ROCm runtime discovers devices (the
+    sysfs topology it reads, and what else).
+  - **A native port** of ROCm (built from source as Debian packages it,
+    device code from clang's AMDGPU target in T1's LLVM) is optional and
+    later.
+  - **Nearer routes that need no KFD**: OpenCL through Mesa's rusticl on
+    the present driver, which waits on Rust in base userland and the
+    OpenCL compiler imports Mesa needs ([Plan Mesa 26](Plan-Mesa-26#steps),
+    step 8); and Vulkan compute through radv, available with the
+    present driver (G2).
   Proof on the netboot GPUs: `rocminfo`, HIP's tests, rocBLAS's.
 - **C5 Containers and application bundles**: run a plain NetBSD (or
   older aiBSD) sysroot isolated from the host: its own file system
@@ -1764,7 +1795,9 @@ its own plan page when it starts.
        must fail: re-entry under a held lock (the calls the instance
        makes outward listed), the interrupt-level rule (each lock and
        actor with its level), and the wrong primitive (a check and the
-       action on it as two steps).  Two threads suffice for nearly all
+       action on it as two steps).  Core change 3's design (MMU
+       notifiers and page pinning, [G4](#phase-4--depth)'s first step)
+       is modelled on the same template.  Two threads suffice for nearly all
        reported bugs, and that is where kernel concurrency bugs
        concentrate (Gong et al., 2026, "A Comprehensive Study of
        Concurrency Bugs in the Linux Kernel", ICSE Companion: of 200
