@@ -1726,13 +1726,22 @@ its own plan page when it starts.
        analysis: clang checks them, other compilers ignore them
        (Hutchins et al., 2014, "C/C++ Thread Safety Analysis", SCAM:
        annotations declare which lock guards which data and which locks
-       a function needs, and a warning flag enforces them).  The lock
-       types first, then one subsystem at a time, starting with new
-       code, so that each function states which lock it needs held or
-       must not hold.
-     - (c) One teardown model template for every driver class: detach
-       against work in flight against an interrupt, as
-       `dev/VioifDetach.tla` is for one driver.  That is where kernel
+       a function needs, and a warning flag enforces them).  First, small
+       changes to the lock headers with no run-time effect: named
+       parameters in the lock prototypes, the capability attribute on
+       the mutex and rwlock structure definitions, a compile-time mode
+       for `rw_enter`, and an assertion call separate from the ownership
+       predicate.  Then one directory at a time, opt-in, starting with
+       new code, so that each function states which lock it needs held
+       or must not hold.  The annotations say which lock guards which
+       data and which function expects it held; lock order is the
+       run-time checker's (stage 2).
+     - (c) One teardown model template for every driver class, as
+       `dev/VioifDetach.tla` is for one driver: two control-path actors
+       (register against deregister, initialise against reset) besides
+       work in flight and the interrupt, and a cleanup-complete
+       invariant beside no use after free and no wait that never ends.
+       Two threads suffice for nearly all reported bugs.  That is where kernel
        concurrency bugs concentrate (Gong et al., 2026, "A
        Comprehensive Study of Concurrency Bugs in the Linux Kernel",
        ICSE Companion: of 200 bugs studied, nearly half are in drivers,
@@ -1742,25 +1751,36 @@ its own plan page when it starts.
      - (d) The recursive lock type that imported code needs records
        each site that actually recurses, so the dependence on recursion
        is a finite list that can be removed at the source.
-  2. **Next.**  A lock-order graph checker at run time, predictive where
-     possible -- reporting orders that could deadlock, not only ones
-     that did (Tunç et al., 2023, "Sound Dynamic Deadlock Prediction in
-     Linear Time", PACMPL: sound prediction from an observed run,
-     online for two threads in linear time) -- run in CI and on the
-     test kernels.  Locking rules mined from the code, to seed the
+  2. **Next.**  A lock-order checker at run time, run in CI and on the
+     test kernels, extending the kernel's own lock debugging
+     (LOCKDEBUG): a lock class per initialisation site, an order
+     matrix, read and write edges kept apart; and one rule that needs no
+     history, reported at once: a spin mutex taken in a handler running
+     above the mutex's interrupt level.  Predictive deadlock analysis --
+     reporting orders that could deadlock, not only ones that did
+     (Tunç et al., 2023, "Sound Dynamic Deadlock Prediction in Linear
+     Time", PACMPL: sound prediction from an observed run) -- is an
+     offline pass over traces of test runs, not part of the run-time
+     checker.  Locking rules mined from the code, to seed the
      annotations and to audit inherited code not yet annotated.
+     Open: the tools for prediction and for mining.
   3. **Later**, to be shaped by reading the literature further:
      schedule-controlled concurrency testing in the virtual machines;
-     machine-checked proofs of the primitives beyond model checking
-     (a verified kernel mutex in production exists: Gwynne et al.,
-     2026, "brg-pk: A Practical Verified High-Throughput Kernel Lock
-     for OpenBSD", ACM SIGOPS Annual Technical Conference, with its
-     core algorithm proved by machine-assisted theorem proving and
-     weak memory taken into account); and weak-memory-aware checking
-     for lock-free code, since the models assume one global order of
-     operations.
+     a host-side weak-memory model-checking harness for the real C
+     code, used only where there is an unlocked read or state guarded
+     by different locks at different times (the models assume one
+     global order of operations; fully locked code stays with them);
+     and memory-barrier litmus tests per port, since proofs and model
+     checkers alike assume that layer.  The precedent is Gwynne et
+     al., 2026, "brg-pk: A Practical Verified High-Throughput Kernel
+     Lock for OpenBSD", ACM SIGOPS Annual Technical Conference:
+     mutual exclusion proved for an abstraction of a spinning kernel
+     mutex, the C code model-checked for small thread counts, and the
+     barrier placement argued by hand for three architectures.  No
+     theorem-prover proofs are planned for the task queue, the
+     recursive mutex or the callout bound to a lock.
 
-  Open: all of stage 3, and the choice of tools in stage 2.
+  Open: all of stage 3's tools, and the choice of tools in stage 2.
   Depends on: LLVM in the tree (T1) for the thread-safety analysis;
   the high-resolution timers ([K9](#phase-1--toolchain-and-graphics-in-parallel)),
   which change the callouts stage 1 models; and the core services for

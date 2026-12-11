@@ -455,7 +455,8 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `config_detach_enter/exit()`, `config_interrupts()`,
   `config_mountroot()`, `config_pending_incr/decr()`;
   `config_device_register()` keeps `booted_device` once the root is
-  mounted, `config_detach` clears `booted_device`/`root_device` of a
+  mounted (`config_rootfs_mounted()`, called from `vfs_mountroot` in
+  `kern/vfs_mount.c`, sets the flag), `config_detach` clears `booted_device`/`root_device` of a
   detaching device; `device_global_xname()` reads their names;
   `devmon_report_device()` on attach/detach; a detached device's
   `cd_devs` slot is cleared when it is marked, before

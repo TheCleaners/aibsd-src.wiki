@@ -187,10 +187,13 @@ matches each attaching device against what the boot loader said it
 booted from.  Once the root is mounted that question is settled: a
 device that attaches later (one coming back after a detach, a
 hot-plugged one) must not be matched again.
-`config_device_register()` (`sys/kern/subr_autoconf.c`) restores
-`booted_device` after the port's hook once `rootvnode` is set, and the
-ports that warn of a double match (x86, Xen, x68k) skip the matching
-then; since a registration callback may sleep, the saved pointer is
+The root mount says so: `vfs_mountroot` calls
+`config_rootfs_mounted()`, and the device layer keeps the flag itself
+(`sys/kern/subr_autoconf.c`), so the generic code does not depend on
+the VFS (a rump kernel without the VFS faction links without it).
+From then on `config_device_register()` restores `booted_device`
+after the port's hook, and the ports that warn of a double match (x86,
+Xen, x68k) skip the matching once the root vnode is set; since a registration callback may sleep, the saved pointer is
 put back only if the callbacks changed it and no device detached in
 between (else none is kept).  When the device that `booted_device` or `root_device` names
 detaches, `config_detach` clears them (`kern.root_device` reads ""
