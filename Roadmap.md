@@ -120,26 +120,43 @@ a reset that outlasts the driver's retries costs the mount, and on the
 root file system the machine.  Planned:
 [K16](#phase-3--developer-platform-and-buses).
 
-**A network root does not survive its interface re-attaching.**  For
-a root over NFS the identity is the server and its export, and each
-network interface that reaches the server is a path.  The same
-interface coming back -- a USB network adapter reset or replugged --
-is the single-path case; failing over to another interface (wired to
+**A network root and its interface.**  For a root over NFS the
+identity is the server and its export, and each network interface that
+reaches the server is a path.  The same interface coming back -- a USB
+network adapter reset or replugged, a driver re-enumerating its device
+-- is the single-path case; failing over to another interface (wired to
 wireless, for example through lagg(4)'s `failover` protocol) is the
-multipath case.  Two parts of the problem are solved already, and are
-the precedent K16's disk layer follows: a **hard** NFS mount holds I/O
-and retries instead of failing; and NFSv3's unstable writes keep every
-acknowledged write on the client until a `COMMIT` has made it stable
-on the server, and a changed write verifier (the server restarted)
-makes the client write them again.  What is missing is restoring the
-path: the kernel configures the boot interface itself
-(`sys/nfs/nfs_boot.c`), and after that interface detaches and attaches
-again it comes back without the address set at boot, so the root
-stays unreachable.  The kernel is to apply the recorded boot
-configuration again when the same interface returns, with a hook
-where failover to another interface attaches later
-([K16, the network root](#phase-3--developer-platform-and-buses);
-[Backlog](Backlog#netbsd-core-changes)).
+multipath case.  NFS itself solves two parts of the problem, and they
+are the precedent K16's disk layer follows: a **hard** NFS mount holds
+I/O and retries instead of failing; and NFSv3's unstable writes keep
+every acknowledged write on the client until a `COMMIT` has made it
+stable on the server, and a changed write verifier (the server
+restarted) makes the client write them again.  The third part,
+restoring the path, is in the kernel for the single-path case
+(`sys/nfs/nfs_bootroot.c`): once the root is mounted it records what
+the root is (server and export) and how its path was set up (link
+address, address, netmask, MTU, default gateway).  When the interface
+detaches its address and routes go with it and the path is lost;
+userland, which lives on the root, cannot run to restore it.  The
+kernel looks for an interface with the same link address -- soon after
+any attach, and at intervals that double up to 8 s while the path is
+lost -- and gives it the recorded setup.  It only adds, and only to an
+interface without an IPv4 address; one that userland has configured is
+taken as the path as it is.  The take happens under the lock the
+detach hook takes, after checking that the interface is still attached
+and still has the link address, so a detach in between is never missed
+(`tests/models/vfs/NfsRootPath.tla`).  `vfs.nfs.root.*` shows the
+server and export, the interface, the usable paths and the counts;
+`vfs.nfs.root.reattach=0` leaves a returning interface alone
+(diskless(8)).  Failover to another interface is a hook only
+(`nfs_bootroot_path_lost`, `nfs_bootroot_path_take`), for a later
+policy.  The record of a target and its paths (`<sys/storpath.h>`:
+usable paths, hold time, counts, one log line per event) is shared with
+K16's disk layer
+([K16, the network root](#phase-3--developer-platform-and-buses)).
+Checked in a virtual machine with its root on NFS over vioif(4)
+(`tests/fs/nfs/nfsroot`); a USB adapter on real hardware is not yet
+tested ([Backlog](Backlog#testing)).
 
 **Disk encryption.**  cgd(4) is the counterpart of Linux's dm-crypt:
 a block device encrypting another.  It does not read or write the LUKS
@@ -1346,12 +1363,14 @@ its own plan page when it starts.
      and the keeping of acknowledged writes (NFSv3 unstable writes
      kept until a `COMMIT`, and written again when the server's write
      verifier changes), which is the model point 2 follows for disks.
-     What it lacks is restoring the path: an interface that re-attaches
-     comes back without the address the kernel set at boot.  Applying
-     the recorded boot configuration again when the same interface
-     returns, with a hook for failover, is the first piece of K16 to be
-     built ([Storage and networking gaps](#storage-and-networking-gaps),
-     "A network root does not survive its interface re-attaching").
+     Restoring the path is the first piece of K16 built: when the same
+     interface returns, the kernel applies the recorded boot
+     configuration again; failover to another interface is a hook for a
+     later policy; and the record of a target's paths
+     (`<sys/storpath.h>`, `kern/subr_storpath.c`) is the one the disk
+     layer is to use, so every kind of storage reports path events the
+     same way ([Storage and networking gaps](#storage-and-networking-gaps),
+     "A network root and its interface").
      Point 5 applies as well: an address-lease renewal that has to
      page in from the unreachable server cannot complete.
 

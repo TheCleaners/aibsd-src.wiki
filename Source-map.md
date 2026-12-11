@@ -448,6 +448,9 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `config_found()` (and `_acquire` variants), `config_attach()`,
   `config_detach_enter/exit()`, `config_interrupts()`,
   `config_mountroot()`, `config_pending_incr/decr()`;
+  `config_device_register()` keeps `booted_device` once the root is
+  mounted, `config_detach` clears `booted_device`/`root_device` of a
+  detaching device;
   `devmon_report_device()` on attach/detach; a detached device's
   `cd_devs` slot is cleared when it is marked, before
   `config_collect_garbage` unlinks it (`config_devunlink` clears it
@@ -526,6 +529,12 @@ marked **(gotcha)** caused a bug or a wasted hour.
   matches the tag (or a ppb grandparent's under UEFI);
   `x86/x86/x86_autoconf.c` `findroot` falls back to `if_sadl` of each
   `DV_IFNET` device.
+- **`nfs/nfs_bootroot.c`** — a diskless root's path: the record taken
+  after mount, the interface attach/detach hooks, the look and the
+  take (`nfs_bootroot_path_lost`/`_take` as policy hooks),
+  `vfs.nfs.root.*`; **`sys/storpath.h`, `kern/subr_storpath.c`** — the
+  record of storage reached over paths; test `tests/fs/nfs/nfsroot`,
+  model `tests/models/vfs/NfsRootPath.tla`; diskless(8).
 - **`nfs/nfs_boot.c`, `nfs_boot_linkwait`** — after `ifupdown` (up)
   and after `setaddress`: polls `if_link_state` every `hz/20`; UP →
   return (message if ≥ 1 s); DOWN → up to 30 s, then "trying anyway";
@@ -632,6 +641,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`dev/pci/if_rge.c`** — `rge_netcons_send` (own DMA buffers,
   `txq_ncbuf`, `sc_nc_busy`), `rge_netcons_poll`; ring indices under
   `sc_lock` in `rge_start`.
+- **`dev/pci/if_vioif.c`, `vioif_detach()`**; **`dev/pci/virtio.c`,
+  `virtio_free_vq_after_reset()`** — the detach order
+  ([Devices and drivers](Devices-and-drivers)); model
+  `tests/models/dev/VioifDetach.tla`.
 - **`dev/pci/if_vioif.c`, netcons** — `sc_nc_m[4]` mbufs from attach,
   `sc_nc_busy` under txq 0's `netq_lock`; `vioif_netcons_send`/`_poll`
   try the queue locks, pass over when forcing;
@@ -1036,7 +1049,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   ([Models of kernel protocols](Models-of-kernel-protocols)):
   `uvm/PoolDrain.tla`, `uvm/ContigSpare.tla`, `uvm/ClockProLock.tla`,
   `dma/FreshPage.tla`, `kern/SysctlNode.tla`, `linux/WorkDisable.tla`,
-  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `kern/CpuFreqSleep.tla`, `acpi/CppcRates.run.c` (run, not model-checked), `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
+  `linux/DelayedWork.tla`, `linux/WorkFlush.tla`, `kern/CalloutMove.tla`, `kern/CpuFreq.tla`, `kern/CpuFreqGone.tla`, `kern/CpuFreqPick.c`, `kern/CpuFreqSleep.tla`, `acpi/CppcRates.run.c` (run, not model-checked), `dev/VioifDetach.tla`, `vfs/NfsRootPath.tla`, `linux/WwMutex.tla`, `linux/ResvWalk.tla`, `linux/RcuWork.tla`,
   `vfs/HoldReplay.tla` and `vfs/HoldPaths.tla` (K16's design),
   `uvm/RelocTlb.tla`, `x86/TlbShoot.tla`, `x86/MemType.tla` (and
   `MemType_guard`) and

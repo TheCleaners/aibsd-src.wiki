@@ -156,6 +156,45 @@ and X would name a unit that is gone
 Until the device is unlinked its driver and attachment are still in
 use, so unloading them stays `EBUSY`.
 
+**Detach in an order that leaves nothing running on what it frees.**
+vioif(4) (`sys/dev/pci/if_vioif.c`) is an example of the order a
+network driver on a queue-based device needs:
+
+1. mark the softc dying under the control-queue lock and wait for a
+   control command in flight while the device can still answer; new
+   commands fail with `ENXIO`;
+2. deregister the network console, which sends through the transmit
+   queue from any CPU that prints;
+3. stop the device: reset, interrupt barrier, queued work waited for;
+4. detach from the transport (`virtio_child_detach`): interrupts
+   disestablished, a running handler waited for;
+5. disestablish every soft interrupt *before* the interface goes: one
+   pending since before the reset reaches the interface
+   (`if_schedule_deferred_start`);
+6. `ether_ifdetach`, `if_detach`;
+7. free counters, sysctl nodes, DMA maps and memory, the queues, the
+   work queue, the lock.
+
+After the reset the device has forgotten its queue configuration, and
+after step 4 the transport has no queue table to address, so the queues
+are freed with `virtio_free_vq_after_reset()`, which touches memory
+only, not the device.  A rescan of the virtio device attaches a new
+vioif.  `tests/models/dev/VioifDetach.tla` checks the order
+([Models of kernel protocols](Models-of-kernel-protocols)).
+
+**The boot device is decided once.**  The ports' `device_register()`
+matches each attaching device against what the boot loader said it
+booted from.  Once the root is mounted that question is settled: a
+device that attaches later (one coming back after a detach, a
+hot-plugged one) must not be matched again.
+`config_device_register()` (`sys/kern/subr_autoconf.c`) restores
+`booted_device` after the port's hook once `rootvnode` is set, and the
+ports that warn of a double match (x86, Xen, x68k) skip the matching
+then.  When the device that `booted_device` or `root_device` names
+detaches, `config_detach` clears them (`kern.root_device` reads ""
+while there is none), so nothing keeps a pointer to a freed device; a
+diskless root's interface that returns becomes `root_device` again.
+
 ### References
 
 Pointers to a `device_t` are only valid while the device is attached.

@@ -35,6 +35,8 @@ describe.  Nothing there is built or installed.
 | `kern/CpuFreqGone.tla` | a clock domain that goes away while a tick, the soft interrupt, the thread or a request may still use it (`cpufreq_domain_unregister`) | Safe, Placed, Ends (below) |
 | `kern/CpuFreqPick.c` | the arithmetic of the same (`cpufreq_pick`, `cpufreq_util_step`, `cpufreq_want`), checked with CBMC | below |
 | `kern/CpuFreqSleep.tla` | a clock domain across a suspend (`cpufreq_domain_suspend`, `cpufreq_domain_resume`, the thread, the range thread, `cpufreq_domain_rate`, and the drivers' power handlers) | Safe, Settled, Ends (below) |
+| `dev/VioifDetach.tla` | vioif(4)'s detach while the device raises interrupts and completes a control command, a soft interrupt is pending and the network console sends (`vioif_detach`, `virtio_child_detach`, `virtio_free_vq_after_reset`) | Safe, Ends (below) |
+| `vfs/NfsRootPath.tla` | a diskless root's interface detaching and attaching again (`nfs_bootroot.c`: the interface hooks, the look, the take) | Consistent, Ends (below) |
 | `acpi/CppcRates.run.c` | the rates of a CPPC domain the kernel governs (`cppc_rates`, `cppc_level_to_khz`, `cppc_khz_to_level`), checked by running | below |
 | `linux/WorkDisableBarrier.c` | the store-then-load pair under the queue/disable protocol, with a store buffer (C, checked with CBMC) | the full barrier is needed and sufficient under store buffering |
 | `uvm/ClockProLock.tla` | the locks around the CLOCK-Pro policy's move of a page's reference bit out of the pmap (`clockpro_movereferencebit`): the policy's lock, pages' interlocks, owners' locks | see below |
@@ -397,6 +399,35 @@ nominal frequencies picked for the rounding cases, and 20 million
 random ones at full width.  Exhaustive over a small range plus random
 beyond is weaker than a proof, and is the fallback only where the
 solver gives out.
+
+**What VioifDetach shows.**  The device raises queue interrupts and
+completes a control command until it is reset; a handler schedules the
+queue's soft interrupt; a control client and the network console use
+the device; detach runs its steps.  **Safe**: no soft interrupt runs on
+freed queues or a detached interface, none is scheduled after it is
+disestablished, no interrupt handler reads a freed ring, and no queue
+register is written after the child detach.  **Ends**: the command and
+the detach both finish.  Each step's place in the order is shown by a
+variant kept outside the tree that fails: no drain of the control
+command (one sent after the reset waits for good); the interface, or
+the queues, gone before the soft interrupts (one pending since before
+the reset runs on them); a queue freed with the full `virtio_free_vq()`
+after the child detach (it writes queue registers through a transport
+without its queue table); the queues freed before the child detach (an
+interrupt raised before the reset reads a freed ring); the network
+console deregistered after the child detach.
+
+**What NfsRootPath shows.**  Instances of the root's interface detach
+and attach one after another; an attach is reported before the
+interface has an index or a link address.  **Consistent**: the path is
+never an interface that is gone and whose detach hook has run.
+**Ends**: the root ends on the instance that stays.  Variants kept
+outside the tree fail: a take that does not look at the interface
+again under the lock (it takes one whose detach hook has run), and a
+look that finds nothing and schedules no next one (an attach whose
+link address was not there yet is never found).  Not modelled: the
+address setup itself, userland configuring the interface, policies
+taking another interface.
 
 **What CpuFreqGone shows.**  **Safe**: nothing touches the domain once
 it is freed, and no tick asks for a soft interrupt that is gone.
