@@ -1715,13 +1715,16 @@ its own plan page when it starts.
 - **Q2 Machine-checked locking and concurrency**: the kernel's lock
   rules checked by tools at three scales -- proofs for the few
   mechanisms everything rests on, compiler checks for the bulk of the
-  code, run-time checks for the rest.  A full proof of a kernel this
-  size is not the aim.  In stages, in order:
-  1. **Firm.**
-     - (a) The lock, callout and task-queue primitives are modelled,
-       with the models' invariants as assertions in the code, as the
-       [models](Models-of-kernel-protocols) already are for other
-       protocols.
+  code, run-time checks and controlled schedules for the rest.  A full
+  proof of a kernel this size is not the aim.  In stages, in order:
+  1. **First.**
+     - (a) The primitives are modelled, with the models' invariants as
+       assertions in the code, as the [models](Models-of-kernel-protocols)
+       already are for other protocols: the locks, callouts and task
+       queues, and the reclamation primitives -- passive serialisation
+       (pserialize) and per-CPU references (psref) -- with a
+       grace-period invariant (that last part waits on reading the
+       published checks of RCU-style code in full).
      - (b) Lock annotations checked by the compiler's thread-safety
        analysis: clang checks them, other compilers ignore them
        (Hutchins et al., 2014, "C/C++ Thread Safety Analysis", SCAM:
@@ -1733,60 +1736,157 @@ its own plan page when it starts.
        for `rw_enter`, and an assertion call separate from the ownership
        predicate.  Then one directory at a time, opt-in, starting with
        new code, so that each function states which lock it needs held
-       or must not hold.  The annotations say which lock guards which
-       data and which function expects it held; lock order is the
-       run-time checker's (stage 2).
+       or must not hold.  The annotations are seeded by a small counting
+       pass of the project's own -- locking legends in comments,
+       `KASSERT(mutex_owned(...))`, and per field the reads and writes
+       made with and without each lock held, over the compilation
+       database once meta mode gives one ([F3](#phase-1--toolchain-and-graphics-in-parallel))
+       -- not by an external rule miner: the published miners are
+       prototypes on their own LLVM versions, report many false
+       positives where code over-protects, and treat intentional
+       unlocked reads as violations.  An unlocked read of a field that
+       is written under a lock is made explicit
+       (`atomic_load_relaxed`), not suppressed.  The few global locks
+       get a declared order (`acquired_after`), which the compiler
+       checks, once that is shown to hold on the tree's code; the
+       annotations otherwise say which lock guards which data and which
+       function expects it held, and lock order among the remaining
+       locks is the run-time checker's (stage 2).
      - (c) One teardown model template for every driver class, as
        `dev/VioifDetach.tla` is for one driver: two control-path actors
        (register against deregister, initialise against reset) besides
-       work in flight and the interrupt, and a cleanup-complete
-       invariant beside no use after free and no wait that never ends.
-       Two threads suffice for nearly all reported bugs.  That is where kernel
-       concurrency bugs concentrate (Gong et al., 2026, "A
-       Comprehensive Study of Concurrency Bugs in the Linux Kernel",
-       ICSE Companion: of 200 bugs studied, nearly half are in drivers,
-       most of those on control paths such as device registration and
-       deregistration, and 27.5 % appear only with particular
-       interrupts).
+       work in flight and the interrupt; deferred work (soft
+       interrupt, callout, task) with the state machines of the
+       primitive models; the extent of each critical section; a
+       grace-period wait as a detach step where the driver uses one;
+       and a cleanup-complete invariant beside no use after free and no
+       wait that never ends.  Each instance carries three variants that
+       must fail: re-entry under a held lock (the calls the instance
+       makes outward listed), the interrupt-level rule (each lock and
+       actor with its level), and the wrong primitive (a check and the
+       action on it as two steps).  Two threads suffice for nearly all
+       reported bugs, and that is where kernel concurrency bugs
+       concentrate (Gong et al., 2026, "A Comprehensive Study of
+       Concurrency Bugs in the Linux Kernel", ICSE Companion: of 200
+       bugs studied, nearly half are in drivers, most of those on
+       control paths such as device registration and deregistration,
+       and 27.5 % appear only with particular interrupts).
      - (d) The recursive lock type that imported code needs records
        each site that actually recurses, so the dependence on recursion
        is a finite list that can be removed at the source.
-  2. **Next.**  A lock-order checker at run time, run in CI and on the
-     test kernels, extending the kernel's own lock debugging
-     (LOCKDEBUG): a lock class per initialisation site, an order
-     matrix, read and write edges kept apart; and one rule that needs no
-     history, reported at once: a spin mutex taken in a handler running
-     above the mutex's interrupt level.  Predictive deadlock analysis --
-     reporting orders that could deadlock, not only ones that did
-     (Tunç et al., 2023, "Sound Dynamic Deadlock Prediction in Linear
-     Time", PACMPL: sound prediction from an observed run) -- is an
-     offline pass over traces of test runs, not part of the run-time
-     checker.  Locking rules mined from the code, to seed the
-     annotations and to audit inherited code not yet annotated.
-     Open: the tools for prediction and for mining.
-  3. **Later**, to be shaped by reading the literature further:
-     schedule-controlled concurrency testing in the virtual machines;
-     a host-side weak-memory model-checking harness for the real C
-     code, used only where there is an unlocked read or state guarded
-     by different locks at different times (the models assume one
-     global order of operations; fully locked code stays with them);
-     and memory-barrier litmus tests per port, since proofs and model
-     checkers alike assume that layer.  The precedent is Gwynne et
-     al., 2026, "brg-pk: A Practical Verified High-Throughput Kernel
-     Lock for OpenBSD", ACM SIGOPS Annual Technical Conference:
-     mutual exclusion proved for an abstraction of a spinning kernel
-     mutex, the C code model-checked for small thread counts, and the
-     barrier placement argued by hand for three architectures.  No
-     theorem-prover proofs are planned for the task queue, the
-     recursive mutex or the callout bound to a lock.
+     - (e) **Controlled scheduling of rump tests.**  The cooperative
+       fiber back end of the rump hypercall library
+       (`lib/librumpuser/rumpfiber.c`) runs every kernel thread of a
+       rump kernel as a fiber of one host thread, switched at a single
+       decision point; there a policy replaces round robin: seeded
+       random, priority-based with a few change points, and replay of a
+       recorded sequence, each run's choices recorded and a failing run
+       printing its seed.  Interrupt-like actors (soft interrupts, the
+       clock, a device stub) are fibers schedulable against threads by
+       interrupt level.  Schedule files are shared with the models, so
+       that a model's counterexample can be replayed against the code.
+       Depends on the fiber back end building and passing the rump
+       tests in this tree, which is not yet checked.
 
-  Open: all of stage 3's tools, and the choice of tools in stage 2.
-  Depends on: LLVM in the tree (T1) for the thread-safety analysis;
-  the high-resolution timers ([K9](#phase-1--toolchain-and-graphics-in-parallel)),
-  which change the callouts stage 1 models; and the core services for
-  imported network code -- task queues, callouts bound to a lock, the
-  recursive lock -- in progress, not on trunk
-  ([N6](#phase-2--the-desktop)).
+     **Keeping the checks honest.**  The statements -- invariants and
+     annotation headers -- are kept apart from the code they constrain
+     and are not weakened in the change that touches that code; every
+     escape hatch (analysis switched off for a function, an invariant
+     disabled, an order accepted as an exception) is counted and printed
+     by CI on every run; every invariant has a variant that violates
+     it; a hard change gets its skeleton (definitions, statements,
+     invariants) reviewed by two reviewers who did not write it; and at
+     close-out the question "is it finished, and what is known to be
+     wrong" is asked and answered.  Weakened statements, a hidden
+     assumption and a vacuous theorem are the failures these rules
+     answer (Kaashoek and Zeldovich, 2026, "Extending concurrent
+     separation logic to the hardware level to verify the xv6 OS kernel
+     on RISC-V with AI agents", preprint: statements and proofs in
+     separate files that the provers may not change, the axioms printed
+     by CI on every build, and a vacuous theorem that the checker passed
+     and only a question caught).
+
+     **A limitation of the rump route**: a rump kernel substitutes its
+     own lock implementation (`sys/rump/librump/rumpkern/locks.c`, on
+     host mutexes) for the kernel's `kern_mutex.c` and `kern_rwlock.c`,
+     so rump tests do not run the real lock code that (a) models.  The
+     proper fix is to build the real lock code in rump over a thin CPU
+     and interrupt shim ([Backlog](Backlog#netbsd-core-changes), core
+     change 78).
+  2. **Next.**  A lock checker at run time, run in CI and on the test
+     kernels, extending the kernel's own lock debugging (LOCKDEBUG): a
+     lock class per initialisation site, an order matrix, read and
+     write edges kept apart.  Two rules need no history and are
+     reported at once: a spin mutex taken in a handler running above
+     the mutex's interrupt level, and self-deadlock on a non-recursive
+     lock; and per class, usage bits (held with interrupts at or below
+     a level enabled; taken from a handler at that level) report the
+     interrupt pair without the two having to coincide.  The checker
+     emits a defined trace -- acquire requested, acquired, released,
+     tried; the lock's identity, generation and class; mode; context
+     and interrupt level, and level changes under a lock; threads
+     created and gone; condition-variable waits and wakeups -- into
+     per-CPU rings; the format is a deliverable of the stage.  The
+     offline pass over such traces is a lock-graph analysis with gate
+     locks, reader and writer modes and interrupt edges, reporting
+     orders that could deadlock, not only ones that did.  Sound
+     prediction needs the shared-memory reads and writes in the trace,
+     not only lock events (Tunç et al., 2023, "Sound Dynamic Deadlock
+     Prediction in Linear Time", PACMPL), so it applies only where
+     accesses are logged -- in rump, or for selected fields through the
+     race detector's hook -- and its candidates are confirmed by replay
+     under 1(e); the pass waits on the trace format.  The kernel's
+     sampling data-race detector (KCSAN, `sys/kern/subr_csan.c`) runs
+     on a test virtual machine as the run-time check for code not yet
+     annotated.
+  3. **Later.**
+     - Schedule control in the virtual machines: delay injection at
+       marked points first, hypervisor breakpoints only if that does not
+       suffice; open until delay injection has been tried.
+     - A weak-memory model-checking harness for the real C code, used
+       only where there is an unlocked read or state guarded by
+       different locks at different times (the models assume one
+       global order of operations; fully locked code stays with them),
+       with GenMC as the checker (Kokologiannakis and Vafeiadis, 2021,
+       "GenMC: A Model Checker for Weak Memory Models", CAV: a stateless
+       checker for bounded clients of synchronisation primitives under
+       pluggable axiomatic memory models) and Dartagnan as a cross-check.
+       Both are host tools outside the build, as TLC is; GenMC does not
+       yet support the tree's LLVM and needs a host LLVM it supports.
+       Its first deliverable is a mapping of the kernel's atomic and
+       barrier operations (`atomic_ops(3)`, `membar_ops(3)`) to C11
+       orderings, kept in the tree: it states what each port's assembly
+       must implement.
+     - Memory-barrier litmus tests per port, since proofs and model
+       checkers alike assume that layer: diy7 to generate them, litmus7
+       to run them, herd7 as the oracle, subject to litmus7's
+       requirements on the target.
+     - The precedent for all three is Gwynne et al., 2026, "brg-pk: A
+       Practical Verified High-Throughput Kernel Lock for OpenBSD", ACM
+       SIGOPS Annual Technical Conference: mutual exclusion proved for
+       an abstraction of a spinning kernel mutex, the C code
+       model-checked for small thread counts, and the barrier placement
+       argued by hand for three architectures.
+     - Theorem-prover proofs of the task queue, the recursive mutex or
+       the callout bound to a lock are a deferred option, with its cost
+       stated: an algorithm-level proof of one concurrent component
+       took about two person-months by hand (Carbonneaux et al., 2022,
+       "Applying Formal Verification to Microkernel IPC at Meta", CPP),
+       and days to weeks with agents once people have designed the
+       invariant (Kaashoek and Zeldovich); a code-level proof needs an
+       instruction-set-level framework such as theirs, which is for
+       RISC-V only.
+
+  Open: the controlled schedules' effort (1(e)), the trace-based pass
+  and the race detector's place in the test runs (stage 2), and all of
+  stage 3's tools.  Depends on: LLVM in the tree (T1) for the
+  thread-safety analysis, but not for the weak-memory checker (host
+  tools); meta mode's compilation database (F3) for the counting pass;
+  the high-resolution timers
+  ([K9](#phase-1--toolchain-and-graphics-in-parallel)), which change
+  the callouts stage 1 models; and the core services for imported
+  network code -- task queues, callouts bound to a lock, the recursive
+  lock -- in progress, not on trunk ([N6](#phase-2--the-desktop)).
 - **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
   to 1.9.9, GPL since 2.0, which as a separate program does not touch
   the system's licensing), platform drivers from OpenBSD's (ISC), the
