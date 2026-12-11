@@ -69,7 +69,7 @@ updated as milestones land.
 | Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no RDMA |
 | DRM | Linux 7.3: virtio-gpu, bochs, ast, vgem, vkms ported; amdgpu runs on real hardware (discrete and integrated GPUs) and radeon on a GCN-era integrated GPU, each with the console on drmfb; dma-buf and sync files complete; console client; virgl kernel path verified |
 | Kernel: device power | suspend and resume (pmf); no runtime power management of idle devices, no D3cold, no suspend-to-idle (s0ix), no hybrid-graphics switching |
-| Mesa | 21.3.7 (2022), hand-maintained glue, no Vulkan |
+| Mesa | 26.3.1 from generated Makefiles on x86 where LLVM is built, with radv (Vulkan) and VA-API on amd64 ([plan](Plan-Mesa-26)); 21.3.7 on the other ports; no lavapipe, anv or venus yet |
 | Desktop services | no D-Bus, seat manager or session tracking; device events exist (drvctl, devpubd) |
 | Wi-Fi security | WPA2 personal and enterprise (wpa_supplicant 2.11); no protected management frames (802.11w) in net80211, so no WPA3 on any driver |
 | Audio | audio(4) with in-kernel mixing; no sound server; display audio only where the GPU's HD Audio function is driven by hdaudio(4) |
@@ -616,7 +616,9 @@ its own plan page when it starts.
 
 ### Phase 2 — The desktop
 
-- **G2 Mesa's LLVM drivers** (radeonsi, RADV, llvmpipe), on T1.
+- **G2 Mesa's LLVM drivers** (radeonsi, RADV, llvmpipe), on T1: in on
+  amd64, radeonsi and RADV with VA-API run on AMD hardware
+  ([plan](Plan-Mesa-26#steps)).
 - **G3 amdgpu on real hardware**: running, on discrete and integrated
   GPUs, with the network console (netcons) as the way in when the
   screen is gone.  Open: the console surviving driver load and unload

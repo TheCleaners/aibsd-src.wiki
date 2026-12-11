@@ -25,6 +25,23 @@ there.
 | Mesa sources, pristine | `xsrc/external/mit/mesa/dist` | |
 | generated build | `src/external/mit/xorg/lib/mesa` (`target/`, `kept/`) | `MKX11` |
 | its LLVM parts | the same, on `libLLVM.so` | `MKLLVMRT` |
+| VA-API: libva and its DRM, X11 and GLX displays; vainfo (libva-utils) | `src/external/mit/xorg/lib/libva`, `xorg/bin/libva-utils` (amd64) | |
+| Vulkan: headers, loader (`libvulkan`), tools (`vulkaninfo`, `vkcube`, `vkcubepp`), SDK 1.4.363.0 | `src/external/mit/xorg/lib/vulkan-headers`, `vulkan-loader`, `xorg/bin/vulkan-tools` (amd64) | |
+| the patent-encumbered video codecs | in the VA drivers and radv | `MKMESA_PATENT_CODECS` |
+
+**One configuration** builds the OpenGL drivers, radv with Mesa's
+device-select, overlay and vram-report-limit layers, and the VA-API
+front end, so that what radeonsi and radv share (NIR, the AMD common
+code, ACO) is built once.  The VA drivers (radeonsi, r600, nouveau,
+virtio_gpu) are `libgallium` linked as `<driver>_drv_video.so` in the
+DRI drivers directory, where libva looks for them.  radv compiles with
+ACO and, with LLVM, its second compiler; it and its layers are
+installed with their manifests under `share/vulkan`, where the loader
+finds them.  (No screenshot layer: the base system has no libpng.)
+The Vulkan libraries and tools are under the X11 prefix; the tools get
+the run path every X program gets (`bsd.x11.mk`), since `vkcube` and
+`vkcubepp` open `libvulkan.so.1` by name and link no X library that
+would otherwise give them one.
 
 X11 programs keep what they link: `libGL` (GLX), `libEGL`, `libgbm`
 and the DRI drivers the X server loads; where Mesa
@@ -93,8 +110,13 @@ shaders; they follow with the Vulkan drivers.
   the X server does the rendering for the client (`LIBGL_ALWAYS_INDIRECT`,
   GLX over `ssh -X` to a remote server), are unsupported by design;
   remote clients render locally (llvmpipe) and send images.
-- **Video codecs.**  H.264, H.265 and VC-1 are built by default,
-  behind a switch; with it off, Mesa's patent-free set.
+- **Video codecs.**  H.264, H.265 and VC-1, decoding and encoding,
+  are built by default, behind `MKMESA_PATENT_CODECS` (mk.conf(5));
+  with it `no`, the VA drivers and radv's video extensions offer only
+  the royalty-free codecs (AV1, VP9, MPEG-1/2, JPEG), Mesa's
+  `video-codecs=all_free`.  The decoding and encoding is done by the
+  GPU.  The Makefiles carry both settings
+  ([Importing upstream projects](Importing-upstream-projects#an-option-that-follows-a-build-switch)).
 - **Rust.**  Mesa's OpenCL (rusticl) and its NVIDIA Vulkan driver
   (NVK, with the NAK compiler) are Rust; base userland builds Rust for
   them.
@@ -117,8 +139,8 @@ shaders; they follow with the Vulkan drivers.
   at import time, from a native build of the same Mesa, and their
   outputs are kept like the other generated sources; build.sh needs
   no clang-based host tools.
-- **Imports.**  Vulkan-Headers, Vulkan-Loader and vulkan-tools;
-  SPIRV-Headers, SPIRV-Tools and glslang; SPIRV-LLVM-Translator and
+- **Imports.**  Vulkan-Headers, Vulkan-Loader and vulkan-tools, and
+  libva with libva-utils (in); SPIRV-Headers, SPIRV-Tools and glslang; SPIRV-LLVM-Translator and
   LLVM's libclc (OpenCL C to SPIR-V, at build and at run time);
   OpenCL-Headers and the OpenCL ICD loader; libva; wayland and
   wayland-protocols.
@@ -264,7 +286,9 @@ Both nodes give the hardware renderer.  A GBM window surface with
    the compat layer's XArray takes nodes from an interrupt-safe pool
    (amdgpu frees a client's address-space ID from its interrupt
    handler).  crocus and iris are built (their OpenCL C helper shaders
-   made at import time).  Still to do: VA-API, virgl in the VM.
+   made at import time).  VA-API is built (amd64): on an AMD integrated
+   GPU `vainfo` lists H.264, HEVC, VP9, AV1 and JPEG decoding and H.264
+   and HEVC encoding.  Still to do: virgl in the VM.
 5. **X server.**  The X server's GLX and glamor against Mesa 26's DRI
    and GBM interfaces.  Proof: an X session on llvmpipe in the VM and
    on radeonsi on hardware.
@@ -273,6 +297,9 @@ Both nodes give the hardware renderer.  A GBM window surface with
    Not before the other architectures that build X have a Mesa 26
    configuration.
 7. **Vulkan.**  The loader, lavapipe, radv, anv, venus on virtio-gpu.
+   In (amd64): the loader and tools, and radv with its layers.  Proof
+   on an AMD integrated GPU: `vulkaninfo`, and `vkcube`/`vkcubepp` at
+   the display's refresh under X.  Still to do: lavapipe, anv, venus.
 8. **Rust: OpenCL and NVK.**  rusticl with libclc and the SPIR-V
    translator; NVK where nouveau has VM_BIND.
 9. **Wayland** for Vulkan's and EGL's window systems.

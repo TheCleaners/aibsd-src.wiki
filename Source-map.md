@@ -1411,6 +1411,16 @@ See [CTF](CTF-type-data-for-DTrace).
   (`libGL.so.1`, `libEGL.so.1` links beside NetBSD's majors);
   glvnd's `dist/src/EGL/libegl.c` (`dlopen("libX11.so.6",
   RTLD_NOLOAD)`, [Backlog](Backlog#graphics-userland)).
+- **VA-API and Vulkan** — `external/mit/xorg/lib/libva`,
+  `external/mit/xorg/bin/libva-utils` (vainfo);
+  `external/mit/xorg/lib/vulkan-headers`, `vulkan-loader`,
+  `external/mit/xorg/bin/vulkan-tools` (vulkaninfo, vkcube, vkcubepp);
+  radv, its layers and the VA drivers in Mesa's
+  `external/mit/xorg/lib/mesa/x86_64` configuration
+  (`install-runtime/`: the manifests); `MKMESA_PATENT_CODECS` in
+  mk.conf(5), carried by `[meson.NAME.switch.MKVAR]`
+  (`tools/import/nbimport/config.py`, `bsdmk.py`; test
+  `tools/import/tests/test_switch.py`).
 - **`build.sh` `-V`** sets environment variables, which assignments in
   Makefiles override; pass such variables on the `nbmake` command
   line.  `?=` assignments do take environment values.

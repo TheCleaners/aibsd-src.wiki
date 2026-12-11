@@ -499,6 +499,37 @@ maintained by the rules in
 [Numbered ABI spaces](Numbered-ABI-spaces#shared-library-versions),
 never regenerated.
 
+### An option that follows a build switch
+
+Most configure options are fixed at import.  A meson option that only
+sets macros and picks sources can instead follow an `MK` switch:
+`[meson.NAME.switch.MKVAR]` (`nbimport/config.py`) lists the compile
+flags that differ, each with its value when the variable is `no`, and
+the sources compiled only otherwise.  The import is configured with
+the switch on; the Makefiles hold both settings: such a flag is
+written in its place as `${${MKVAR:Uyes} != "no":?<on>:<off>}`, such a
+source inside the same condition, in upstream's order.  `vendor`
+refuses a description no Makefile uses.  The description is checked
+against meson by configuring the other setting and comparing the two
+trees' `intro-targets.json` (every target's sources and parameters):
+they must differ in exactly what the table lists.  Mesa's
+`video-codecs` is the case: `MKMESA_PATENT_CODECS=no` builds
+`video-codecs=all_free` from the Makefiles of `video-codecs=all`.
+
+**Files made for installing.**  A file an import-time command makes
+for installing -- a Vulkan driver's manifest -- is kept and installed
+with the configuration's other files; an installed configured header
+is kept, not refused.
+
+**Paths on the target.**  An argument of the recorded CMake command
+holding an absolute path is refused as a path of the configuring
+machine, unless it is the install prefix, one of CMake's
+`CMAKE_INSTALL_*DIR`, or an option named in `target_paths`: a path on
+the target, searched at run time (the Vulkan loader's
+`FALLBACK_DATA_DIRS`).  A recorded run path loses its empty elements
+(the current directory) as well as its build-tree ones: vulkaninfo's
+was `/usr/X11R7/lib:`.
+
 ### One output for every port
 
 A project built for several ports would otherwise need one generated
