@@ -609,4 +609,7 @@ hide the bugs that matter -- and nothing with proof assistants.
 ## See also
 
 [Roadmap Q1](Roadmap#phase-4--depth) (verified cores: what is to be
-modelled and proved next), `tests/models/README`.
+modelled and proved next), [Roadmap Q2](Roadmap#phase-4--depth)
+(the lock rules checked by tools: models and proofs of the
+primitives, the compiler's thread-safety analysis, run-time lock-order
+checking), `tests/models/README`.

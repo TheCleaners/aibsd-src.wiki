@@ -1710,7 +1710,63 @@ its own plan page when it starts.
   - **Inherited code** after aiBSD's own: instrument and model the
     code that comes from NetBSD as well -- UVM, the locking
     primitives, driver and protocol state machines -- starting with a
-    sourced survey of how other kernels verify themselves.
+    sourced survey of how other kernels verify themselves.  Its locking
+    side is Q2.
+- **Q2 Machine-checked locking and concurrency**: the kernel's lock
+  rules checked by tools at three scales -- proofs for the few
+  mechanisms everything rests on, compiler checks for the bulk of the
+  code, run-time checks for the rest.  A full proof of a kernel this
+  size is not the aim.  In stages, in order:
+  1. **Firm.**
+     - (a) The lock, callout and task-queue primitives are modelled,
+       with the models' invariants as assertions in the code, as the
+       [models](Models-of-kernel-protocols) already are for other
+       protocols.
+     - (b) Lock annotations checked by the compiler's thread-safety
+       analysis: clang checks them, other compilers ignore them
+       (Hutchins et al., 2014, "C/C++ Thread Safety Analysis", SCAM:
+       annotations declare which lock guards which data and which locks
+       a function needs, and a warning flag enforces them).  The lock
+       types first, then one subsystem at a time, starting with new
+       code, so that each function states which lock it needs held or
+       must not hold.
+     - (c) One teardown model template for every driver class: detach
+       against work in flight against an interrupt, as
+       `dev/VioifDetach.tla` is for one driver.  That is where kernel
+       concurrency bugs concentrate (Gong et al., 2026, "A
+       Comprehensive Study of Concurrency Bugs in the Linux Kernel",
+       ICSE Companion: of 200 bugs studied, nearly half are in drivers,
+       most of those on control paths such as device registration and
+       deregistration, and 27.5 % appear only with particular
+       interrupts).
+     - (d) The recursive lock type that imported code needs records
+       each site that actually recurses, so the dependence on recursion
+       is a finite list that can be removed at the source.
+  2. **Next.**  A lock-order graph checker at run time, predictive where
+     possible -- reporting orders that could deadlock, not only ones
+     that did (Tunç et al., 2023, "Sound Dynamic Deadlock Prediction in
+     Linear Time", PACMPL: sound prediction from an observed run,
+     online for two threads in linear time) -- run in CI and on the
+     test kernels.  Locking rules mined from the code, to seed the
+     annotations and to audit inherited code not yet annotated.
+  3. **Later**, to be shaped by reading the literature further:
+     schedule-controlled concurrency testing in the virtual machines;
+     machine-checked proofs of the primitives beyond model checking
+     (a verified kernel mutex in production exists: Gwynne et al.,
+     2026, "brg-pk: A Practical Verified High-Throughput Kernel Lock
+     for OpenBSD", ACM SIGOPS Annual Technical Conference, with its
+     core algorithm proved by machine-assisted theorem proving and
+     weak memory taken into account); and weak-memory-aware checking
+     for lock-free code, since the models assume one global order of
+     operations.
+
+  Open: all of stage 3, and the choice of tools in stage 2.
+  Depends on: LLVM in the tree (T1) for the thread-safety analysis;
+  the high-resolution timers ([K9](#phase-1--toolchain-and-graphics-in-parallel)),
+  which change the callouts stage 1 models; and the core services for
+  imported network code -- task queues, callouts bound to a lock, the
+  recursive lock -- in progress, not on trunk
+  ([N6](#phase-2--the-desktop)).
 - **A1 Apple Silicon** (evbarm): m1n1 as a separate boot stage (MIT up
   to 1.9.9, GPL since 2.0, which as a separate program does not touch
   the system's licensing), platform drivers from OpenBSD's (ISC), the
