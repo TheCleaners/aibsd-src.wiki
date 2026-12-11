@@ -120,6 +120,27 @@ a reset that outlasts the driver's retries costs the mount, and on the
 root file system the machine.  Planned:
 [K16](#phase-3--developer-platform-and-buses).
 
+**A network root does not survive its interface re-attaching.**  For
+a root over NFS the identity is the server and its export, and each
+network interface that reaches the server is a path.  The same
+interface coming back -- a USB network adapter reset or replugged --
+is the single-path case; failing over to another interface (wired to
+wireless, for example through lagg(4)'s `failover` protocol) is the
+multipath case.  Two parts of the problem are solved already, and are
+the precedent K16's disk layer follows: a **hard** NFS mount holds I/O
+and retries instead of failing; and NFSv3's unstable writes keep every
+acknowledged write on the client until a `COMMIT` has made it stable
+on the server, and a changed write verifier (the server restarted)
+makes the client write them again.  What is missing is restoring the
+path: the kernel configures the boot interface itself
+(`sys/nfs/nfs_boot.c`), and after that interface detaches and attaches
+again it comes back without the address set at boot, so the root
+stays unreachable.  The kernel is to apply the recorded boot
+configuration again when the same interface returns, with a hook
+where failover to another interface attaches later
+([K16, the network root](#phase-3--developer-platform-and-buses);
+[Backlog](Backlog#netbsd-core-changes)).
+
 **Disk encryption.**  cgd(4) is the counterpart of Linux's dm-crypt:
 a block device encrypting another.  It does not read or write the LUKS
 on-disk format, and NetBSD's dm(4) has no `crypt` target, so disks
@@ -1221,7 +1242,11 @@ its own plan page when it starts.
        page daemon skips pages whose backing device is held instead of
        blocking on them;
      - no path through syslog to disk, name service or any other lookup
-       that can page in or block on the held device.
+       that can page in or block on the held device;
+     - a wireless interface as a failover target for a network root
+       needs its authentication running before the wired path fails:
+       wpa_supplicant started and resident, or the keys held in the
+       kernel, because the program lives on the root it would restore.
 
      A test enforces it: with the root device held, every process
      outside the resident set may stall, and the machine must recover
@@ -1259,10 +1284,25 @@ its own plan page when it starts.
      stays open, the kept set's limit against the page daemon, and the
      measurement of resets (point 2), which comes before code.
 
-  Scope: a diskless root over NFS is the same problem with NFS's own
-  retry as the hold; only point 5 applies there, and it applies now:
-  an address-lease renewal that has to page in from the unreachable
-  server cannot complete.  Swap on a held device: anonymous pages
+  8. **The network root is the first instance.**  For a root over NFS
+     the identity (point 3) is the server and export and each network
+     interface reaching it is a path: the same interface re-attaching
+     is the single-path case, failover to another interface the
+     multipath case.  NFS already has the hold (a hard mount retries)
+     and the keeping of acknowledged writes (NFSv3 unstable writes
+     kept until a `COMMIT`, and written again when the server's write
+     verifier changes), which is the model point 2 follows for disks.
+     What it lacks is restoring the path: an interface that re-attaches
+     comes back without the address the kernel set at boot.  Applying
+     the recorded boot configuration again when the same interface
+     returns, with a hook for failover, is the first piece of K16 to be
+     built ([Storage and networking gaps](#storage-and-networking-gaps),
+     "A network root does not survive its interface re-attaching").
+     Point 5 applies as well: an address-lease renewal that has to
+     page in from the unreachable server cannot complete.
+
+  Scope: beyond the network root (point 8), the same layer serves
+  NVMe over Fabrics and iSCSI roots.  Swap on a held device: anonymous pages
   already swapped out are unreachable until it returns, so the
   resident set must never be swapped, which wiring gives.  Not in
   scope: a medium that returns with different contents, and redundancy
