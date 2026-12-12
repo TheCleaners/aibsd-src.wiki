@@ -31,6 +31,7 @@
 - [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)
 - [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
 - [PCI](PCI)
+- [USB](USB)
 - [Virtual memory](Virtual-memory)
   - [UVM internals](UVM-internals)
   - [Contiguous physical memory](Contiguous-physical-memory)

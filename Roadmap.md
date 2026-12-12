@@ -1456,7 +1456,9 @@ its own plan page when it starts.
   network settings, and 802.1X with SHA-256 and Suite B alongside N4.
 - **H1 Recovery**: the system mending what it can and telling what it
   cannot.  Reflexes in the kernel first: drivers that reinitialize
-  after a hardware fault (as rge(4) does), storage that holds I/O
+  after a hardware fault (as rge(4) does, and usbnet(9) resetting a
+  deaf USB adapter with its interface kept, [USB](USB#why-this-is-in-the-kernel)),
+  storage that holds I/O
   through a lost device and replays it (K16, whose hold state the
   structured debugger output shows), failed attaches that clean
   up so that a reload or rescan can try again, watchdogs.  Then a
@@ -1843,7 +1845,7 @@ its own plan page when it starts.
        values nobody recorded), so probes record variables, or events
        with their arguments, never names alone.  In order: the
        lock-bound callout model first (its code is in the tree and its
-       tester runs in CI), then the USB models as that work lands, then
+       tester runs in CI), then the [USB models](USB#the-models), then
        the MMU notifiers of core change 3 ([G4](#phase-4--depth)),
        written with their probes from the start.  The validation runs in
        CI and fails it on a rejection

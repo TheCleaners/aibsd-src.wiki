@@ -745,6 +745,57 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - **`kern/subr_scanf.c`** — `sscanf`, `vsscanf` (FreeBSD's); in
   `<sys/systm.h>`.
 
+### USB ([USB](USB))
+
+- **`dev/usb/usbdi.c`** — `usbd_transfer`: a refused transfer taken
+  off by name (`SIMPLEQ_REMOVE`) before the bus lock is dropped;
+  `usbd_ar_pipe`: per head transfer, not started →
+  `usbd_xfer_end_unstarted` (`USBD_CANCELLED`, callback, sync waiter
+  woken) once `up_callingxfer` is clear; ended by another thread →
+  `cv_wait(up_callingcv)`; else `upm_abort` and wait for its callback;
+  then wait for any callback still running.  `usb_transfer_complete`:
+  `sync`/`repeat`/`polling` read at entry, `up_callingcv` broadcast
+  when a transfer leaves the queue and after each callback.
+  `usbd_get_pipe_info`, `usbd_pipe_set_state_callback`,
+  `usbd_pipe_state_changed` (bus lock held, not while polled),
+  `usbd_pipe0_lost` (`up_lostcnt`, `up_losttime`;
+  `USBD_RESTART_MAX` 5, `USBD_REATTACH_LOST_SECS` 60 in
+  `usbdivar.h`).
+- **`dev/usb/usb_subr.c`** — `usbd_reset_device` (records `ud_reset`,
+  sleeps on `ub_resetcv`), `usbd_reset_device_explore` /
+  `usbd_reset_device_run` in the event thread
+  (`usbd_reset_lock_ifaces`: refuses with a second driver or an open
+  pipe), `usbd_reset_device_recent`, `usbd_reset_device_block` /
+  `unblock` from `usb_disconnect_port`; `usbd_remove_device` takes the
+  device out of the bus table under the lock before freeing pipe 0.
+- **`dev/usb/uhub.c`, `uhub_explore`** — `up_reattach` read and
+  cleared under the bus lock; a reset request served when the port
+  has no change; late reset changes ignored for a just-reset device;
+  `up_lostcnt` cleared on a real connect change.  **`dev/usb/usb.c`**
+  — `usb_discover` sets `ub_exploring`; `usb_detach` sets
+  `ub_detaching`, waits out a pass, clears it and asks for a pass on a
+  refused detach; `usb_needs_reattach`.
+- **`dev/usb/xhci.c`** — `xhci_get_lock` (one `sc_lock` for both
+  buses); `xhci_abortx` → `xhci_pipe_restart` (Stop or Reset
+  Endpoint, `xhci_ring_noop`, `xhci_set_dequeue`; failure →
+  `xhci_pipe_dead`); `xhci_recover_steps` (TT buffer, device halt),
+  `xhci_recover_request`, `xhci_pipe_recover_async`;
+  `XHCI_RECOVER_MAX` 8, `XHCI_RECOVER_WAIT_MS` 50 to `_MAX_MS` 1600;
+  `hw.xhci.soft_retry`; `xhci_reset_device` (`ubm_resetdev`);
+  `xhci_epstate`; test knobs under `XHCI_TEST`.
+- **`dev/usb/usbnet.c`** — `usbnet_reset` / `usbnet_reset_job`
+  (threadpool), `usbnet_reset_stopped`; `usbnet_stall_check`,
+  `usbnet_stall_verdict` (`USBNET_STALL_*` constants),
+  `usbnet_restart_rx`; link report from the PHY.
+  **`dev/usb/if_ure.c`** — `ure_uno_reset`, no control request after
+  one failed until reset.
+- **`net/nd.c`** — `if_nud_lost` incremented in the PROBE → UNREACHABLE
+  step; `nd_probe`, `nd_probe_now` (`ND_PROBE_NOW_SECS` 5 in
+  `net/if.h`), `nd_probe_routers` hook; test
+  `tests/rump/rumpkern/t_ndprobe`.
+- Models `tests/models/usb/*`; man pages usbdi(9), usbnet(9), xhci(4),
+  ure(4).
+
 ### Power, events, sysctl
 
 - **`kern/kern_pmf.c`, `pmf_system_suspend()`** — refuses if any

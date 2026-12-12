@@ -19,7 +19,7 @@ and partly written up; **[todo]** = not yet learned.
   [Kernel programming basics](Kernel-programming-basics),
   [Debugging the kernel](Debugging-the-kernel),
   [Threads, processes and tasks](Threads-processes-and-tasks),
-  [Devices and drivers](Devices-and-drivers), [PCI](PCI),
+  [Devices and drivers](Devices-and-drivers), [PCI](PCI), [USB](USB),
   [Virtual memory](Virtual-memory) ([UVM internals](UVM-internals),
   [Contiguous physical memory](Contiguous-physical-memory)),
   [Memory and DMA](Memory-and-DMA), [Firmware](Firmware),
@@ -265,6 +265,14 @@ pointers, to be written out.
 
 Also in Part III (unnumbered so the numbering below stays stable):
 
+- **[USB](USB)** [written]
+  - how USB works: hubs, enumeration, endpoints, data toggles and
+    sequence numbers, halts, transaction translators, xHCI rings and
+    commands; a pipe's queue and one callback at a time, aborting a
+    pipe, resetting a device with its driver attached, a lost default
+    pipe, explore and detach kept apart; xHCI's halted endpoints;
+    usbnet keeping its interface across a reset, the stall watchdog,
+    neighbour unreachability detection as a liveness probe; the models
 - **[Booting and kernel modules](Booting-and-kernel-modules)** [written]
   - boot loader to kernel (bootinfo, priming), module sources and
     classes, init order around autoconf, `_MODULE` pitfalls, module
