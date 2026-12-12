@@ -1824,6 +1824,30 @@ its own plan page when it starts.
        that a model's counterexample can be replayed against the code.
        Depends on the fiber back end building and passing the rump
        tests in this tree, which is not yet checked.
+     - (f) **Trace validation.**  The code's own runs are checked
+       against its model (Cirstea, Kuppe, Loillier and Merz, 2024,
+       "Validating Traces of Distributed Programs Against TLA+
+       Specifications", arXiv preprint): SDT probes at the model's
+       linearization points record each step's action name and the
+       variables it updates, with a global sequence number taken inside
+       the lock that orders that step (in the same atomic operation for
+       a lock-free step), since a kernel trace comes from many CPUs.
+       TLC replays the trace in a trace specification that pairs each
+       action with the event it must match (`IsEvent(e) /\ Action`);
+       the trace is accepted when the longest behaviour found is as long
+       as the trace, and a rejection gives the longest matching prefix.
+       Where one step of the code is several of the model, the probe
+       logs several steps, or the trace specification composes the
+       actions (`A \cdot B`), which documents the code's shortcut.
+       Imprecise logs can accept wrong traces (the checker invents the
+       values nobody recorded), so probes record variables, or events
+       with their arguments, never names alone.  In order: the
+       lock-bound callout model first (its code is in the tree and its
+       tester runs in CI), then the USB models as that work lands, then
+       the MMU notifiers of core change 3 ([G4](#phase-4--depth)),
+       written with their probes from the start.  The validation runs in
+       CI and fails it on a rejection
+       ([Models of kernel protocols](Models-of-kernel-protocols#keeping-a-model-true-to-the-code)).
 
      **Keeping the checks honest.**  The statements -- invariants and
      annotation headers -- are kept apart from the code they constrain

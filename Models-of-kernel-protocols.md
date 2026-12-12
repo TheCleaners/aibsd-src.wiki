@@ -484,7 +484,7 @@ model is the only check there is.
 ## Keeping a model true to the code
 
 A model that no longer describes the code proves nothing about it.
-Three things hold the two together:
+Four things hold the two together:
 
 1. **`MANIFEST`** names the functions each model describes and records
    the SHA-256 of each function's text (from the line before the name,
@@ -503,6 +503,22 @@ Three things hold the two together:
    which label is which step.  Each constant names the expression in
    the code it stands for; where the code tells two values apart (two
    reserve levels, two timeouts), so does the model.
+4. **Traces from the code replay in the model.**  Probes at the model's
+   linearization points log each step with the variables it changes
+   and a sequence number taken under the lock that orders the step;
+   TLC then searches for a behaviour of the model that matches the
+   trace event by event (Cirstea, Kuppe, Loillier and Merz, 2024,
+   "Validating Traces of Distributed Programs Against TLA+
+   Specifications", arXiv preprint).  A trace that no behaviour matches
+   shows where code and model part, as the longest prefix that does.
+   Probes that log only event names let the checker fill in values
+   freely and accept traces that are wrong, so they log the values.
+
+A model is **in sync** with its code when both hold: its `MANIFEST`
+hashes match, and traces from the code replay in it.  Hashes alone
+detect that the code changed, not that it diverged from the model;
+a trace detects the divergence, also in code the hashes do not cover.
+The plan for it is [Roadmap Q2](Roadmap#phase-4--depth), 1(f).
 
 **Where the model is not the code** is listed in its header.  For
 ContigSpare: candidate runs do not overlap (the code's do); the
@@ -531,6 +547,11 @@ does both, `check-sync` and `run-models`
   lock taken and released, each sleep and wakeup, each published
   value.  Ghost variables hold what a property needs to say and the
   code does not keep.
+- **Bounds in the configuration only.**  A limit on how often an actor
+  acts (a maximum number of enqueues, a number of rounds) is a constant
+  set in the `.cfg` file, never a test inside the actor's loop, so a
+  trace configuration can lift it to the length of a real run, which a
+  bound inside the loop would cut short.
 - **Make sure each property can fail.**  For each property, keep a
   deliberately broken variant of the model that the property must
   reject: nobody gives way; a request gives way but takes the pages
