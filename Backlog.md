@@ -322,6 +322,16 @@ The CTF tools are illumos's, with a BTF-based merge
 
 ## Testing
 
+- **The 802.11 stack in the booted kernel**: `tests/modules/t_wlan`
+  runs the wtap(4) tests as the module `wlan_tester`, with the kernel's
+  own locks, soft interrupts and callouts, but needs a kernel with
+  `wlan` and `pseudo-device wtap`; no configuration selects them, so
+  it is skipped and only the rump runs are checked
+  ([Wi-Fi and net80211](Wi-Fi-and-net80211#testing-without-a-radio-wtap4)).
+  The wtap tests install keys directly; a WPA2 handshake between two
+  radios waits for the supplicant backend of N6 stage 3, and
+  known-answer tests for frame and element parsing, regulatory channel
+  lists and rate control are still to be written.
 - **A network root over a USB adapter that detaches**: the kernel
   restores the root's interface when it re-attaches
   ([Roadmap](Roadmap#storage-and-networking-gaps), "A network root and
@@ -397,6 +407,7 @@ Mesa 26 behind libglvnd ([Plan-Mesa-26](Plan-Mesa-26)).
 
 | Stand-in | Now | Revisit when |
 |---|---|---|
+| Two 802.11 stacks | the existing Wi-Fi drivers use the legacy net80211 (`sys/net80211/legacy`, symbols renamed); FreeBSD's current stack is built beside it (attribute `wlan`), but no kernel configuration selects it, no driver uses it, its ioctl interface is not installed for userland, and the network console does not run on its vaps ([Wi-Fi and net80211](Wi-Fi-and-net80211#two-stacks-in-one-kernel)) | drivers move to it ([Roadmap N6](Roadmap#phase-2--the-desktop) stage 2), userland follows (stage 3), the legacy stack goes (stage 4) |
 | Audio device names that fill their fields | `struct audio_device`'s name, version and config are fixed 16-byte arrays a driver may fill completely (two drivers have 16-character names, eap and gcscaudio); the audio layer copies each with a terminator before setting device properties, but userland that prints them with `%s` relies on the next field starting with a NUL, so a name could run into the next field's text | bounded prints in audioctl and the other readers, or the names shortened |
 | Wi-Fi without protected management frames | net80211 has no 802.11w, so no driver offers WPA3 (SAE) or protected deauthentication; bwfm(4) sets the firmware's `mfp` mode to none | WPA3 and PMF ([Roadmap N4](Roadmap#phase-2--the-desktop)) |
 | Bluetooth A2DP | bta2dpd(8) sends SBC only, set up by hand per device through a pad(4) pseudo-device; nothing routes or switches audio by itself | A2DP from the user-space host into PipeWire ([audio plan](Plan-audio#design), [Bluetooth plan](Plan-Bluetooth-host-stack#design)) |

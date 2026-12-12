@@ -747,6 +747,66 @@ request, and only when the pools have grown by a run's worth since
 they were last drained
 ([Contiguous physical memory](Contiguous-physical-memory#when-no-run-is-found-or-made-deciding-by-the-cause)).
 
+### Growing a pool, and when a get that may not sleep fails
+
+A pool with no free item **grows** by a page: `pool_grow` asks the
+pool's backing allocator for a page (and an item header, unless the
+header lives on the page), then carves it into items.  The two kinds
+of caller grow differently:
+
+- **A caller that may sleep** (`PR_WAITOK`) sets `PR_GROWING`, drops
+  the pool's lock `pr_lock` for the call -- the backing allocator may
+  sleep for memory -- and takes it again to add the page.  Only one
+  such caller grows a pool at a time: another finding `PR_GROWING`
+  waits on `pr_cv` until it is clear, and then tries from the top
+  (`ERESTART`), where the new page usually serves it.  The bound keeps
+  a crowd of sleeping threads from each mapping a fresh page of kernel
+  virtual address space when one would do, which fragments that space.
+- **A caller that may not sleep** (`PR_NOWAIT`, and through the pool
+  caches `kmem_alloc(KM_NOSLEEP)` and `kmem_intr_alloc`) calls the
+  backing allocator **with the lock held**, as it may not sleep
+  anyway; so no two of those grow at once either.
+
+A no-wait caller that finds a sleeping grower in the middle of its
+call **grows beside it**: it makes its own backing call, lock held,
+and adds its page.  So at most two backing calls are under way per
+pool, one of each kind.  `PR_GROWING` stays the flag of the thread
+that set it: only that thread clears it and broadcasts `pr_cv`; the
+one growing beside it leaves the flag alone.  Were it to clear the
+flag, the waiting sleepers would run ahead while the first grower is
+still in its call: one of them sets the flag and calls the allocator
+too -- two sleeping growers, the bound gone -- and the first, on its
+return, clears a flag that is no longer its own.
+
+A get that may not sleep therefore returns NULL only when **its own**
+request for a page fails, or the pool is at its hard limit (pool(9)):
+a failure means memory is short.  That is what code imported from
+other kernels assumes.  FreeBSD's `M_NOWAIT` and Linux's `GFP_ATOMIC`
+fail when memory is short, not because another thread is filling the
+same cache -- FreeBSD's UMA, OpenBSD's pool and Linux's slab
+allocators all let concurrent callers allocate pages -- so such code
+reads a failure as a reason to give up an operation, and code that
+does not check its no-wait results at all (as often in drivers
+written for a test harness) crashes on the first spurious one.  A pool that refused no-wait callers whenever a sleeping caller was
+growing it would make such failures from contention alone, also in
+interrupt paths.
+
+**The rule for callers.**  Allocate what a driver needs where it may
+sleep -- at attach, at open, when an interface is brought up -- with
+the sleeping flag, and check nothing.  On the data path, where it may
+not sleep, a no-wait allocation can fail: drop the frame or the
+request and count it, as a lost packet on the air is dropped; never
+use the result unchecked.
+
+`tests/models/kern/PoolGrow.tla` checks the rule for two callers of
+each kind, with memory plenty and short: no caller that may not sleep
+fails but for its own page, at most two backing calls at once, the
+flag cleared only by its owner, every caller returns; it fails with a rule that refuses a no-wait caller while another
+grows, and when
+the one growing beside clears the flag.  `tests/rump/rumpkern/t_pool_grow`
+holds a sleeping grower inside the backing allocator and gets an item
+without sleeping meanwhile, and none when that request itself fails.
+
 ## Where the comments and the code disagree
 
 Some comments in `sys/uvm` do not match the code.  Trust the code:

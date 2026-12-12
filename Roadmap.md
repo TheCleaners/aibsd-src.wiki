@@ -62,7 +62,7 @@ updated as milestones land.
 | Kernel: power | ACPI P-states, which work on current AMD processors (boost included); no AMD CPPC or Intel HWP control, idle states chosen without the next timer, periodic tick, no s0ix |
 | Kernel: scheduling | 4BSD (default) or M2, chosen at compile time; knows SMT and packages, not shared caches, core ranking or hybrid cores; no balancing between busy CPUs; no `sched` probes, and no tests beyond the POSIX calls |
 | Kernel: buses | xHCI incl. SuperSpeedPlus; no IOMMU, USB4, Thunderbolt, Type-C, PCIe AER or Resizable BAR |
-| Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6 (net80211 predates 802.11n; [N6](#phase-2--the-desktop)), old ZFS port |
+| Kernel: other | no evdev, no user superpages, Wi-Fi stops before Wi-Fi 6 (the drivers' net80211 predates 802.11n; FreeBSD's current stack is in the tree beside it with no driver on it yet, [N6](#phase-2--the-desktop)), old ZFS port |
 | File systems | ext2fs reads ext4's extents but writes none of ext4's current features, so volumes made by today's Linux installers mount read-only; no journal replay, no fscrypt, no btrfs or XFS; FreeBSD's UFS2 flag bits clash with NetBSD's |
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
 | Disk encryption | cgd; no LUKS format, no VAES |
@@ -768,8 +768,8 @@ its own plan page when it starts.
   own; one update procedure for all, and set lists generated from what
   the drivers declare.  The old NetBSD-format images (ral, run, rum,
   zyd) stay as they are.  Before N4 and M3, whose chips load firmware.
-- **N6 net80211 from current FreeBSD, then iwx(4)**: stage 1 in
-  progress.
+- **N6 net80211 from current FreeBSD, then iwx(4)**: stage 1 done
+  ([Wi-Fi and net80211](Wi-Fi-and-net80211)); stage 2 next.
   NetBSD's net80211 predates 802.11n: no high-throughput or very-high-
   throughput support (no 802.11n or 802.11ac aggregation, wider
   channels or MIMO rates), no virtual access points (VAPs, several
@@ -798,7 +798,7 @@ its own plan page when it starts.
   | Stage | Content |
   |---|---|
   | 0 | survey of NetBSD's own draft port ("wifi" topic), which carries FreeBSD's net80211 of some years ago with NetBSD glue, parameterised cloning, a USB Wi-Fi helper layer and eight converted drivers: its glue is the starting point, updated to current FreeBSD (done) |
-  | 1 | the legacy move; interface cloning with parameters (`ifconfig wlan0 create wlandev ...`); FreeBSD's current net80211 core with the NetBSD glue on the kernel services already in the tree -- taskqueue(9), recmutex(9), callouts bound to a lock, kernel threads kept to a set of CPUs, mbuf jumbo clusters of a page, a bpf write function per link type for frames with a radio header ([Kernel programming basics](Kernel-programming-basics#task-queues-and-how-they-differ-from-workqueues)) -- (locks, counters, sysctl, media, bpf and radiotap, the wlan cloner, the VAP's ifnet, the network console); tests without hardware: known-answer tests in rump (the ciphers, frame and element parsing, regulatory channel lists, rate control), and wtap(4) software radios in CI, two of which associate over WPA2 |
+  | 1 | done: the legacy move (`sys/net80211/legacy`, attribute `wlan_legacy`, symbols renamed); interface cloning with arguments in the network core (`SIOCIFCREATEARGS`, clone owners, counts kept elsewhere, VHT media modes, more mbuf link flags and 802.11 packet tags); FreeBSD's current net80211 imported pristine (`sys/net80211/dist`, attribute `wlan`) with the NetBSD glue -- compat layer on taskqueue(9), recmutex(9), callouts bound to a lock and `callout_lock_held()`, sbuf(9), percpu(9) counters; the operating-system layer (wlan cloner, sysctl, mbuf tags, routing socket events, kauth, bpf and radiotap, the vap's ifnet through a per-CPU input queue); wtap(4) software radios; tests without hardware: the ciphers' known-answer tests and the stack on two wtap radios (association, CCMP/TKIP/WEP data both ways, replay and wrong-key refusal, IBSS, roaming, vap teardown) in rump and in the booted kernel (`wlan_tester`), models of the vap's teardown ([Wi-Fi and net80211](Wi-Fi-and-net80211)).  Not yet: a kernel configuration selecting `wlan`, the network console on a vap, known-answer tests for frame and element parsing, regulatory channel lists and rate control, and a WPA2 handshake between wtap radios (with stage 3's supplicant backend) |
   | 2 | first drivers on the new stack: iwx, iwm, run, rtwn (urtwn's successor), bwfm (the Raspberry Pi's Wi-Fi) |
   | 3 | userland: lib80211 and the regulatory database, ifconfig's VAP support, the FreeBSD-API backend for wpa_supplicant and hostapd (the current backend kept for legacy interfaces, chosen per interface), rc.d, manual pages |
   | 4 | the remaining drivers in groups, then the legacy stack and its userland paths removed |

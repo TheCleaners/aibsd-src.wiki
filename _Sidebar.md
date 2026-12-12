@@ -32,6 +32,7 @@
 - [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
 - [PCI](PCI)
 - [USB](USB)
+- [Wi-Fi and net80211](Wi-Fi-and-net80211)
 - [Virtual memory](Virtual-memory)
   - [UVM internals](UVM-internals)
   - [Contiguous physical memory](Contiguous-physical-memory)

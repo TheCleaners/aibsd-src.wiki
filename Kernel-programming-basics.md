@@ -512,6 +512,11 @@ kmem_free(p, sizeof(*p));		/* the same size, always */
   fail: no NULL check.  `KM_NOSLEEP` may return NULL and is
   discouraged; where sleeping is impossible because of a held lock,
   allocate before taking the lock (kmem(9) shows the retry pattern).
+  It fails only when memory is short, not because another thread is
+  growing the same pool ([UVM internals](UVM-internals#growing-a-pool-and-when-a-get-that-may-not-sleep-fails)).
+  The general rule: allocate where you may sleep (attach, open) with
+  the sleeping flag; on a data path that may not sleep, drop the frame
+  or request when a no-wait allocation fails, and count it.
 - `kmem_free` needs the size that was allocated.  Kernels with
   `DIAGNOSTIC` check it (`KMEM_SIZE`), and a mismatch panics.
 - `kmem_alloc(0, ...)` is illegal, and so is freeing NULL.
@@ -723,6 +728,14 @@ interlock, by a caller holding the callout's lock, is asserted against:
 the two would wait for each other.  `tests/models/kern/CalloutLock.tla`
 models stop, schedule and halt against a soft interrupt waiting for
 the lock.
+
+**Code handed a callout** -- a compat layer's version of FreeBSD's
+`callout_drain()`, a teardown path reached both with and without the
+lock -- has to know which of the two it may do.
+`callout_lock_held(c)` is true if the callout is bound to a lock and
+the caller holds it: then `callout_stop()` is exact and the lock's
+barrier covers the rest; otherwise `callout_halt()` waits for the
+function ([Wi-Fi and net80211](Wi-Fi-and-net80211#locks-callouts-and-sleeping)).
 
 ### One soft interrupt runs all of a CPU's callouts
 

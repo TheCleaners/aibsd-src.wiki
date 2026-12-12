@@ -20,6 +20,7 @@ and partly written up; **[todo]** = not yet learned.
   [Debugging the kernel](Debugging-the-kernel),
   [Threads, processes and tasks](Threads-processes-and-tasks),
   [Devices and drivers](Devices-and-drivers), [PCI](PCI), [USB](USB),
+  [Wi-Fi and net80211](Wi-Fi-and-net80211),
   [Virtual memory](Virtual-memory) ([UVM internals](UVM-internals),
   [Contiguous physical memory](Contiguous-physical-memory)),
   [Memory and DMA](Memory-and-DMA), [Firmware](Firmware),
@@ -273,6 +274,14 @@ Also in Part III (unnumbered so the numbering below stays stable):
     pipe, explore and detach kept apart; xHCI's halted endpoints;
     usbnet keeping its interface across a reset, the stall watchdog,
     neighbour unreachability detection as a liveness probe; the models
+- **[Wi-Fi and net80211](Wi-Fi-and-net80211)** [written]
+  - what 802.11 asks of a host (states, frames, ciphers and replay,
+    high throughput); the radio and its virtual access points, cloning
+    with arguments; two stacks in one kernel; the import's layout
+    (pristine dist, compat layer, operating-system layer); locks,
+    callouts and `callout_lock_held()`; frames through per-CPU input
+    queues and the vap's teardown; allocating where it may fail;
+    wtap(4) radios and the tests
 - **[Booting and kernel modules](Booting-and-kernel-modules)** [written]
   - boot loader to kernel (bootinfo, priming), module sources and
     classes, init order around autoconf, `_MODULE` pitfalls, module

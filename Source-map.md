@@ -796,6 +796,34 @@ marked **(gotcha)** caused a bug or a wasted hour.
 - Models `tests/models/usb/*`; man pages usbdi(9), usbnet(9), xhci(4),
   ure(4).
 
+### Wi-Fi ([Wi-Fi and net80211](Wi-Fi-and-net80211))
+
+- **`net80211/README`** — the two stacks, layout, rules, import
+  steps, tests, locks.  `net80211/dist` pristine FreeBSD
+  (`import.conf`); `*.h` generated wrappers (`gen-headers.py -c`
+  checks); `ieee80211_netbsd.[ch]` the OS layer
+  (`ieee80211_vap_deliver_data`, cloner, sysctl, kauth checks);
+  `compat/ieee80211_compat.[ch]` FreeBSD interfaces
+  (`ieee80211_compat_callout_drain` on `callout_lock_held`,
+  `ieee80211_compat_rm_sleep` on `recmutex_sleep`, counters on
+  percpu(9)); `ieee80211.c`, `ieee80211_radiotap.c` replacements;
+  `ieee80211_ioctl.c` wrapper; `files.net80211` (attribute `wlan`,
+  `-fwrapv`); `legacy/` (attribute `wlan_legacy`,
+  `ieee80211_legacy_names.h`).
+- **`dev/wtap`** — `if_wtap.c`, `wtap_netbsd.c`, `if_medium.c`,
+  `plugins/visibility.c`; rump `librumpnet_wtap`, `librumpnet_wlan`
+  (current stack), `librumpnet_net80211` (legacy).
+- **`net/if.h`, `net/if.c`** — `SIOCIFCREATEARGS`,
+  `struct if_cclonearg`, `IF_CLONE_ARGS_MAX` (1024),
+  `IF_CLONE_WITH_ARGS_INITIALIZER()`, `if_clone_enter`/`_exit`,
+  `if_clone_destroy_ifp`, `if_stats_extra`;
+  `if_percpuq_create_flags(IF_PERCPUQ_COUNTED)`.
+- **`kern/kern_timeout.c`, `callout_lock_held`**; **`kern/subr_sbuf.c`,
+  `sys/sbuf.h`** — FreeBSD's sbuf on malloc(9), attribute `sbuf`.
+- Tests `tests/net/net80211` (`t_crypto`, `t_wtap`, `kernspace`,
+  `kernspace_wtap`), `tests/modules/t_wlan` with `wlan_tester`; models
+  `tests/models/net/VapDeliver.tla`, `VapDestroy.tla`.
+
 ### Power, events, sysctl
 
 - **`kern/kern_pmf.c`, `pmf_system_suspend()`** — refuses if any
@@ -1013,6 +1041,14 @@ marked **(gotcha)** caused a bug or a wasted hour.
   and write-combining allocations.
 - **`sys/uvm/uvm_extern.h`** — `uao_create()`, `uvm_pglistalloc()`;
   **`share/doc/papers/bus_dma`** — Thorpe's paper.
+- **`kern/subr_pool.c`, `pool_grow`** — `PR_GROWING` set by the first
+  grower, which drops `pr_lock` only if `PR_WAITOK`; a later
+  `PR_WAITOK` caller waits on `pr_cv` and returns `ERESTART`; a
+  no-wait caller finding the flag grows beside (`beside`), lock held,
+  and leaves the flag; the owner clears it and broadcasts.  Model
+  `tests/models/kern/PoolGrow.tla`; test
+  `tests/rump/rumpkern/t_pool_grow`; pool(9) on when `PR_NOWAIT`
+  returns NULL.
 
 ### UVM pages, free lists and queues ([UVM internals](UVM-internals))
 
