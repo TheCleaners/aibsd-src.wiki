@@ -59,12 +59,13 @@ queues in `kern_runq.c`:
   recorded but not used for placement.
 - Nothing balances busy CPUs against each other: imbalance is
   corrected only at wakeup and when a CPU goes idle.
-- With SMT, placement is work-conserving and prefers first threads:
-  an idle second thread steals beyond its core at half a first
-  thread's rate, a preempted thread moves from a second thread to an
-  idle first thread, and a CPU with threads waiting wakes an idle CPU
-  whose tick is stopped (`sched_kick_idle()`), checked with the model
-  `kern/SmtSteal.tla`
+- With SMT the policy is not work-conserving once runnable threads
+  outnumber cores: a preempted thread moves only off a second thread
+  and only to an idle first thread, and an idle second thread steals
+  only from its own core, so queued threads wait while second threads
+  of other cores idle; letting second threads steal across cores at
+  once makes threads share a core while first threads sleep without
+  a tick, which costs short-lived processes
   ([how it works](Time-timers-and-scheduling#placement-and-migration)).
 - CPU use is sampled at the tick (`statclock()` inside the hardclock
   on x86 and Arm, without jitter), and 4BSD's estimate is fed by those
@@ -79,10 +80,9 @@ targets or group fairness.
 
 **Tests and probes.**  `tests/lib/librt/t_sched.c` covers the POSIX
 calls only (parameters, priorities, the round-robin interval).
-Nothing tests affinity, processor sets or either policy; placement
-and stealing with SMT are checked only in a model
-(`kern/SmtSteal.tla`).  DTrace has no `sched` provider; only LWP
-create, start and exit have probes.  Rump cannot help here: it has its own scheduler
+Nothing tests affinity, processor sets, placement, stealing or either
+policy.  DTrace has no `sched` provider; only LWP create, start and
+exit have probes.  Rump cannot help here: it has its own scheduler
 (`rumpkern/scheduler.c`) and never runs `kern_runq.c`.
 
 ## What the other BSDs have
@@ -186,6 +186,9 @@ feature passes through them.
      build; missed frames of a 60 and 144 Hz periodic task while a
      build runs;
    - throughput: `build.sh`, a messaging benchmark, compression;
+     on diskless machines from a tmpfs chroot while NFS runs under
+     the big kernel lock
+     ([Backlog](Backlog#netbsd-core-changes), core change 88);
    - cache: working sets just under and over one cache domain's L3;
    - fairness: shares between nice levels and competing jobs;
    - energy: joules per build, idle package power.
@@ -219,9 +222,16 @@ number improves.  The numbers are the proof in its commit message.
    EEVDF meanwhile in the simulator only.
 8. Balancing between busy CPUs on clock-scaled load.
 
-Open item, to be taken up with steps 2 and 7
-([Backlog](Backlog#netbsd-core-changes), core change 86):
+Open items, to be taken up with steps 2 and 7
+([Backlog](Backlog#netbsd-core-changes), core changes 86 and 87):
 
+- **A work-conserving steal rule for second SMT threads**, designed
+  with a model first: an idle second thread takes work from busy CPUs
+  beyond its core, while first threads stay preferred for placement,
+  and no LWP shares a core while a first thread idles for longer than
+  a bound, tickless idle included.  Gate: a parallel build on real SMT
+  hardware at one job per core, one and a half and two, measured
+  before and after; it lands only if no point gets slower.
 - **CPU use from the exact run time**: the time-sharing estimate and
   `%CPU` decayed from `l_rtime`, which each switch keeps exactly;
   statclock kept for profiling only, and sampled with a randomized

@@ -1363,10 +1363,7 @@ See [CTF](CTF-type-data-for-DTrace).
   `kern/kern_runq.c`: `sched_cpuattach` (run queues), `sched_enqueue`,
   `sched_resched_cpu` (`RESCHED_IDLE`/`KPREEMPT`/`UPREEMPT`,
   `sched_kpreempt_pri`), `sched_takecpu`, `sched_bestcpu`,
-  `sched_idle` (stealing), `sched_kick_idle` (waking an idle CPU
-  without a tick, called from `hardclock` in `kern/kern_clock.c`),
-  `sched_preempted`, `sched_nextlwp`; model
-  `tests/models/kern/SmtSteal.tla`;
+  `sched_idle` (stealing), `sched_preempted`, `sched_nextlwp`;
   `kern/sched_4bsd.c`: `sched_tick`, `sched_schedclock`,
   `resetpriority`, `decay_cpu`, `sched_pstats_hook`, `updatepri`;
   `kern/kern_synch.c`: `mi_switch`, `kpreempt`, `sched_pstats`

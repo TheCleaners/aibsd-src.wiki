@@ -219,9 +219,7 @@ at `hz` (100 on most ports) on each CPU, in interrupt context:
 - `schedclock()` every `hz / 16` ticks: the scheduler's CPU estimate
   for the running LWP ([below](#time-sharing-priorities));
 - `sched_tick()` every `sched_rrticks` (100 ms): round-robin and
-  preemption checks; right after it, `sched_kick_idle()` (aiBSD) wakes
-  an idle CPU without a tick if LWPs wait here
-  ([below](#placement-and-migration));
+  preemption checks;
 - `cpufreq_tick()` where a CPU clock domain is managed
   ([Power management](Power-management#cpu-clock-rates-the-frequency-layer));
 - the tick count and the timecounter windup;
@@ -635,59 +633,39 @@ every `kern.sched.skim_interval` (10 ms), on other CPUs, package by
 package (`sched_idle()`, `sched_catchlwp()`).  The loop goes round
 after every interrupt that ends `cpu_idle()`: on a CPU that ticks,
 each hardclock (every 10 ms at `hz` 100).  An idle CPU without a tick
-goes round only when something wakes it (see the wake below).
+goes round only when something wakes it.
 
 **SMT: first and second threads.**  With SMT, the first hardware
 thread of each core is a *first-class* CPU and the others
-second-class, and placement prefers first threads:
-`sched_takecpu()` prefers an idle first-class CPU of the core, and a
+second-class, and the scheduler keeps work on first threads:
+`sched_takecpu()` prefers an idle first-class CPU of the core; a
 preempted LWP is moved only off a second-class CPU and only to an idle
 first-class one (`sched_preempted()`: moving it to a non-idle or
 second-class CPU "would prevent SMT being used to maximise
-throughput").  In stealing, the classes differ in rate, not in reach
-(aiBSD): a second-class CPU, after its own core's siblings, goes on to
-other cores too, but with its skim interval doubled, so an idle first
-thread usually takes a waiting LWP before it does.  An LWP a second
-thread takes while some first thread idles moves there at its next
-preemption.  The result: no hardware thread idles while an LWP waits
-that may run there, and while cores are idle each runs one LWP; once
-runnable LWPs outnumber cores, the second threads take the rest.  In
-NetBSD a second-class CPU's search ends at its own core, which leaves
-second threads of other cores idle while LWPs queue behind busy first
-threads.  FreeBSD's ULE likewise lets an idle CPU take work from any
-CPU.
+throughput"); and `sched_idle()` on a second-class CPU looks only at
+its own core's siblings, then stops.  So once runnable threads
+outnumber cores, threads queued behind busy first threads wait while
+second threads of other cores stay idle: in that range the scheduler
+is not work-conserving.  With 16 CPU-bound threads on 8 cores of 2
+threads, some CPUs run two to four threads while three or four second
+threads idle, for as long as the load lasts, with or without the tick
+on idle CPUs.
 
-**Waking an idle CPU without a tick (aiBSD).**  Stealing is a pull:
-the idle CPU has to look.  A CPU whose tick is stopped
-([above](#the-tick)) goes round its idle loop only when an interrupt
-wakes it, so without help LWPs would wait behind a busy CPU while
-another sleeps.  `sched_kick_idle()`, called by hardclock right after
-`sched_tick()`, is the push that makes up for it.  A CPU with LWPs
-waiting behind the running one looks for one idle CPU of its
-processor set that one of them may run on: only the highest-priority
-queue counts, the one `sched_catchlwp()` takes from, and only CPUs
-the LWPs' affinity allows.  It searches its own package first, then
-the others, and prefers a first thread to a second.  Under that CPU's
-run-queue lock it checks the CPU is still idle and sends it a
-reschedule; woken, the CPU goes round its idle loop and steals in
-`sched_idle()`.  Nothing is scanned while no CPU has a stopped tick
-(`tick_nstopped` is 0) or nothing waits, and LWPs held on the CPU by
-affinity wake nobody, so a pinned load does not wake another CPU at
-every tick for nothing.  This is the tickless counterpart of a ticking
-idle CPU's polling; Linux wakes an idle CPU for balancing in a
-comparable way.
-
-The rules are checked together in a model, `kern/SmtSteal.tla`
-([Models of kernel protocols](Models-of-kernel-protocols)): from every
-placement of a few CPU-bound LWPs on cores of two threads, with idle
-CPUs ticking or not, eventually no CPU idles while an LWP waits, no
-core runs two LWPs while another core's first thread idles, and no LWP
-moves any more.  Variants fail as they should: the NetBSD rule; a
-second thread allowed beyond its core only while no first thread is
-idle (with tickless idle the wake may keep finding the second thread
-while the first sleeps on); no wake; a second thread keeping its LWP
-at a yield; and a first thread handing its LWP to an idle second
-thread with none waiting, which never settles.
+The plain fix, letting an idle second thread steal from other cores
+too, has a cost that sets the constraint for a real one.  With
+tickless idle, an idle CPU takes work only when something wakes it.
+A second thread that has just gone idle and steals across cores at
+once puts an LWP on a core that is already busy while a first thread
+elsewhere sleeps, and the LWP shares that core until its next
+preemption moves it.  Short-lived processes pay that each time: under
+such a rule a parallel build with one job per core runs about 8 %
+slower, while the gain, CPU-bound threads on every hardware thread,
+does not show in build times.  So the next rule must bound how long
+an LWP shares a core while a first thread idles, and it is measured on
+a parallel build on real SMT hardware, at one job per core, one and a
+half and two, before it lands, under the
+[K1 plan](Plan-CPU-power-and-scheduling#order)
+([Backlog](Backlog#netbsd-core-changes), core change 87).
 
 ### The idle loop
 
