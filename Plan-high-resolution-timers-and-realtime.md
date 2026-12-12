@@ -126,6 +126,26 @@ computed from the time on demand, incremented by an event only while
 it is read heavily.  A deadman event that panics when the clock stops
 advancing joins H1's reflexes.
 
+Rules layer 1 must keep, each checked by a model of the design with
+a variant that breaks it ([Models of kernel protocols](Models-of-kernel-protocols)).
+A CPU without a tick is woken by nothing but its own timer, so an
+event that becomes the earliest on another CPU's queue must make that
+CPU reprogram its timer (an interprocessor interrupt, as FreeBSD's
+`cpu_new_callout` sends); otherwise the event waits for whatever
+happens to wake the CPU next.  The same holds for events moved off a
+CPU going offline: the CPU receiving them is kicked.  Scheduling looks
+up an event's CPU before taking that CPU's queue lock, so it checks
+the binding again under the lock; an event put on the queue of a CPU
+that has just gone offline would never fire.  The handler compares
+the earliest event's time with the clock before running it, since
+interrupts can come early or spuriously.  A cancel or a new schedule
+that comes while an event's function runs overrides the function's
+own request to run again.  For the tick counter computed on demand,
+the first periodic increment after a switch to counting comes at the
+next tick boundary strictly after the time read; rounding the time up
+to a boundary would make it fire at once when the switch lands exactly
+on one, and the counter would run a tick ahead of the clock.
+
 **2. High-resolution callouts** (machine-independent; FreeBSD).
 Callouts are kept in `sbintime_t` (or nanoseconds), each with a
 precision, and the earliest due is programmed through layer 1.  The
@@ -148,12 +168,20 @@ resolution and tolerance is the same idea in its simplest form.
 
 **Realtime.**
 - **A deadline class** beside `SCHED_FIFO` and `SCHED_RR`: earliest
-  deadline first with a constant-bandwidth server, each thread
+  deadline first with a constant-bandwidth server (Abeni and Buttazzo,
+  "Integrating multimedia applications in hard real-time systems",
+  RTSS 1998), each thread
   declaring runtime, deadline and period (the concepts of Linux's
   `SCHED_DEADLINE`, Zircon's deadline profiles and XNU's
   time-constraint policy).
 - **Admission control**: a reservation is refused when the sum would
-  exceed the CPUs' capacity.
+  exceed the CPUs' capacity, counted per set of CPUs a thread may run
+  on, not only over the whole machine.  With arbitrary affinities,
+  earliest deadline first loses its guarantee of bounded lateness, and
+  Linux's admission test is wrong in several respects (Tang et al.,
+  "On the defectiveness of SCHED_DEADLINE w.r.t. tardiness and
+  affinities, and a partial fix", RTNS 2021); affinities are kept to
+  shapes the test can account for.
 - **Priority inheritance that carries deadlines**: a lock holder runs
   with the parameters of the most urgent waiter (as Zircon's does).
 - **Duty-cycle limits for kernel work**: CPU-heavy kernel threads, such
