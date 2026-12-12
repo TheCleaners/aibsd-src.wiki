@@ -625,8 +625,19 @@ Consequences:
   counts them.  Callouts and timeouts are in ticks; `mstohz(ms)`
   converts.  Where a port has one-shot timers under clockintr(9) (x86),
   `hardclock()` is one event on a per-CPU queue of clock events rather
-  than the timer's own period; callouts still count its ticks
+  than the timer's own period
   ([layer 1 of the timer plan](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)).
+- **Due at a time rather than a tick**: `callout_schedule_ns(c, when,
+  slack)` and `callout_reset_ns()`, `kpause_ns()`,
+  `cv_timedwait_ns()` and `cv_timedwait_sig_ns()` take an absolute
+  deadline in nanoseconds of uptime (`callout_nsecuptime()` plus the
+  duration) and a slack: not before `when`, by `when + slack` as far
+  as the hardware goes.  Where clockintr runs they wake within
+  microseconds; elsewhere at the next tick
+  ([layer 2](Plan-high-resolution-timers-and-realtime#layer-2-callouts-and-sleeps-due-at-a-time)).
+  **A wait loop computes its deadline once** and passes the same one
+  on every round, so the waits add up to the timeout; recomputing a
+  relative timeout each round adds the rounding of every round.
 - `getmicrouptime()`, `getbinuptime()` read the time cached at the last
   tick (cheap, 1/`hz` resolution); `microuptime()`, `binuptime()`
   query the timecounter (precise, slower).  *Uptime* is monotonic;
@@ -641,7 +652,7 @@ Consequences:
 |---|---|---|---|
 | run later in a thread | workqueue(9) | workqueue (`queue_work`) | `linux_work.c` on NetBSD threads |
 | run after a delay | callout(9) (softint context) | `timer_list`, delayed work | callouts; delayed work arms a callout |
-| fine-grained timer | callout with ticks | `hrtimer` | `linux_hrtimer.c` on callouts |
+| fine-grained timer | `callout_schedule_ns` (a deadline and a slack) | `hrtimer` | `linux_hrtimer.c` on tick callouts ([Backlog](Backlog#compat-layer-gaps)) |
 | short work from interrupts | softint(9) | softirq, tasklet, `irq_work` | tasklets and irq_work on softints |
 | long-lived thread | kthread(9) | kthread | `linux_kthread.c` (see [threads](Threads-processes-and-tasks)) |
 | ordered work items | a dedicated workqueue | `kthread_worker` | an ordered Linux workqueue |

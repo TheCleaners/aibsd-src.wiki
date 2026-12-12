@@ -18,14 +18,18 @@ what is due.  A callout's time is a count of ticks, so no timer fires
 sooner than one tick (10 ms at `hz` 100), every timeout is rounded up
 to whole ticks, and the interrupt comes on every tick whether anything
 is due or not, waking idle CPUs.  `statclock()` does the statistics
-and profiling sampling, on the same or a second periodic clock.
+and profiling sampling, on the same or a second periodic clock.  The
+wheel and the tick remain; on the main ports layers 1 and 2
+([below](#layer-1-clock-interrupt-queues)) add callouts and sleeps due
+at a time beside them.
 
 **Who calls `hardclock()`.**  About 100 machine-dependent timer
 drivers, one or more per port.  Each programs its hardware for a
 fixed period.  The ones the main ports use can do one-shot: the Arm
-generic timer (`sys/arch/arm/cortex/gtmr.c`), the x86 local APIC (`sys/arch/x86/x86/lapic.c`, one-shot and
-TSC-deadline under layer 1, [below](#layer-1-clock-interrupt-queues)),
-the RISC-V SBI timer, and Xen's event timer.
+generic timer (`sys/arch/arm/cortex/gtmr.c`) and the x86 local APIC
+(`sys/arch/x86/x86/lapic.c`), both one-shot under layer 1
+([below](#layer-1-clock-interrupt-queues)), the RISC-V SBI timer, and
+Xen's event timer.
 
 **The tick interface.**  About 1,100 `callout_reset` and
 `callout_schedule` calls in the kernel, plus everything that waits a
@@ -146,7 +150,8 @@ next tick boundary strictly after the time read; rounding the time up
 to a boundary would make it fire at once when the switch lands exactly
 on one, and the counter would run a tick ahead of the clock.
 
-**2. High-resolution callouts** (machine-independent; FreeBSD).
+**2. High-resolution callouts** (machine-independent; FreeBSD; built
+as [below](#layer-2-callouts-and-sleeps-due-at-a-time)).
 Callouts are kept in `sbintime_t` (or nanoseconds), each with a
 precision, and the earliest due is programmed through layer 1.  The
 tick interface stays, as a wrapper that converts ticks to time, so
@@ -157,7 +162,8 @@ two execution classes, callouts run at a low interrupt level and
 callouts run in a thread.
 
 **3. Slack and coalescing** (policy).  Every wait carries a deadline
-and a slack with a mode (early, late, centre), as Zircon's do; expiries
+and a slack with a mode (early, late, centre), as Zircon's do (the
+deadline and a late-only slack are in layer 2 already); expiries
 whose windows overlap share one interrupt.  Kernel timers get no slack
 unless they ask for it.  Timers that user programs set get their slack
 from the thread's class, an urgency class (normal, critical,
@@ -199,11 +205,13 @@ resolution and tolerance is the same idea in its simplest form.
 
 ## Layer 1: clock interrupt queues
 
-Layer 1 runs on x86 (`sys/kern/kern_clockintr.c`,
-`sys/sys/clockintr.h`, after OpenBSD's clockintr, ISC licence).  The
-tick is still there, now as one event among others: callouts still
-count ticks, so wakeup latency does not change at this layer; layer 2
-is where it drops.
+Layer 1 runs on x86 and on the Arm generic timer
+(`sys/kern/kern_clockintr.c`, `sys/sys/clockintr.h`, clockintr(9);
+after OpenBSD's clockintr, ISC licence).  The tick is still there, as
+one event among others.  On its own this layer changes no wakeup:
+callouts on the wheel still count ticks.  Layer 2
+([below](#layer-2-callouts-and-sleeps-due-at-a-time)) puts callouts
+and sleeps on the queue's clock.
 
 **The queue.**  Each CPU has a `struct clockqueue`: the events bound
 to it (`struct clockintr`, each with a callback and an expiry in
@@ -293,9 +301,32 @@ register write that selects the mode is a memory-mapped store and the
 deadline a `wrmsr`, which are not ordered with each other, so an
 `mfence` separates them.  Rearms beyond a second are capped; the
 dispatch then finds nothing due and rearms for the rest.  On resume
-the same start runs again.  `lapic_oneshot = false` keeps every timer
-periodic; `lapic_tscdeadline = false` keeps the count-down one-shot
-timer.  A port opts in by installing its timer with
+the same start runs again.  `lapic_oneshot = false` keeps every timer periodic.
+
+Several Intel generations have an erratum by which the timer in
+TSC-deadline mode can misbehave once `IA32_TSC_ADJUST` has been used,
+until a microcode update fixes it.  This kernel never writes that MSR,
+but firmware may (to line up the TSCs of several packages).  So before
+the switch every CPU reads its `TSC_ADJUST` on Intel CPUs that have
+it, and a non-zero value on any of them keeps the count-down timer.
+The gate looks at the MSR, not at model and microcode lists: a fixed
+CPU with a non-zero value loses deadline mode needlessly, which costs
+little.  `lapic_tscdeadline` is 0 (count-down), 1 (deadline mode where
+safe, the default) or 2 (deadline mode regardless).  The check runs
+once, at the switch; firmware that writes `TSC_ADJUST` on resume is
+not covered.
+
+**Arm.**  The generic timer's counter keeps running for the
+timecounter and `delay()`, which never used the timer, so unlike x86
+each CPU can switch as it starts its clock, with no later handover.
+Rearm writes the compare value (`CVAL`) as an absolute counter value;
+trigger writes the current count, so the interrupt is asserted at
+once.  The interrupt is level-triggered and stays asserted while the
+count is past the compare value, so the handler masks it before
+dispatching, rearm and trigger unmask it, and a queue with nothing on
+it leaves the timer masked.  `kern.clockintr.intrclock` reads
+`gtmr-virtual` or `gtmr-physical`; `gtmr_oneshot = false` keeps the
+periodic tick, as does the Allwinner A64 counter workaround.  A port opts in by installing its timer with
 `clockintr_cpu_init()` and calling `clockintr_dispatch()` from its
 interrupt; the others keep calling hardclock(9) from a periodic
 interrupt.
@@ -318,8 +349,129 @@ wakeup comes -- percentiles, periods slept through, and any early
 wakeup, which POSIX forbids and the test fails on -- by clock,
 scheduling class and load.  On a periodic tick a 1 ms sleep wakes
 about two ticks late (the timeout rounds up to a tick, plus the wait
-for the next tick boundary); it is the yardstick each layer is
-measured against.
+for the next tick boundary): some 19 ms at `hz` 100.  With layer 2 on
+a KVM guest with TSC-deadline timers, a 1 ms sleep typically wakes
+about 3 µs late at the median and under 30 µs at the 99th percentile,
+relative or absolute, also for a `SCHED_FIFO` thread among threads
+spinning on every CPU; under emulation (QEMU without acceleration,
+generic timer) about 0.1 ms.
+
+## Layer 2: callouts and sleeps due at a time
+
+**Time callouts beside the wheel** (`sys/kern/kern_timeout.c`,
+callout(9)).  `callout_schedule_ns(c, when, slack)` and
+`callout_reset_ns()` take a deadline in nanoseconds of uptime
+(`callout_nsecuptime()`, the clock clockintr keeps) and a slack: the
+function runs no earlier than `when` and, as far as the timer goes, no
+later than `when + slack`.  Such a callout goes on its CPU's
+**red-black tree keyed by `when + slack`**, not on the wheel.  Each
+CPU has **one clockintr event** for its tree, armed for the tree's
+smallest key (`cc_armed` records what it was asked for).  A schedule
+whose key is smaller than `cc_armed` moves the event -- from another
+CPU too, where clockintr's kick wakes the owner.  Tick callouts stay
+on the wheel, unchanged; both kinds share everything else (running,
+stopping, halting, lock-bound callouts, moving between CPUs), so a
+callout may be scheduled by ticks one time and by time the next.
+
+**The soft interrupt.**  The event's callback does nothing but
+schedule the callouts' soft interrupt.  That reads the clock and
+takes off the head of the tree every callout whose `when` has passed
+-- not its key: the slack only lets an earlier interrupt serve it --
+onto the todo list, and runs the list as for the wheel.  Before
+running each it compares the deadline with that time again and puts
+a callout that is not due back on the tree, since an interrupt may
+come early and a callout may have been rescheduled meanwhile.  At the
+end, under the CPU's callout lock, it arms the event for the tree's
+**new** head, read then, not remembered from the start: callouts
+scheduled while it ran are covered.  Ordering by `when + slack` and
+taking by `when` is what lets callouts whose windows overlap share an
+interrupt.
+
+**Without a one-shot timer.**  In a rump kernel, on a CPU before its
+timer is handed over to clockintr, and on ports still periodic,
+`callout_hardclock()` takes due callouts off the tree at each tick:
+the interface is the same everywhere, the precision is the tick's.
+
+**Model.**  `tests/models/kern/CalloutTime.tla`: threads on any CPU
+schedule callouts with deadlines and slack, the event fires, the soft
+interrupt takes, runs (with the lock given up between callouts, so
+schedules and stops interleave) and rearms.  **NoEarly**: no callout
+runs before its deadline.  **Covered**: whenever no soft interrupt is
+pending or running on a CPU, its event is due by every deadline plus
+slack on its tree (with ArmedTrue: `cc_armed` is the event's time).
+Both are `KASSERT`s, NoEarly before each time callout runs and
+Covered after each rearm.  The variants fail as they should: `noarm`
+(a schedule never moves the event) and `stalemin` (the soft interrupt
+arms for the minimum it saw when it began) break Covered, `norecheck`
+(no second look at the time before running) breaks NoEarly.  The
+callout execution models (CalloutLock, CalloutMove) hold unchanged
+against the same code; the timer and the kick are ClockIntr's.
+
+**Sleeps until a deadline.**  `sleepq_block_ns(when, slack, ...)`
+puts a sleeping LWP's timeout callout on the time tree;
+`kpause_ns()`, `cv_timedwait_ns()` and `cv_timedwait_sig_ns()` are
+built on it (kpause(9), condvar(9)).  The argument is an **absolute
+deadline**, which changes how wait loops are written: a loop that
+waits, wakes for a reason that does not satisfy it, and waits again
+keeps the one deadline it computed at the start, so the waits add up
+to the timeout given.  A loop that converts the time left to ticks on
+every round rounds up each time, and can wait longer than asked by up
+to a tick per round.
+
+**Converting user timeouts.**  `ts2deadline()` turns a user timeout
+for `CLOCK_MONOTONIC` or `CLOCK_REALTIME`, absolute or relative, into
+a deadline, validating it as `ts2timo()` does.  An absolute
+`CLOCK_MONOTONIC` time **is** the deadline, since uptime is that
+clock.  For `CLOCK_REALTIME`, which can be stepped, the deadline is
+the time left from now; a sleeper that wakes looks at the clock again
+and, if the wall-clock time has not come, sleeps for what is left.
+The CPU-time clocks stay on ticks (`ts2timo()`).  Deadlines are cut at
+2^33 seconds (about 272 years); whoever waits that long waits again.
+
+**User waits and timers on deadlines.**  `nanosleep` and
+`clock_nanosleep`; condition-variable waits, so `lwp_park` and the
+pthread waits; futex waits; `poll`, `pollts` and `select`; `kevent`
+waits; `sem_timedwait` and `sem_clockwait`; `sigtimedwait`;
+`mq_timedsend` and `mq_timedreceive`.  Interval timers (`setitimer`,
+`timer_settime`, `timerfd`) and `EVFILT_TIMER` schedule their callouts
+at the timer's value rather than at the next tick.  A few kernel waits
+that start from user space remain on ticks.
+
+**A floor for periodic timers.**  A timer that rides the tick cannot
+expire more often than `hz` times a second, which bounds what a
+program's periodic timer costs the kernel.  A timer due at a time has no such
+bound: a 1 ns interval would run its callout as fast as the CPU can.
+So timer values and intervals are rounded up to `kern.timer_min_ns`
+(sysctl(7); 10 µs by default, 1 ns to 1 s).  The refinement is
+consumer-paced rearming -- a timer whose expiries nobody has taken is
+not rearmed until they are, as Linux does for a POSIX timer whose
+signal is still queued ([Backlog](Backlog#netbsd-core-changes), core
+change 84).
+
+**`EVFILT_TIMER`'s period.**  A periodic `EVFILT_TIMER` computes each
+expiry from the first one plus whole periods, not from when the last
+one actually ran, so it does not drift by each expiry's lateness; an
+expiry that comes after the next one was already due counts both in
+the event's data.  With `NOTE_ABSTIME` it fires once (kqueue(2)).
+
+**Slack.**  `cv_timedwaitbt()`'s `epsilon` is the wait's slack: the
+wakeup may come anywhere in `[t, t + epsilon]`, at the latest when
+nothing else on the CPU is due earlier -- a wait whose window overlaps
+another timer's is served by that timer's interrupt.  Kernel waits
+get no slack unless they pass one; the MMC and NAND drivers that pass
+a second use it for error timeouts.  This is the mechanism layer 3
+puts a policy on ([Design](#design), point 3): slack chosen by the
+thread's class instead of by each caller, and a counter of expiries
+that shared an interrupt.
+
+**What layer 2 leaves.**  The tick interface is not a wrapper over
+time callouts: the wheel stays beside the trees, and kernel callers
+that schedule in ticks move to `callout_schedule_ns` where finer
+timing helps them (an adaptive protocol timer first).  The periodic
+hardclock still runs on every CPU, carrying statclock and the
+scheduler's clock; ddb's `show callout` lists the wheel, not yet the
+time trees.  The state is kept in [Backlog](Backlog#netbsd-core-changes)
+core change 24.
 
 ## aiBSD's own contributions
 
@@ -408,13 +560,20 @@ alongside step 1: they need nothing from the layers.
 2. Layer 1 on the Arm generic timer and the x86 local APIC, the other
    ports periodic behind the same interface; the cyclic backend's
    one-shot `reprogram()`; the tick counter on demand.  Done: the
-   queues and the x86 local APIC, one-shot and TSC-deadline
-   ([above](#layer-1-clock-interrupt-queues)).  Left: the Arm generic
-   timer, RISC-V and Xen; statclock, the scheduler's tick and
-   profiling as events of their own; event binding to CPU sets and
-   moving events off a CPU going offline; the cyclic backend; the
-   tick counter on demand.
-3. Layer 2, with the tick interface as a wrapper.
+   queues, the x86 local APIC (one-shot and TSC-deadline) and the Arm
+   generic timer ([above](#layer-1-clock-interrupt-queues)).  Left:
+   RISC-V and Xen; statclock, the scheduler's tick and profiling as
+   events of their own; event binding to CPU sets and moving events
+   off a CPU going offline; the cyclic backend; the tick counter on
+   demand.
+3. Layer 2, with the tick interface as a wrapper.  Done: time
+   callouts beside the wheel, deadline sleeps, the user waits and
+   timers, the periodic-timer floor
+   ([above](#layer-2-callouts-and-sleeps-due-at-a-time)).  Left: the
+   tick interface as a wrapper (the wheel stays for now), kernel
+   callers that need finer timing moved to time, ddb listing the time
+   trees, consumer-paced rearming of periodic timers (Backlog core
+   change 84).
 4. Layer 3 and the coalescing counter.
 5. The deadline class, admission control and inheritance of deadlines;
    duty-cycle limits for kernel threads; then profiles by role.
@@ -423,7 +582,8 @@ alongside step 1: they need nothing from the layers.
 
 Protocol timers that adapt to round trips measured in milliseconds
 (Bluetooth H5 retransmission, network retransmission timeouts), which
-are clamped to one tick until layer 2; low-latency audio; input;
+are clamped to one tick while they schedule in ticks and need
+`callout_schedule_ns` to go below; low-latency audio; input;
 `nanosleep` and `timer_create` precision; DTrace's profile probes,
 which the CTF and DTrace tooling and the GPU performance baselines
 rely on; and power: tickless idle lets
