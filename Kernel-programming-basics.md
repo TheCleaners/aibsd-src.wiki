@@ -621,6 +621,12 @@ Consequences:
 
 ### Time
 
+The whole path from clock to scheduler -- timecounters, clock
+interrupts, the tick, callouts, sleeps, user timers and how the
+scheduler picks a thread -- is in
+[Time, timers and scheduling](Time-timers-and-scheduling); the points
+below are what a driver writer needs first.
+
 - `hz` clock interrupts per second drive `hardclock()`; `getticks()`
   counts them.  Callouts and timeouts are in ticks; `mstohz(ms)`
   converts.  Where a port has one-shot timers under clockintr(9) (x86),

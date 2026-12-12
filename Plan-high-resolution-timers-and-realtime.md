@@ -6,7 +6,9 @@ they idle, and threads whose wakeup latency is bounded.  Written before
 implementation; steps are updated as they land.  See the
 [Roadmap](Roadmap#phase-1--toolchain-and-graphics-in-parallel) for where
 K9 sits, and [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)
-(K1), whose measurements show what the tick costs.
+(K1), whose measurements show what the tick costs.  How the timers
+and the scheduler work as built, end to end, is in
+[Time, timers and scheduling](Time-timers-and-scheduling).
 
 ## What exists
 

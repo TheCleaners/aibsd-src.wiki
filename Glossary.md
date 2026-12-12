@@ -63,6 +63,8 @@ maps, segments). [Memory and DMA](Memory-and-DMA#dma).
 **bus_space** (N) — NetBSD's machine-independent register access (tags
 and handles). [PCI](PCI).
 
+**callout** (N) — a function to run once, later, in soft interrupt context (callout(9)); per-CPU, on a timing wheel when scheduled in ticks, on a time tree when scheduled for a time (a). [Time, timers and scheduling](Time-timers-and-scheduling#callouts).
+
 **cfattach, cfdriver** (N) — an attachment (match/attach/detach for one
 kind of parent) and a driver (name, instances).
 [Devices](Devices-and-drivers).
@@ -71,6 +73,8 @@ kind of parent) and a driver (name, instances).
 each range of code (an FDE, sharing a CIE's initial rules), where the
 caller's frame is and where saved registers are, which is what an
 unwinder steps with. [Signals and unwinding](Signals-and-stack-unwinding#unwind-information).
+
+**clockintr** (a, after OpenBSD) — per-CPU queues of clock events on a one-shot timer: each CPU's timer is set for its earliest event, and other CPUs kick it when they put an earlier one on its queue. [Time, timers and scheduling](Time-timers-and-scheduling#clock-interrupts-aibsd).
 
 **cloning device** — a character device whose open creates a new
 descriptor with its own per-open state (`fd_clone`, returning
@@ -140,6 +144,8 @@ reads it to type probe arguments.  [CTF](CTF-type-data-for-DTrace).
 **ddb** (N) — the in-kernel debugger, entered on a panic or from the
 console. [Debugging](Debugging-the-kernel#ddb-the-in-kernel-debugger).
 
+**decay-usage scheduling** — the BSD time-sharing policy (SCHED_4BSD): a thread's priority falls as it uses CPU (`l_estcpu`) and recovers as the estimate decays, faster when the load is low. [Time, timers and scheduling](Time-timers-and-scheduling#time-sharing-priorities).
+
 **devres, devm_\*** (L) — managed resources, released automatically
 when the driver detaches or the device goes. [Devices](Devices-and-drivers).
 
@@ -199,6 +205,8 @@ GPL code. [DRM integration](DRM-integration#shadowing-headers).
 **group leader** (L) — the first task of a thread group (a process).
 [Threads](Threads-processes-and-tasks).
 
+**hardclock** (N) — the periodic work of each CPU at `hz`: tick count, statistics, the scheduler's clock, the callout wheel; an event on the clockintr queue where clockintr runs. [Time, timers and scheduling](Time-timers-and-scheduling#the-tick).
+
 **implicit LWP** (N, rump) — the temporary LWP a host thread runs on in
 a rump kernel when it has none of its own.
 [Testing](Testing#rump-pitfalls).
@@ -212,6 +220,8 @@ its intent is applied.
 search order (the program first) taking the place of a library's
 definition of the same name for every object in the process.
 [Dynamic linker](The-dynamic-linker#binding-symbols).
+
+**intrclock** (a) — the interface of a one-shot timer to clockintr: `ic_rearm(ns)` and `ic_trigger()`; the x86 local APIC and the Arm generic timer provide one.
 
 **ioctl window** (a) — while a Linux ioctl runs, the range of the kernel
 buffer holding its argument, which `copy_from_user`/`copy_to_user`
@@ -243,6 +253,8 @@ the buffer cache's. [Debugging](Debugging-the-kernel#kernel-histories).
 still taken around code not marked MP-safe (`D_MPSAFE`,
 `CALLOUT_MPSAFE`, `SOFTINT_MPSAFE`, ...); dropped across sleeps.
 [Kernel basics](Kernel-programming-basics#execution-contexts).
+
+**kernel preemption** — switching away from a thread while it runs kernel code, at a point where it holds no spin lock; in NetBSD for priorities from `sched_kpreempt_pri` (the real-time range) up, on ports with `__HAVE_PREEMPTION`. [Time, timers and scheduling](Time-timers-and-scheduling#preemption).
 
 **knote, filterops** — a kqueue registration on an object, and the
 filter functions (`f_attach`, `f_detach`, `f_event`) that decide when it
@@ -367,6 +379,8 @@ appears to software as a PCI-to-PCI bridge.
 used for unit tests, including on Linux hosts.
 [Testing](Testing).
 
+**run queue** — the threads ready to run on a CPU: in NetBSD one per CPU, a list per priority with a bitmap of non-empty lists, under `spc_mutex`. [Time, timers and scheduling](Time-timers-and-scheduling#run-queues-and-picking-the-next-lwp).
+
 **sanitizers (KASAN, KCSAN, KMSAN, KUBSAN)** (N) — compiler
 instrumentation in debug kernels that finds bad memory accesses, data
 races, uninitialized reads and undefined behaviour.
@@ -389,6 +403,8 @@ pressure to make a subsystem free caches.  UVM has no such hook yet.
 signal handler returns to; it calls `setcontext` on the saved context,
 and its CFI lets an unwinder step from the handler to the interrupted
 code. [Signals and unwinding](Signals-and-stack-unwinding#the-trampolines-unwind-information).
+
+**slack** — how much later than its deadline a timer may fire, so that timers whose windows overlap share one interrupt; `callout_schedule_ns(c, when, slack)` (a).
 
 **softint** (N) — a software interrupt: a handler run soon, on the CPU
 that scheduled it, at a soft IPL, in a thread it may block in only
@@ -419,6 +435,12 @@ events, and the daemon acting on them. [State and events](Exporting-state-and-ev
 **task (task_struct)** (L) — Linux's thread structure.
 [Threads](Threads-processes-and-tasks).
 
+**tick** — one period of the periodic clock interrupt (1/`hz`); `getticks()` counts them. Idle CPUs stop theirs (a). [Time, timers and scheduling](Time-timers-and-scheduling#the-tick).
+
+**timecounter** (N, from FreeBSD) — a free-running hardware counter of known frequency from which the time is computed: base at the last windup plus counts since, times a scale. [Time, timers and scheduling](Time-timers-and-scheduling#reading-the-time).
+
+**timing wheel** — an array of buckets indexed by expiry time modulo its size, with coarser levels for later times (Varghese and Lauck's scheme 7); NetBSD's tick callouts use four levels of 256.
+
 **TLB, shootdown** — the TLB caches address translations, per CPU, not
 coherently with page tables; after a change, a shootdown interrupts
 the other CPUs so they invalidate (`pmap_tlb_shootdown`,
@@ -438,6 +460,8 @@ upstream sources. [DRM integration](DRM-integration).
 range of a process, with the file, offset and `vm_ops`; its
 `vm_ops->fault` is called on access to a page not yet mapped.  The
 UVM counterpart is a map entry and its object's pager.
+
+**windup** — the timecounter update that folds the counts since the last one into the base time and publishes a new timehands; coarse clocks return the time as of the last windup.
 
 **wiring** — keeping a page off the paging queues so it cannot be paged
 out (`wire_count`); counted.  The compat layer's page references on

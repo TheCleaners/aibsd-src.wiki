@@ -19,6 +19,7 @@ and partly written up; **[todo]** = not yet learned.
   [Kernel programming basics](Kernel-programming-basics),
   [Debugging the kernel](Debugging-the-kernel),
   [Threads, processes and tasks](Threads-processes-and-tasks),
+  [Time, timers and scheduling](Time-timers-and-scheduling),
   [Devices and drivers](Devices-and-drivers), [PCI](PCI), [USB](USB),
   [Wi-Fi and net80211](Wi-Fi-and-net80211),
   [Virtual memory](Virtual-memory) ([UVM internals](UVM-internals),
@@ -266,6 +267,15 @@ pointers, to be written out.
 
 Also in Part III (unnumbered so the numbering below stays stable):
 
+- **[Time, timers and scheduling](Time-timers-and-scheduling)** [written]
+  - timecounters, timehands and windups, precise and coarse reads;
+    one-shot clock interrupts and per-CPU queues, kicks; what the tick
+    does and the tick count kept by the time; idle CPUs without a
+    tick; callouts on the timing wheel and the time tree, placement,
+    softclock, halting and lock-bound callouts; soft interrupts as
+    threads; sleeping with a timeout; user timers; the scheduler's
+    priorities, run queues, decay usage, preemption, placement and
+    idle loop; two events traced end to end
 - **[USB](USB)** [written]
   - how USB works: hubs, enumeration, endpoints, data toggles and
     sequence numbers, halts, transaction translators, xHCI rings and

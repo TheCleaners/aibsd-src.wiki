@@ -145,6 +145,8 @@ The disguise has visible seams:
 
 ## Further reading
 
+How LWPs are scheduled, sleep with timeouts and are woken:
+[Time, timers and scheduling](Time-timers-and-scheduling).
 kthread(9), specificdata(9), workqueue(9), softint(9), callout(9);
 `sys/kern/kern_exit.c` (`exit1`); FreeBSD's
 `sys/compat/linuxkpi/common/src/linux_current.c`.

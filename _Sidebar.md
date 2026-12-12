@@ -26,6 +26,7 @@
 - [Atomic operations in userland](Atomic-operations-in-userland)
 - [Signals and stack unwinding](Signals-and-stack-unwinding)
 - [Threads, processes, tasks](Threads-processes-and-tasks)
+- [Time, timers, scheduling](Time-timers-and-scheduling)
   - [Plan: Futex foundation](Plan-Futex-foundation)
 - [Devices and drivers](Devices-and-drivers)
 - [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)

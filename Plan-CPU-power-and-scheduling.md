@@ -5,8 +5,9 @@ it idles, and where threads run, as one design, because each of the
 three depends on what the others know.  Written before
 implementation; steps are updated as they land.  See the
 [Roadmap](Roadmap) for where K1 sits, [Power management](Power-management)
-for pmf(9), and [Threads, processes and tasks](Threads-processes-and-tasks)
-for LWPs.
+for pmf(9), [Threads, processes and tasks](Threads-processes-and-tasks)
+for LWPs, and [Time, timers and scheduling](Time-timers-and-scheduling)
+for how the scheduler and the timers work as built.
 
 ## What exists
 
