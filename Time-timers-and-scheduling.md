@@ -326,8 +326,12 @@ The event's callback only schedules the soft interrupt, which takes
 off the tree every callout whose `c_when` has passed -- not its key:
 a callout whose window has begun rides on an interrupt that came for
 another -- runs them, and at the end sets the event for the tree's new
-head.  Where clockintr does not run, `callout_hardclock()` takes due
-callouts off the tree at each tick.  Tick and time callouts share
+head.  Firing at the end of the window is intended: it is the latest
+the callout may run, and any interrupt that comes earlier, for this
+callout's CPU and for whatever reason, takes it sooner, so callouts
+whose windows overlap are served by one wake.  Where clockintr does
+not run, `callout_hardclock()` takes due callouts off the tree at each
+tick.  Tick and time callouts share
 everything else, and one callout may be scheduled either way.
 
 ### Which CPU a callout runs on
@@ -566,6 +570,20 @@ up, which is what keeps interactive programs responsive.  All three
 run from the hardclock of the CPU the thread runs on: a busy CPU
 ticks, so they see what they need.
 
+**The estimate is sampled, not measured.**  CPU use reaches
+`l_estcpu`, `%CPU` and the user and system times through
+`statclock()`, which charges whichever LWP is on the CPU at the
+moment of the tick.  On x86 and Arm `stathz` is 0, so the samples are
+taken inside the hardclock, at the same phase every period and
+without jitter.  A thread that runs between ticks and sleeps across
+each one is never sampled: it is reported as using little CPU and
+keeps a high time-sharing priority while it uses most of a CPU
+(Tsafrir, Etsion and Feitelson, "Secretly monopolizing the CPU
+without superuser privileges", USENIX Security 2007).  The exact run
+time is known (`l_rtime`, kept at each switch); the
+[plan](Plan-CPU-power-and-scheduling#order) takes the decay from it
+([Backlog](Backlog#netbsd-core-changes), core change 86).
+
 ### Real-time classes
 
 `SCHED_FIFO` and `SCHED_RR` threads (sched(3), `pthread_setschedparam`)
@@ -610,12 +628,31 @@ to the CPU with the lowest priority, searching from its last package
 LWP may be sent to a better CPU (`sched_preempted()`).
 
 The other direction is **stealing**: an idle CPU, each time its idle
-loop runs, looks for work on its SMT siblings and then, at most every
-`skim_interval`, on other CPUs, package by package
-(`sched_idle()`, `sched_catchlwp()`).  While it ticks, an idle CPU's
-`sched_tick()` sends it through that loop every 100 ms.  An idle CPU
-without a tick runs it only when something wakes it, so moving work
-toward idle CPUs rests on placement at wakeup.
+loop goes round, looks for work on its SMT siblings and then, at most
+every `kern.sched.skim_interval` (10 ms), on other CPUs, package by
+package (`sched_idle()`, `sched_catchlwp()`).  The loop goes round
+after every interrupt that ends `cpu_idle()`: on a CPU that ticks,
+each hardclock (every 10 ms at `hz` 100).  An idle CPU without a tick
+goes round only when something wakes it.
+
+**SMT: first and second threads.**  With SMT, the first hardware
+thread of each core is a *first-class* CPU and the others
+second-class, and the scheduler keeps work on first threads:
+`sched_takecpu()` prefers an idle first-class CPU of the core; a
+preempted LWP is moved only off a second-class CPU and only to an idle
+first-class one (`sched_preempted()`: moving it to a non-idle or
+second-class CPU "would prevent SMT being used to maximise
+throughput"); and `sched_idle()` on a second-class CPU looks only at
+its own core's siblings, then stops.  So once runnable threads
+outnumber cores, threads queued behind busy first threads wait while
+second threads of other cores stay idle: in that range the scheduler
+is not work-conserving.  With 16 CPU-bound threads on 8 cores of 2
+threads, some CPUs run two to four threads while three or four second
+threads idle, for as long as the load lasts, with or without the tick
+on idle CPUs.  The direction is a work-conserving steal rule for
+second-class CPUs, designed with a model, under the
+[K1 plan](Plan-CPU-power-and-scheduling#order)
+([Backlog](Backlog#netbsd-core-changes), core change 85).
 
 ### The idle loop
 

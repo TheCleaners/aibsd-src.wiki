@@ -59,6 +59,16 @@ queues in `kern_runq.c`:
   recorded but not used for placement.
 - Nothing balances busy CPUs against each other: imbalance is
   corrected only at wakeup and when a CPU goes idle.
+- With SMT the policy is not work-conserving once runnable threads
+  outnumber cores: a preempted thread moves only off a second thread
+  and only to an idle first thread, and an idle second thread steals
+  only from its own core, so queued threads wait while second threads
+  of other cores idle
+  ([how it works](Time-timers-and-scheduling#placement-and-migration)).
+- CPU use is sampled at the tick (`statclock()` inside the hardclock
+  on x86 and Arm, without jitter), and 4BSD's estimate is fed by those
+  samples: a thread that runs between ticks is not charged
+  ([how it works](Time-timers-and-scheduling#time-sharing-priorities)).
 
 The policies only compute priorities.  4BSD decays an estimate of CPU
 use, and once a second walks every process under `proc_lock`
@@ -206,6 +216,21 @@ number improves.  The numbers are the proof in its commit message.
 7. Policies selectable at boot; the policy baseline against Linux.
    EEVDF meanwhile in the simulator only.
 8. Balancing between busy CPUs on clock-scaled load.
+
+Open items, to be taken up with steps 2 and 7
+([Backlog](Backlog#netbsd-core-changes), core changes 85 and 86):
+
+- **A work-conserving steal rule for second SMT threads**, designed
+  with a model first: an idle second thread takes work from busy CPUs
+  beyond its core when queues there are longer than one, while
+  first threads stay preferred for placement.
+- **CPU use from the exact run time**: the time-sharing estimate and
+  `%CPU` decayed from `l_rtime`, which each switch keeps exactly;
+  statclock kept for profiling only, and sampled with a randomized
+  period (as layer 1 of the
+  [timer plan](Plan-high-resolution-timers-and-realtime#design)
+  intends), so that sampling cannot be dodged by running between
+  ticks.
 
 Tickless operation is a milestone of its own, roadmap K9
 (high-resolution timers and realtime scheduling), in phase 1 after
