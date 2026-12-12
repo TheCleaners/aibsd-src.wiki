@@ -598,7 +598,10 @@ its own plan page when it starts.
   and layer 2 (callouts and sleeps due at a time, the user waits and
   timers on deadlines;
   [plan](Plan-high-resolution-timers-and-realtime#layer-2-callouts-and-sleeps-due-at-a-time))
-  are in; the tick on demand, layer 3 and the realtime side are next.
+  and idle CPUs without a tick (the tick count kept by the time;
+  [plan](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick))
+  are in; what still wakes idle CPUs, layer 3 and the realtime side
+  are next.
   K16's adaptive
   path-check interval runs on it.  Waiting on it as well: the Linux
   layer's sub-tick sleeps and hrtimers (a GPU driver's register waits,

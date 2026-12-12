@@ -627,6 +627,16 @@ Consequences:
   `hardclock()` is one event on a per-CPU queue of clock events rather
   than the timer's own period
   ([layer 1 of the timer plan](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)).
+- **Idle CPUs stop the tick** there: an idle CPU parks its hardclock
+  until the first tick callout on its wheel needs it, so no CPU in
+  particular counts ticks.  `getticks()` is kept by the time: every
+  ticking CPU raises it to the count of its own period, and while no
+  CPU ticks a read computes it from the time.  It stays monotone and
+  never runs ahead of the time, but it is not "one more per
+  interrupt": code that counts its own hardclock calls, or expects a
+  callout per tick on an idle CPU, is wrong.  A callout scheduled
+  onto a stopped CPU wakes it if due before its parked hardclock
+  ([idle CPUs without a tick](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)).
 - **Due at a time rather than a tick**: `callout_schedule_ns(c, when,
   slack)` and `callout_reset_ns()`, `kpause_ns()`,
   `cv_timedwait_ns()` and `cv_timedwait_sig_ns()` take an absolute
@@ -639,7 +649,8 @@ Consequences:
   on every round, so the waits add up to the timeout; recomputing a
   relative timeout each round adds the rounding of every round.
 - `getmicrouptime()`, `getbinuptime()` read the time cached at the last
-  tick (cheap, 1/`hz` resolution); `microuptime()`, `binuptime()`
+  windup of the timecounter, which a tick or, while no CPU ticks, the
+  read itself brings about (cheap, 1/`hz` resolution); `microuptime()`, `binuptime()`
   query the timecounter (precise, slower).  *Uptime* is monotonic;
   `microtime()` and friends give wall-clock time, which can be set
   backwards.  Measure intervals with uptime.

@@ -48,6 +48,7 @@ describe.  Nothing there is built or installed.
 | `net/VapDeliver.tla` | a frame handed to an 802.11 vap's interface through its per-CPU input queue (`ieee80211_vap_deliver_data`, `if_get_byindex`, `if_percpuq_enqueue`) while `if_detach` runs ([Wi-Fi and net80211](Wi-Fi-and-net80211#frames-into-the-network-stack)) | Taken (no reference on a destroyed target), Queued (nothing queued on a queue that is gone), Quiet (no input routine after the detach returned), Drained, Ends; each guard of the teardown has a failing variant |
 | `net/VapDestroy.tla` | a vap destroyed while its management timer, its state tasks and a raw-frame writer may still be at work (`ieee80211_vap_detach`) | NoUse (nothing looks at the freed vap), Ends; fails without the halt, the drain or bpf's wait, and with the halt before the stop |
 | `kern/CalloutTime.tla` | callouts scheduled for a time (`callout_schedule_ns`, `callout_softclock`): per-CPU trees keyed by deadline plus slack, one clockintr event per CPU, threads on any CPU scheduling, a soft interrupt that takes, runs with the lock given up between callouts, and rearms ([timer plan, layer 2](Plan-high-resolution-timers-and-realtime#layer-2-callouts-and-sleeps-due-at-a-time)) | NoEarly (no callout before its deadline), Covered and ArmedTrue (with no soft interrupt pending or running, the event is due by every deadline plus slack on the tree); both `KASSERT`s.  Variants `noarm` and `stalemin` break Covered, `norecheck` NoEarly |
+| `kern/TickIdle.tla` | idle CPUs without a tick (`kern_clock.c`, `kern_clockintr.c`, `kern_timeout.c`): CPUs tick, stop and wake, the tick count raised by ticking CPUs or computed from the time when none ticks, tick callouts scheduled onto stopped CPUs from anywhere, the last CPU to stop bounding its sleep ([timer plan](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)) | Monotone and NotAhead (the count), NoEarly and Covered (tick callouts on a stopped CPU's wheel), WindupBound.  Variant `stalebase` (no catch-up before a schedule) breaks NoEarly, `nopull` Covered, `nobound` WindupBound, `countinc` (add instead of raise) NotAhead.  Assumes the time comes from a counter that does not count these ticks, which `tc_retire()` makes true |
 | `kern/ClockIntr.tla` | per-CPU clock interrupt queues (`kern_clockintr.c`): threads on any CPU schedule and cancel, a one-shot timer only its CPU programs, kicks between CPUs, late and spurious interrupts, callbacks that ask to run again ([timer plan, layer 1](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)) | Covered, ArmedCovers (a `KASSERT` at the end of dispatch), NoEarly, CancelSticks (below) |
 | `kern/LwpContinue.tla` | an LWP created suspended suspending itself after an unlocked read of its flags, against `lwp_continue()` (`lwp_userret`) ([Kernel programming basics](Kernel-programming-basics#reading-without-locks)) | NotLost: once the continue is done the LWP is not left suspended (below) |
 | `usb/UsbPipeAbort.tla` | a USB pipe's queue against an abort (`usbd_transfer`, `usb_transfer_complete`, `usbd_ar_pipe`): two submitters, the host controller, a timeout task that drops the bus lock inside the controller's abort, and the abort ([USB](USB#aborting-a-pipe)) | Safe: one callback at a time on the pipe, nothing read of a transfer once its callback has begun, a refused transfer never called back, nothing taken off an empty queue; Ends: every accepted transfer ended, also one never started; AbortReturns.  Five variants, one per rule, fail |
@@ -496,7 +497,7 @@ model is the only check there is.
 
 ### A stale snapshot across a dropped lock
 
-Two models show the same pattern from opposite sides: a thread reads
+Three models show the same pattern from different sides: a thread reads
 shared state, the lock is not held (or is dropped) for a while, and
 the thread then acts on what it read.
 
@@ -527,6 +528,14 @@ both (both sides take both), the unlocked read as a step of its own,
 and checks NotLost: once the continue is done, the LWP is not
 suspended.  Without the second look at the flag under the lock
 (`norecheck`), the continue that lands between read and lock is lost.
+
+**TickIdle.**  Here the snapshot is a count, not a flag: a stopped
+CPU's callout wheel keeps the tick count it had when it stopped, and
+a tick callout is due a number of ticks after the wheel's count.  A
+schedule onto that wheel, from any CPU, first brings the count up to
+the time under the wheel's lock.  The variant `stalebase` schedules
+against the count as it stood: the callout is due *n* ticks after a
+count the time has left behind, so it runs early (NoEarly fails).
 
 The general rule: what a decision depends on is read again under the
 lock it is acted on under, or the design shows -- in the model, as a
@@ -675,7 +684,9 @@ Planned unless marked done, ranked by benefit against effort:
    and program-header parsing in exec; fuzzing for libdwarf and
    ctfconvert, later cd9660, msdosfs and the partition readers.
 9. **Callouts and tickless timers**, with K9.  Done: halt against
-   schedule (CalloutMove); the rest of the callouts open.
+   schedule (CalloutMove), callouts due at a time (CalloutTime), the
+   clock interrupt queues (ClockIntr), idle CPUs without a tick
+   (TickIdle); the rest of the callouts open.
 10. **Turnstiles and priority inheritance**, with K9 (TLA+); open.
 11. **Module link sets**: a build-time check over built objects, not a
     model.

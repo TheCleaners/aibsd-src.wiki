@@ -21,7 +21,8 @@ is due or not, waking idle CPUs.  `statclock()` does the statistics
 and profiling sampling, on the same or a second periodic clock.  The
 wheel and the tick remain; on the main ports layers 1 and 2
 ([below](#layer-1-clock-interrupt-queues)) add callouts and sleeps due
-at a time beside them.
+at a time beside them, and idle CPUs stop the tick
+([below](#idle-cpus-without-a-tick)).
 
 **Who calls `hardclock()`.**  About 100 machine-dependent timer
 drivers, one or more per port.  Each programs its hardware for a
@@ -46,7 +47,9 @@ fire at the statclock rate in practice, not at the rate asked for.
 
 **Tick readers.**  About 100 places read the tick counter
 (`getticks()`, `hardclock_ticks`) to measure intervals or stamp
-events; they need a tick count even when no tick interrupt runs.
+events; they need a tick count even when no tick interrupt runs,
+which the count kept by the time gives them
+([below](#idle-cpus-without-a-tick)).
 
 **Realtime.**  `SCHED_FIFO` and `SCHED_RR` threads run above
 time-sharing ones, and turnstiles lend a waiter's priority to a lock
@@ -127,7 +130,10 @@ The cyclic backend under DTrace gets a real one-shot `reprogram()` on
 this layer, so profile probes fire at the rate asked for.  The tick
 counter keeps working without a tick as illumos's hybrid `lbolt` does:
 computed from the time on demand, incremented by an event only while
-it is read heavily.  A deadman event that panics when the clock stops
+it is read heavily.  (As built, the count needs no such switch: every
+ticking CPU raises it to the count of its own expiry, and reads
+compute it from the time only while no CPU ticks;
+[below](#idle-cpus-without-a-tick).)  A deadman event that panics when the clock stops
 advancing joins H1's reflexes.
 
 Rules layer 1 must keep, each checked by a model of the design with
@@ -148,7 +154,9 @@ own request to run again.  For the tick counter computed on demand,
 the first periodic increment after a switch to counting comes at the
 next tick boundary strictly after the time read; rounding the time up
 to a boundary would make it fire at once when the switch lands exactly
-on one, and the counter would run a tick ahead of the clock.
+on one, and the counter would run a tick ahead of the clock.  The
+count as built keeps the same rule by raising to an expiry's own
+count, never past the time (NotAhead in its model).
 
 **2. High-resolution callouts** (machine-independent; FreeBSD; built
 as [below](#layer-2-callouts-and-sleeps-due-at-a-time)).
@@ -267,8 +275,10 @@ without a tick is woken by nothing but its own timer.
 (`intrclock`: `lapic`, `lapic-tsc-deadline` or `none`) and sums over
 the CPUs the time spent dispatching, early and spurious dispatches
 with their total earliness, prompt ones with their total lateness,
-events run, kicks sent, and a histogram of lateness in powers of two
-from 1 µs (`kern.clockintr.stats`).  Each CPU writes its own counters;
+events run, kicks sent, steps of waits longer than a timer can be
+set for, hardclocks stopped by idle CPUs and the periods they skipped,
+and a histogram of lateness in powers of two from 1 µs
+(`kern.clockintr.stats`).  Each CPU writes its own counters;
 a reader copies them under a per-queue generation count (0 while a
 writer is at work, then incremented) and retries on a change, so it
 gets a consistent copy without locking the queue.
@@ -299,8 +309,9 @@ costs less than the xAPIC's memory-mapped registers; trigger writes a
 deadline already passed (1; 0 would disarm).  In xAPIC mode the LVT
 register write that selects the mode is a memory-mapped store and the
 deadline a `wrmsr`, which are not ordered with each other, so an
-`mfence` separates them.  Rearms beyond a second are capped; the
-dispatch then finds nothing due and rearms for the rest.  On resume
+`mfence` separates them.  Rearms beyond `CLOCKINTR_MAXWAIT` (10 s)
+are capped; the dispatch then finds nothing due, counts a step and
+rearms for the rest ([below](#idle-cpus-without-a-tick)).  On resume
 the same start runs again.  `lapic_oneshot = false` keeps every timer periodic.
 
 Several Intel generations have an erratum by which the timer in
@@ -467,11 +478,162 @@ that shared an interrupt.
 **What layer 2 leaves.**  The tick interface is not a wrapper over
 time callouts: the wheel stays beside the trees, and kernel callers
 that schedule in ticks move to `callout_schedule_ns` where finer
-timing helps them (an adaptive protocol timer first).  The periodic
-hardclock still runs on every CPU, carrying statclock and the
-scheduler's clock; ddb's `show callout` lists the wheel, not yet the
+timing helps them (an adaptive protocol timer first).  The hardclock
+still carries statclock and the scheduler's clock, on every CPU that
+is not idle ([below](#idle-cpus-without-a-tick)); ddb's `show callout` lists the wheel, not yet the
 time trees.  The state is kept in [Backlog](Backlog#netbsd-core-changes)
 core change 24.
+
+## Idle CPUs without a tick
+
+Once every CPU's clock interrupts come through clockintr, an idle CPU
+stops its hardclock until something needs it, and the timer
+interrupts only for that, for time callouts, or for nothing.  Two
+things then have to work without a periodic tick: the tick count that
+`getticks()` returns, which about 100 places read, and the coarse
+clocks, which a tick refreshes.  Both are kept by the time instead
+(clockintr(9), "Idle CPUs without a tick").
+
+**The tick count by time** (`sys/kern/kern_clock.c`).  With a
+periodic tick the primary CPU's hardclock adds one to the count each
+period, and the count is right as long as that CPU ticks.  Once any
+CPU may stop, no CPU in particular can keep it.  So when the first CPU
+starts its clockintr hardclock (`hardclock_bytime()`), the count
+becomes the uptime in periods plus an offset fixed then, and from
+there on the hardclock of every CPU **raises** the count to that of
+the expiration it runs for -- the last one, when a late dispatch runs
+several -- with a compare-and-swap that only ever goes up.  Any CPU
+that ticks keeps the count; the others may stop.  Raising to a value
+rather than adding matters because several CPUs run a hardclock for
+the same period, and a CPU that wakes credits the periods it skipped:
+adding would count each of these and run the count ahead of the time.
+A CPU still on a periodic tick beside clockintr CPUs raises the count
+to the current time.
+
+**Winding the timecounter.**  The coarse clocks
+(`getnanouptime()`, `getmicrouptime()`, `getbinuptime()` and their
+wall-clock counterparts) return the time as of the last windup of the
+timecounter (timecounter(9)), and a windup is due every `tc_tick`
+ticks.  `tc_ticktock_n(n)` gathers the ticks by which whichever CPU
+raised the count advanced it, and winds once `tc_tick` have gathered.
+It takes the timecounter lock with `mutex_tryenter()`: whoever holds
+the lock is winding already, and the count stays up for the next
+tick.  That also lets the path be reached from under the lock, as
+when a message printed while winding is stamped with the time while
+no CPU ticks.
+
+**When no CPU ticks.**  With every CPU stopped nobody raises the count.
+Then `getticks()` and the coarse clocks themselves find that a period
+has passed, raise the count to the time and wind the timecounter
+(`tick_catchup()`).  The coarse clocks still come only from windups,
+as with a tick, so they stay as cheap as before when CPUs tick, and
+monotone across the change from one keeper to the other.  The last
+CPU to stop bounds its sleep: it wakes within a second or a quarter
+of the time the timecounter takes to wrap, whichever is less, so the
+timecounter is wound before its counter can wrap unseen.  A 32-bit
+timecounter on a clock of about 4 GHz wraps in about a second, hence
+the quarter.
+
+**The interrupt timecounter is retired.**  The `clockinterrupt`
+timecounter, the fallback where no hardware counter is better, counts
+hardclock ticks.  With the count kept by the time and the time read
+from a counter of the count, each would wait for the other and
+neither would move.  So the switch to counting by time retires it
+(`tc_retire()` in `sys/kern/kern_tc.c`): its quality goes to -1, it
+is not picked, and `kern.timecounter.hardware` refuses it.  Where it
+is the timecounter in use, the switch does not happen: the count goes
+up by one a tick as before, and no CPU stops its tick.  Linux has the
+same rule: only a clock source marked `CLOCK_SOURCE_VALID_FOR_HRES`
+(not the tick-counting `jiffies` one) can carry its tickless and
+high-resolution modes.
+
+**Stopping** (`sys/kern/kern_idle.c`, `sys/kern/kern_clockintr.c`,
+`sys/kern/kern_timeout.c`).  The idle loop calls
+`clockintr_idle_enter()` before `cpu_idle()` and
+`clockintr_idle_exit()` after it.  The callout wheel keeps a bit per
+bucket that says the bucket may hold callouts (`cc_busy`): set when a
+callout goes in, cleared when the bucket is moved to the todo list or
+a search finds it empty.  `callout_wheel_next()` looks, level by
+level, for the first busy bucket that the CPU's ticks would move:
+level 0 moves a bucket every tick, level *L* one at each multiple of
+256^*L* ticks, where it cascades into the levels below.  The hardclock
+event is parked at the time of that tick, or not set at all if the
+wheel is empty; the stop is skipped if work is due within the next
+period anyway.  The wheel's lock is held across the choice and the
+stop, so no callout comes in unseen.  Time callouts have their own
+event ([layer 2](#layer-2-callouts-and-sleeps-due-at-a-time)) and
+need nothing here.
+
+**While stopped.**  The wheel's own tick count (`cc_ticks`) stands
+still, and whoever needs it current brings it up to the time first
+(`callout_wheel_catchup()`): a callout scheduled onto the CPU from
+anywhere, the CPU's callout soft interrupt after some other interrupt
+woke it, and the CPU's own wake.  Catching up moves the buckets the
+skipped ticks would have moved, at most the 256 distinct buckets of
+each level however long the CPU slept, so its cost is bounded.  A
+tick callout scheduled onto a stopped CPU and due before its parked
+hardclock pulls the event in (`clockintr_hardclock_pull()`); from
+another CPU that is layer 1's kick, an interprocessor interrupt, as
+Linux's `wake_up_nohz_cpu()` is for its tickless CPUs.
+
+**Waking.**  Whatever wakes the CPU -- an interrupt, a thread to run,
+or its parked event -- it catches the wheel up, and the hardclock
+starts again at the next period on its old grid, so its phase does
+not drift.  The skipped periods are counted as idle time, where
+statclock would have counted them; the frequency layer
+([Power management](Power-management#cpu-clock-rates-the-frequency-layer))
+gets one `cpufreq_tick()`; heartbeat(9) is suspended while the CPU is
+stopped and resumed after, so a stopped CPU is not taken for a stuck
+one; and if no CPU was ticking, the timecounter is wound at once.
+
+**Idle time as tools see it.**  `kern.cp_time` and `/proc/stat` add,
+for a stopped CPU, the periods it is skipping at that moment
+(`clockintr_cp_idle()`, read under the queue's generation count like
+the statistics), so top(1) and the like see the CPU idle rather than
+frozen: over a 30-second window at rest a 16-CPU guest counts 48000
+of 48000 ticks idle.
+
+**Limits of the one-shot timers.**  A timer is set at most
+`CLOCKINTR_MAXWAIT` (10 s) ahead on the x86 local APIC and the Arm
+generic timer, which keeps the conversion from nanoseconds to timer
+cycles free of overflow (`clockintr_ns2cycles()`).  A longer wait
+goes in steps: an idle CPU with nothing due wakes every 10 s, finds
+nothing and sets the timer again.  Such steps are counted as
+`kern.clockintr.steps`, not as early interrupts.
+
+**When a CPU keeps its tick.**  Profiling (`psdiv != 1` or
+profiled processes), DTrace `profile` probes on the CPU (cyclics,
+which are still polled from the tick), a timecounter that is the tick
+itself, callouts waiting on the CPU's todo list or running, or a CPU
+anywhere without a one-shot timer under clockintr (the count is then
+not kept by time).  `sysctl kern.clockintr.tickless=0` keeps every
+tick; `kern.clockintr.stops` counts stops, `.skipped` the periods
+skipped.  At rest a 16-CPU guest takes about 55 clock interrupts a
+second in all instead of about 1600.  What still wakes an idle CPU,
+about three times a second, is the next step ([Order](#order)).
+
+**Model.**  `tests/models/kern/TickIdle.tla`: CPUs tick, stop and
+wake; reads of the count and schedules of tick callouts come from any
+CPU at any time.  **Monotone** (no read of the count returns less than
+an earlier one) and **NotAhead** (none returns more than the count
+from the time), for the count; **NoEarly** (a tick callout is due no
+earlier than *n* - 1 ticks after the count from the time when it was
+scheduled, the one tick of lag a periodic tick has too) and
+**Covered** (a stopped CPU's event is set no later than its earliest
+tick callout), for the wheel; **WindupBound** (while no CPU ticks,
+some CPU's event is due within the bound of the last windup).  Each
+variant breaks one: `stalebase` schedules onto a stopped CPU without
+catching its wheel up (NoEarly), `nopull` does not pull the event in
+(Covered), `nobound` lets the last CPU stop without the bound
+(WindupBound), `countinc` adds to the count instead of raising it
+(NotAhead).  The model takes the time from a counter that does not
+count these ticks; that assumption is what `tc_retire()` makes true
+in the kernel.
+
+**Not yet run.**  Suspend and resume through ACPI with CPUs stopped;
+the tickless path on i386, 32-bit Arm and the Raspberry Pi, where the
+kernels build but have not been booted with it
+([Backlog](Backlog#testing)).
 
 ## aiBSD's own contributions
 
@@ -561,11 +723,15 @@ alongside step 1: they need nothing from the layers.
    ports periodic behind the same interface; the cyclic backend's
    one-shot `reprogram()`; the tick counter on demand.  Done: the
    queues, the x86 local APIC (one-shot and TSC-deadline) and the Arm
-   generic timer ([above](#layer-1-clock-interrupt-queues)).  Left:
-   RISC-V and Xen; statclock, the scheduler's tick and profiling as
-   events of their own; event binding to CPU sets and moving events
-   off a CPU going offline; the cyclic backend; the tick counter on
-   demand.
+   generic timer ([above](#layer-1-clock-interrupt-queues)); the tick
+   count kept by the time, and idle CPUs without a tick
+   ([above](#idle-cpus-without-a-tick)).  Left: RISC-V and Xen;
+   statclock, the scheduler's tick and profiling as events of their
+   own; event binding to CPU sets and moving events off a CPU going
+   offline; the cyclic backend, so that DTrace `profile` probes do
+   not keep a CPU's tick; what still wakes an idle CPU a few times
+   a second (interprocessor interrupts for TLB shootdowns and per-CPU
+   periodic callouts are the first to look at).
 3. Layer 2, with the tick interface as a wrapper.  Done: time
    callouts beside the wheel, deadline sleeps, the user waits and
    timers, the periodic-timer floor
@@ -586,6 +752,6 @@ are clamped to one tick while they schedule in ticks and need
 `callout_schedule_ns` to go below; low-latency audio; input;
 `nanosleep` and `timer_create` precision; DTrace's profile probes,
 which the CTF and DTrace tooling and the GPU performance baselines
-rely on; and power: tickless idle lets
-CPUs reach and stay in deep idle states, which P1's suspend-to-idle
-needs.
+rely on; and power: tickless idle
+([above](#idle-cpus-without-a-tick)) lets CPUs reach and stay in deep
+idle states, which P1's suspend-to-idle needs.

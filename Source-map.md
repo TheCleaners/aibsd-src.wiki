@@ -1220,6 +1220,27 @@ See [CTF](CTF-type-data-for-DTrace).
 ### Time
 
 - **`sys/kernel.h`** — `getticks()`; compat `jiffies` is `getticks()`.
+- **Idle CPUs without a tick**
+  ([K9](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)) —
+  `kern/kern_clock.c`: `getticks()`, `hardclock_bytime` (offset fixed
+  at the first clockintr hardclock), `hardclock_keep`/`tick_raise`
+  (CAS that only raises), `tick_stop_ok`, `tick_stop`,
+  `tick_restart`, `tick_allstopped`/`tick_catchup`;
+  `kern/kern_tc.c`: `tc_retire` (the interrupt timecounter),
+  `tc_ticktock_n` (`mutex_tryenter`), `tc_windup_now`, the coarse
+  clocks' catch-up; `kern/kern_idle.c`: `clockintr_idle_enter`/`_exit`
+  around `cpu_idle()`; `kern/kern_clockintr.c`:
+  `clockintr_hardclock_stop` (`CQ_TICKLESS`, the windup bound),
+  `clockintr_hardclock_restart` (skipped periods to `CP_IDLE`),
+  `clockintr_hardclock_pull`, `clockintr_cp_idle`, `CLOCKINTR_MAXWAIT`
+  and `clockintr_ns2cycles` (`sys/clockintr.h`; used by `x86/lapic.c`
+  and `arm/cortex/gtmr.c`), `kern.clockintr.tickless`;
+  `kern/kern_timeout.c`: `cc_busy`, `callout_wheel_next`,
+  `callout_wheel_catchup`, `callout_idle_enter`/`_exit`,
+  `callout_cpu_current`, `callout_todo_wake`; `kern.cp_time` in
+  `kern/init_sysctl.c` and `/proc/stat` in
+  `miscfs/procfs/procfs_linux.c` add the periods being skipped.  Model
+  `tests/models/kern/TickIdle.tla`.
 - **`kern/kern_clockintr.c`, `sys/clockintr.h`** — clockintr(9)
   ([K9 layer 1](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)):
   `struct clockqueue` per CPU (`cq_mtx` spin at `IPL_SCHED`,
@@ -1234,7 +1255,8 @@ See [CTF](CTF-type-data-for-DTrace).
   `clockintr_cancel_locked`, `clockintr_unbind` (`CL_BARRIER`);
   `kern.clockintr.*`.  Model `tests/models/kern/ClockIntr.tla`.
 - **`arch/x86/x86/lapic.c`** — `lapic_rearm` (TSC deadline to
-  `MSR_TSC_DEADLINE`, or the count-down capped at 1 s),
+  `MSR_TSC_DEADLINE`, or the count-down; capped at
+  `CLOCKINTR_MAXWAIT`),
   `lapic_trigger`, `lapic_oneshot_start` (`x86_mfence` after the LVT
   write in xAPIC mode), `lapic_clockintr` (dispatch or periodic
   `hardclock`), `lapic_reset` (resume), `lapic_clockintr_start`

@@ -209,4 +209,6 @@ number improves.  The numbers are the proof in its commit message.
 Tickless operation is a milestone of its own, roadmap K9
 (high-resolution timers and realtime scheduling), in phase 1 after
 this one; the idle residency and wakeup counts of step 1 show what the
-tick costs.
+tick costs.  Idle CPUs stop their tick under K9
+([idle CPUs without a tick](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)),
+with the skipped periods counted as idle in `kern.cp_time`.
