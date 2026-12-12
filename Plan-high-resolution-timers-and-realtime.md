@@ -527,12 +527,66 @@ Then `getticks()` and the coarse clocks themselves find that a period
 has passed, raise the count to the time and wind the timecounter
 (`tick_catchup()`).  The coarse clocks still come only from windups,
 as with a tick, so they stay as cheap as before when CPUs tick, and
-monotone across the change from one keeper to the other.  The last
-CPU to stop bounds its sleep: it wakes within a second or a quarter
-of the time the timecounter takes to wrap, whichever is less, so the
-timecounter is wound before its counter can wrap unseen.  A 32-bit
-timecounter on a clock of about 4 GHz wraps in about a second, hence
-the quarter.
+monotone across the change from one keeper to the other.  The
+seconds counters `time_uptime`, `time_second` and `time_uptime32` are
+coarse clocks too, plain loads of what the last windup left; read
+through `getuptime()`, `getrealtime()` and `getuptime32()` they first
+catch up the same way while every CPU is stopped
+(`tick_coarse_catchup()` in `sys/sys/timevar.h`), so an interrupt
+that wakes a fully idle machine does not see them as old as the last
+windup.  The check is one load of the count of stopped CPUs, a
+variable written only as CPUs stop and start.
+
+**How long the timecounter may go unwound.**  A timecounter is read
+as the counter's advance since the last windup, masked to the width
+it is read with, and turned into time by multiplying with `th_scale`,
+which is 2^64 divided by the counter's frequency: the product is
+the elapsed time in units of 2^-64 s, added to the fraction of a
+`bintime` (timecounter(9)).  When nobody winds it, two limits follow.
+The counter **wraps** at its read width, and an advance of more than
+one wrap is indistinguishable from a smaller one.  And the **product**
+`th_scale * delta` fits in 64 bits only while the delta is under about
+a second of counts.  With every counter read at 32 bits, a 4 GHz TSC
+wraps in 1.07 s, and the last ticking CPU would have to wake every
+quarter of that, about 270 ms, for nothing but the windup.
+
+So a driver may read its counter at full width: `struct timecounter`
+has `tc_get_timecount64` and `tc_counter_mask64` (appended at the end,
+so modules that define a timecounter are rebuilt), and when they are
+set the time is kept through them; `tc_get_timecount` stays for code
+that wants the low 32 bits.  The x86 TSC provides all 64 bits, the
+Arm generic timer 56, the least the architecture allows (years before
+a wrap even at 1 GHz).  `sys/kern/kern_tc.c` turns any delta into time
+exactly: each set of timehands keeps `th_large_delta`, `UINT64_MAX /
+th_scale`, and `bintime_add_tc_delta()` uses the one 64-bit product
+up to it and the full 128-bit product beyond (`tc_mul128()`:
+`__int128` where the compiler has it, four 32-by-32-bit partial
+products elsewhere), adding the high half to the seconds.  The common
+case, a windup within a tick, costs one 64-bit multiplication.
+
+`clockintr_windup_bound()`, the longest the last ticking CPU may
+sleep, is then a quarter of the wrap at the width the counter is read
+with -- years for a 64-bit counter -- capped at an hour.  With one
+exception: while adjtime(2) slews the clock, while the NTP
+phase-locked loop works off a phase offset, or while a leap second is
+pending, the bound is one second (`ntp_wants_each_second()` in
+`sys/kern/kern_ntptime.c`).  A windup applies the slew's rate to the
+whole interval since the last one, so a windup after a long gap would
+carry the slew past its end; and a leap second is inserted only by a
+windup that falls inside its second.  A constant frequency correction
+holds across any gap.  The condition is read without the lock: a
+change is seen by the next CPU to stop.
+
+Other kernels meet the same limits in other ways.  FreeBSD keeps the
+32-bit read, shifts the TSC down to at most about 2 GHz (`tsc_shift`)
+and winds at least three times per wrap (`tc_min_ticktock_freq`); its
+`th_large_delta` is the idea taken here for the product.  Linux reads
+clock sources at up to 64 bits and bounds an idle sleep by each
+source's `max_idle_ns`.  The bound is checked by TickIdle's
+WindupBound, the arithmetic by `tests/models/kern/TcScale.run.c`
+([Models](Models-of-kernel-protocols)).  With it, clock events on an
+idle 16-CPU guest fall from 20 to 7 a second; while adjtime slews,
+back to one wake a second.
 
 **The interrupt timecounter is retired.**  The `clockinterrupt`
 timecounter, the fallback where no hardware counter is better, counts
@@ -593,13 +647,15 @@ the statistics), so top(1) and the like see the CPU idle rather than
 frozen: over a 30-second window at rest a 16-CPU guest counts 48000
 of 48000 ticks idle.
 
-**Limits of the one-shot timers.**  A timer is set at most
-`CLOCKINTR_MAXWAIT` (10 s) ahead on the x86 local APIC and the Arm
-generic timer, which keeps the conversion from nanoseconds to timer
-cycles free of overflow (`clockintr_ns2cycles()`).  A longer wait
-goes in steps: an idle CPU with nothing due wakes every 10 s, finds
-nothing and sets the timer again.  Such steps are counted as
-`kern.clockintr.steps`, not as early interrupts.
+**Limits of the one-shot timers.**  `CLOCKINTR_MAXWAIT` is an hour,
+as long as the last ticking CPU may sleep, and bounds only the
+arithmetic: `clockintr_ns2cycles()` converts nanoseconds to timer
+cycles exactly up to an hour for clocks up to 18 GHz.  A CPU with
+nothing due sleeps until something is.  The TSC deadline and the
+generic timer's 64-bit compare value reach any such wait; the local
+APIC's count-down timer stops at 2^32 counts, and for a longer wait
+the dispatch finds nothing due and rearms for the rest, a step
+counted in `kern.clockintr.steps`, not as an early interrupt.
 
 **When a CPU keeps its tick.**  Profiling (`psdiv != 1` or
 profiled processes), DTrace `profile` probes on the CPU (cyclics,
@@ -608,9 +664,10 @@ itself, callouts waiting on the CPU's todo list or running, or a CPU
 anywhere without a one-shot timer under clockintr (the count is then
 not kept by time).  `sysctl kern.clockintr.tickless=0` keeps every
 tick; `kern.clockintr.stops` counts stops, `.skipped` the periods
-skipped.  At rest a 16-CPU guest takes about 55 clock interrupts a
-second in all instead of about 1600.  What still wakes an idle CPU,
-about three times a second, is the next step ([Order](#order)).
+skipped.  At rest a 16-CPU guest takes about 55 clock events a
+second in all instead of about 1600; with the timers below made
+event-driven and the timecounter read at 64 bits, about 5
+([what still wakes](#what-still-wakes-an-idle-machine)).
 
 **Model.**  `tests/models/kern/TickIdle.tla`: CPUs tick, stop and
 wake; reads of the count and schedules of tick callouts come from any
@@ -632,8 +689,138 @@ in the kernel.
 
 **Not yet run.**  Suspend and resume through ACPI with CPUs stopped;
 the tickless path on i386, 32-bit Arm and the Raspberry Pi, where the
-kernels build but have not been booted with it
-([Backlog](Backlog#testing)).
+kernels build but have not been booted with it; the 32-bit split
+product outside its harness; the generic timer's 64-bit read on real
+hardware ([Backlog](Backlog#testing)).
+
+## Timers only while there is something to time
+
+Once idle CPUs take no tick, every periodic timer left in the kernel
+is a wake of some CPU, whether or not it finds work: a housekeeping
+callout that runs once a second costs an idle machine one wake a
+second, takes a CPU out of its idle state and, with it, often keeps
+the whole package out of its deepest one.  A tick hid that cost,
+since the CPU was awake for the tick anyway.  So periodic
+housekeeping becomes event-driven: a timer runs while there is
+something to time and is set for the first thing due, not for a
+period.
+
+**The pattern** has three parts.
+
+1. **The handler says whether it has more to do**, or computes when
+   the next item is due, instead of rescheduling itself
+   unconditionally.
+2. **Whoever creates work arms the timer if it is not armed**: a
+   "want" or "kick" call at each insert point.  A token flag says
+   whether a run is on its way.  The creator stores its state, then
+   looks at the token and takes it if it is idle (compare-and-swap),
+   scheduling the run; the run gives the token back, then looks at
+   the state again and takes the token once more if work remains.
+   Each side stores and then loads what the other stored, the shape
+   of Dekker's mutual exclusion, and on a CPU with a store buffer
+   each load can pass its own side's store unless a full barrier
+   (`membar_sync()`) separates them: both sides would miss each other,
+   and the work would be left with no timer on its way.
+   `tests/models/dev/VconsDrawBarrier.c` checks that pair with CBMC
+   under a store buffer, and fails without the barriers.
+3. **The timer is set for the first item due.**  Where items go in
+   with the same timeout in the order they are made, the head of each
+   queue is the first to expire; otherwise the handler's walk notes
+   the earliest deadline it meets.  A kick that comes while a walk
+   runs must not be undone by the walk setting the timer for its own,
+   later deadline.
+
+A counter that a periodic timer advanced (the protocol timers'
+`pfslowtimo_now`) stands still while nothing is timed; whatever
+measures intervals by it must arm relative to it, not assume it
+follows the time.  Where such a counter is really a clock, it is read
+from the time instead.
+
+**Instances.**
+
+- **The virtual console** (`sys/dev/wscons/wsdisplay_vcons.c`, with
+  `VCONS_DRAW_INTR`) draws when its text changes, not every 33 ms: a
+  writer counts its change in `scr_dirty` and takes the token
+  (`VCONS_DRAW_IDLE` to `ARMED`) to schedule the drawing soft
+  interrupt, which takes no lock and so is safe from printf at any
+  level.  The soft interrupt draws at most once a frame, coming back
+  by a callout when the last drawing was less than a frame ago or
+  the screen is busy; it takes the whole count, gives the token back
+  and looks at the count again.  A first change after a quiet spell
+  is drawn at once.  Resize and font loads hold a drawing lock that
+  the soft interrupt only tries; tear-down waits for the token to
+  come back idle and marks it dead.  Modelled in
+  `tests/models/dev/VconsDraw.tla`.
+- **The protocol timers** (`sys/kern/uipc_domain.c`): `pr_fasttimo`
+  and `pr_slowtimo` return whether the protocol still has something to
+  time, and `pffasttimo_want()` and `pfslowtimo_want()` are called
+  where something starts: IPv4 and IPv6 reassembly queues, IGMP report
+  timers and IGMPv1 routers, fast-forwarding flows (`ip_flow`,
+  `ip6_flow`), and a drain asked of ARP or TCP.  Neither timer runs at rest.
+- **The TCP clock** is read from the time: `tcp_now()`
+  (`sys/netinet/tcp_var.h`) is the coarse uptime in half-seconds
+  (`PR_SLOWHZ`), the unit of RFC 1323 timestamps, idle times and
+  round-trip samples, so every use keeps its meaning.  The offset
+  added to each initial sequence number moves on by `TCP_ISSINCR` and
+  some random bits per half-second; `tcp_iss_offset()` adds the steps
+  that have passed when an ISS is taken, the same modulo 2^32 as
+  adding them one by one.  No half-second timer remains.
+- **The route timer** (`sys/net/route.c`) expires path MTU and
+  redirect entries.  `rt_timer_arm_locked()` sets it for the earliest
+  head of the timer queues, or leaves it unset, after each run, when
+  an entry due earlier goes in, and when a queue's timeout changes.
+- **The IPv6 address timer** (`sys/netinet6/nd6.c`) is set for the
+  first preferred or valid lifetime to run out (`nd6_timer_due()`),
+  or not at all when every lifetime is infinite, as for link-local
+  and static addresses.  `nd6_timer_kick()`, called where lifetimes
+  are set, counts a generation; a walk that sees the generation change
+  while it ran runs again at once rather than set the timer for its
+  own deadline.
+
+On a 16-CPU guest at rest, clock events fall from 54 a second to 24
+with the console change and to 17 with the network ones.
+
+## What still wakes an idle machine
+
+About 5 clock events a second remain on an idle 16-CPU guest.  Most
+come from one placement rule: NetBSD runs an unbound callout on the
+CPU that scheduled it, so a callout that runs once a second and
+reschedules itself stays on one CPU for good, and several CPUs each
+wake once a second for their own.  Three directions follow from other
+kernels and from the research on timer noise.
+
+**Pull, not push.**  Linux's timer migration hierarchy (as its
+documentation comments describe it) groups CPUs per node; an idle CPU
+queues its next migratable timer in its group, an active CPU of the
+group, the migrator, runs the ones that expire, and the last CPU to go
+idle arms for the earliest in the whole system.  For NetBSD this means
+that an idle CPU's unbound callouts run on an awake CPU, as that CPU's
+callout state -- under its lock, as its `cc_active` -- so that
+`callout_halt()` and `callout_destroy()` keep their meaning; bound
+callouts stay where they are.  It is to be modelled before it is
+written ([Models of kernel protocols](Models-of-kernel-protocols)).
+
+**Windows, not points.**  A timer with a window can share another's
+interrupt.  Zircon gives each deadline a slack and a mode and snaps
+it onto a neighbouring timer at insert, counting the expiries that
+coalesced (`timer.coalesced`); a job policy can impose a minimum
+slack.  FreeBSD's callouts carry a precision, and the hardware event
+is set for the minimum of time plus precision over the pending
+callouts, so all whose time has come run in one wake; a default
+relative precision comes from `tc_precexp` (`C_PREL`).  Layer 2 has
+the slack already; layer 3 ([Design](#design), point 3) is the
+policy.
+
+**Aligned wakes.**  Package C-states need every core of the package
+idle at once.  Several cores that wake at the same instant let the
+package sleep in between, where the same number of wakes spread out
+keeps it awake; counters of events do not show the difference, idle
+residency of the package does.  The cost of ticks as noise was
+measured early (Tsafrir, Etsion, Feitelson and Kirkpatrick, "System
+noise, OS clock ticks, and fine-grained parallel applications", ICS
+2005), and deferring work that is not urgent until a device is awake
+anyway is the idea of the Cryogenic interface (Morales Ruiz,
+"Cryogenic: enabling power-aware applications on Linux", 2014).
 
 ## aiBSD's own contributions
 
@@ -725,13 +912,18 @@ alongside step 1: they need nothing from the layers.
    queues, the x86 local APIC (one-shot and TSC-deadline) and the Arm
    generic timer ([above](#layer-1-clock-interrupt-queues)); the tick
    count kept by the time, and idle CPUs without a tick
-   ([above](#idle-cpus-without-a-tick)).  Left: RISC-V and Xen;
+   ([above](#idle-cpus-without-a-tick)), with timecounters read at
+   64 bits so that the windup bounds no idle sleep; the console,
+   protocol, TCP, route and IPv6 address timers only while they have
+   something to time.  Left: RISC-V and Xen;
    statclock, the scheduler's tick and profiling as events of their
    own; event binding to CPU sets and moving events off a CPU going
    offline; the cyclic backend, so that DTrace `profile` probes do
-   not keep a CPU's tick; what still wakes an idle CPU a few times
-   a second (interprocessor interrupts for TLB shootdowns and per-CPU
-   periodic callouts are the first to look at).
+   not keep a CPU's tick; the remaining wakes of an idle machine
+   ([above](#what-still-wakes-an-idle-machine)): an idle CPU's unbound
+   callouts run by an awake CPU, modelled first, then the remaining
+   periodic callouts made event-driven
+   ([the pattern](#timers-only-while-there-is-something-to-time)).
 3. Layer 2, with the tick interface as a wrapper.  Done: time
    callouts beside the wheel, deadline sleeps, the user waits and
    timers, the periodic-timer floor
@@ -740,7 +932,9 @@ alongside step 1: they need nothing from the layers.
    callers that need finer timing moved to time, ddb listing the time
    trees, consumer-paced rearming of periodic timers (Backlog core
    change 84).
-4. Layer 3 and the coalescing counter.
+4. Layer 3 and the coalescing counter, with wakes aligned across the
+   cores of a package and package idle residency as its measure
+   ([above](#what-still-wakes-an-idle-machine)).
 5. The deadline class, admission control and inheritance of deadlines;
    duty-cycle limits for kernel threads; then profiles by role.
 

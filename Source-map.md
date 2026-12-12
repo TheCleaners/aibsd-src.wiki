@@ -572,7 +572,13 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `wsdisplay_adopt()` from `wsdisplay_attach` (same unit only),
   `wsdisplay_hangup_tty()` (`l_modem`, `vdevgone`, then free).
 - **`dev/wscons/wsdisplay_vcons.c`** — `vcons_resize()`,
-  `vcons_set_ops()`.
+  `vcons_set_ops()`; with `VCONS_DRAW_INTR`, drawing when the text
+  changes: `vcons_dirty` (count in `scr_dirty`, `membar_sync`, take
+  the token `intr_state` with `vcons_draw_take`), `vcons_softintr`
+  (at most once a frame, the token given back, the count looked at
+  again), `vcons_halt` (`VCONS_DRAW_DEAD`).  Models
+  `tests/models/dev/VconsDraw.tla`, `VconsDrawBarrier.c`
+  ([K9](Plan-high-resolution-timers-and-realtime#timers-only-while-there-is-something-to-time)).
 - **`dev/wsfb/genfb.c`** — `genfb_retarget()`; geometry from
   properties `width`, `height`, `depth`, `linebytes`, `address`;
   `enable_shadowfb`.
@@ -1241,6 +1247,28 @@ See [CTF](CTF-type-data-for-DTrace).
   `kern/init_sysctl.c` and `/proc/stat` in
   `miscfs/procfs/procfs_linux.c` add the periods being skipped.  Model
   `tests/models/kern/TickIdle.tla`.
+- **64-bit timecounters and the windup bound**
+  ([K9](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)) —
+  `sys/timetc.h`: `tc_get_timecount64`, `tc_counter_mask64`;
+  `kern/kern_tc.c`: `tc_read`, `tc_mask`, `th_large_delta`,
+  `tc_mul128`, `bintime_add_tc_delta`; `x86/tsc.c`
+  `tsc_get_timecount64`, `arm/cortex/gtmr.c` `gtmr_get_timecount64`
+  (56 bits); `kern/kern_clockintr.c` `clockintr_windup_bound`;
+  `kern/kern_ntptime.c` `ntp_wants_each_second`; `sys/timevar.h`
+  `tick_coarse_catchup` in `getuptime`, `getrealtime`,
+  `getuptime32`.  Check `tests/models/kern/TcScale.run.c`;
+  timecounter(9).
+- **Timers only while there is something to time**
+  ([K9](Plan-high-resolution-timers-and-realtime#timers-only-while-there-is-something-to-time)) —
+  `kern/uipc_domain.c`: `pftimo_want`, `pffasttimo_want`,
+  `pfslowtimo_want`, `pffasttimo`/`pfslowtimo` (token given back,
+  `membar_sync`, `pr_*timo` return whether more), callers in
+  `netinet/ip_reass.c`, `netinet6/frag6.c`, `igmp.c`, `ip_flow.c`,
+  `ip6_flow.c`, the drains in `if_arp.c` and `tcp_subr.c`;
+  `netinet/tcp_var.h` `tcp_now()`, `tcp_subr.c` `tcp_iss_offset()`;
+  `net/route.c` `rt_timer_arm_locked()`; `netinet6/nd6.c`
+  `nd6_timer_due()`, `nd6_timer_kick()` (generation under
+  `nd6_timer_lock`), called from `in6_update_ifa1()` in `in6.c`.
 - **`kern/kern_clockintr.c`, `sys/clockintr.h`** — clockintr(9)
   ([K9 layer 1](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)):
   `struct clockqueue` per CPU (`cq_mtx` spin at `IPL_SCHED`,

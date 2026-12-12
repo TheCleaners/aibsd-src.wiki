@@ -726,6 +726,16 @@ With CTF in the kernel and modules, `args[]` have their C types, and
 `print(*args[0])` prints a whole structure.  How CTF is made, loaded
 and used is in [CTF: type data for DTrace](CTF-type-data-for-DTrace).
 
+**Tracing changes what an idle CPU does.**  Where idle CPUs stop their
+tick ([K9](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)),
+a CPU that has DTrace cyclics keeps its tick, and a running DTrace
+session keeps cyclics: a flow trace of an idle CPU shows a hardclock
+after every wake that is not there without DTrace.  To find out what
+wakes idle CPUs, count instead: read `kern.clockintr.run`, `.stops`,
+`.steps` and `.early` (sysctl(8), summed over the CPUs) at the start
+and end of a minute at rest and compare, and use tracing only to see
+which callouts run.
+
 ### lockstat
 
 `lockstat(8)`, with `pseudo-device lockstat` (in `GENERIC`), records
