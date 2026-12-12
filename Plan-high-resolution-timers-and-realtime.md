@@ -655,7 +655,11 @@ nothing due sleeps until something is.  The TSC deadline and the
 generic timer's 64-bit compare value reach any such wait; the local
 APIC's count-down timer stops at 2^32 counts, and for a longer wait
 the dispatch finds nothing due and rearms for the rest, a step
-counted in `kern.clockintr.steps`, not as an early interrupt.
+counted in `kern.clockintr.steps`, not as an early interrupt -- as
+long as it fires at or after the time it was set for: a stepped wait
+that fires a hair before it is counted as early (with a 10 s cap an
+idle 16-CPU guest counts about 80 early interrupts a minute and no
+steps; with the hour, 2 early and no steps).
 
 **When a CPU keeps its tick.**  Profiling (`psdiv != 1` or
 profiled processes), DTrace `profile` probes on the CPU (cyclics,
@@ -666,7 +670,8 @@ not kept by time).  `sysctl kern.clockintr.tickless=0` keeps every
 tick; `kern.clockintr.stops` counts stops, `.skipped` the periods
 skipped.  At rest a 16-CPU guest takes about 55 clock events a
 second in all instead of about 1600; with the timers below made
-event-driven and the timecounter read at 64 bits, about 5
+event-driven and the timecounter read at 64 bits, between 5 and 7,
+depending on which user timers run
 ([what still wakes](#what-still-wakes-an-idle-machine)).
 
 **Model.**  `tests/models/kern/TickIdle.tla`: CPUs tick, stop and
@@ -782,7 +787,8 @@ with the console change and to 17 with the network ones.
 
 ## What still wakes an idle machine
 
-About 5 clock events a second remain on an idle 16-CPU guest.  Most
+Between 5 and 7 clock events a second remain on an idle 16-CPU
+guest, depending on which user timers run.  Most
 come from one placement rule: NetBSD runs an unbound callout on the
 CPU that scheduled it, so a callout that runs once a second and
 reschedules itself stays on one CPU for good, and several CPUs each
