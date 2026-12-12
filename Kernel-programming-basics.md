@@ -481,6 +481,34 @@ Plain atomic reference counts (`atomic_inc_uint`, `atomic_dec_uint_nv`)
 remain the right tool when references move between threads freely and
 contention is low.
 
+**An unlocked read of flags is a snapshot.**  Fast paths often read a
+word of flags without its lock, to skip the lock when nothing is to
+be done.  The reasoning that makes that safe usually covers one
+direction only: a flag **set** after the read is caught later (setting
+it also posts an AST, so the thread comes down the path again).  A flag
+**cleared** after the read is not: the thread takes the lock and acts
+on what it read, which is no longer true.  Whatever the decision
+depends on is read again under the lock before acting on it.
+
+`lwp_userret()` is the example.  An LWP created suspended
+(`_lwp_create` with `LWP_SUSPENDED`) is made runnable with
+`LW_WSUSPEND` set and suspends itself on its way to user space, after
+reading `l_flag` without locks.  `lwp_continue()`, under `p_lock` and
+the LWP lock, clears `LW_WSUSPEND` and wakes the LWP only if it is
+already `LSSUSPENDED`.  A continue that lands between the unlocked
+read and the LWP taking `p_lock` clears the flag, finds nothing to
+wake, and the LWP then suspends itself for good.
+`pthread_create()` with `PTHREAD_EXPLICIT_SCHED` does exactly that
+sequence -- create suspended, set the scheduling parameters, continue
+-- so without a second look such a thread can fail to start, and
+`pthread_join()` on it waits for ever.  The suspend path checks
+`LW_WSUSPEND` again under both locks and goes on if it is gone
+(`tests/lib/libpthread/t_explicit_sched`; model
+`tests/models/kern/LwpContinue.tla`, property NotLost).  The comment on
+the unlocked read reasons about flags being set only.  Such a race
+needs nothing but timing, so a change in interrupt timing anywhere can
+turn a rare loss into a common one.
+
 **Linux** uses RCU everywhere: `rcu_read_lock()`/`rcu_read_unlock()`
 around readers, `rcu_dereference()` to load a protected pointer,
 `rcu_assign_pointer()` to publish, `synchronize_rcu()` to wait for
@@ -595,7 +623,10 @@ Consequences:
 
 - `hz` clock interrupts per second drive `hardclock()`; `getticks()`
   counts them.  Callouts and timeouts are in ticks; `mstohz(ms)`
-  converts.
+  converts.  Where a port has one-shot timers under clockintr(9) (x86),
+  `hardclock()` is one event on a per-CPU queue of clock events rather
+  than the timer's own period; callouts still count its ticks
+  ([layer 1 of the timer plan](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)).
 - `getmicrouptime()`, `getbinuptime()` read the time cached at the last
   tick (cheap, 1/`hz` resolution); `microuptime()`, `binuptime()`
   query the timecounter (precise, slower).  *Uptime* is monotonic;

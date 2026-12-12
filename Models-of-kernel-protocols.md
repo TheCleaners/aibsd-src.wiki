@@ -47,6 +47,8 @@ describe.  Nothing there is built or installed.
 | `kern/PoolGrow.tla` | growing a pool (`pool_grow`): two callers that may sleep, growing one at a time with the lock dropped, and two that may not, growing beside such a grower with the lock held ([UVM internals](UVM-internals#growing-a-pool-and-when-a-get-that-may-not-sleep-fails)) | a caller that may not sleep fails only when its own backing call failed; at most two backing calls at once; `PR_GROWING` cleared only by the thread that set it (Safe); every caller returns, and with memory to spare every one gets an item (Done, AllGot).  Fails when a no-wait caller is refused while another grows and when the one growing beside clears the flag |
 | `net/VapDeliver.tla` | a frame handed to an 802.11 vap's interface through its per-CPU input queue (`ieee80211_vap_deliver_data`, `if_get_byindex`, `if_percpuq_enqueue`) while `if_detach` runs ([Wi-Fi and net80211](Wi-Fi-and-net80211#frames-into-the-network-stack)) | Taken (no reference on a destroyed target), Queued (nothing queued on a queue that is gone), Quiet (no input routine after the detach returned), Drained, Ends; each guard of the teardown has a failing variant |
 | `net/VapDestroy.tla` | a vap destroyed while its management timer, its state tasks and a raw-frame writer may still be at work (`ieee80211_vap_detach`) | NoUse (nothing looks at the freed vap), Ends; fails without the halt, the drain or bpf's wait, and with the halt before the stop |
+| `kern/ClockIntr.tla` | per-CPU clock interrupt queues (`kern_clockintr.c`): threads on any CPU schedule and cancel, a one-shot timer only its CPU programs, kicks between CPUs, late and spurious interrupts, callbacks that ask to run again ([timer plan, layer 1](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)) | Covered, ArmedCovers (a `KASSERT` at the end of dispatch), NoEarly, CancelSticks (below) |
+| `kern/LwpContinue.tla` | an LWP created suspended suspending itself after an unlocked read of its flags, against `lwp_continue()` (`lwp_userret`) ([Kernel programming basics](Kernel-programming-basics#reading-without-locks)) | NotLost: once the continue is done the LWP is not left suspended (below) |
 | `usb/UsbPipeAbort.tla` | a USB pipe's queue against an abort (`usbd_transfer`, `usb_transfer_complete`, `usbd_ar_pipe`): two submitters, the host controller, a timeout task that drops the bus lock inside the controller's abort, and the abort ([USB](USB#aborting-a-pipe)) | Safe: one callback at a time on the pipe, nothing read of a transfer once its callback has begun, a refused transfer never called back, nothing taken off an empty queue; Ends: every accepted transfer ended, also one never started; AbortReturns.  Five variants, one per rule, fail |
 | `usb/UsbDeviceReset.tla` | `usbd_reset_device()` done by the bus's event thread, against the device's detach from that thread or another and a second user of the device ([USB](USB#resetting-a-device-with-its-driver-attached)) | Safe, Kept (a reset device is not taken for a new one), Returns, Ends; six failing variants |
 | `usb/XhciHalt.tla` | xhci(4) bringing a halted endpoint back, or giving it up, against transfers, aborts, failing commands, the close and the recovery task ([USB](USB#xhci-halted-endpoints)) | Sync: a TD runs only while host and device agree on the sequence state; nothing is put on a ring that is not empty for both sides; nothing runs or is queued after the close |
@@ -490,6 +492,46 @@ against `uvm_pagelock2`).
 Page interlocks are initialized `MUTEX_NODEBUG` (`uvm_physseg.c`), so
 LOCKDEBUG sees no lock order that involves them; for those orders a
 model is the only check there is.
+
+### A stale snapshot across a dropped lock
+
+Two models show the same pattern from opposite sides: a thread reads
+shared state, the lock is not held (or is dropped) for a while, and
+the thread then acts on what it read.
+
+**ClockIntr.**  A CPU's clock interrupt runs its due events with the
+queue lock dropped around each callback, and then programs its timer
+for the earliest event left.  Meanwhile other CPUs may schedule
+events on its queue, and they do not kick a CPU that is dispatching,
+because it rearms at the end anyway.  That promise holds only if the
+rearm reads the head **after** the last callback.  The variant
+`stalerearm` rearms for the head as it was when the dispatch last
+took an event off the queue: an event another CPU put in front
+meanwhile is neither kicked for nor rearmed for, and with no tick
+the CPU sleeps past it (Covered fails).  The other three variants
+each drop one rule of the code -- no kick from another CPU (Covered),
+no comparison of the head's time with the clock after a spurious
+interrupt (NoEarly), a callback's request to run again honoured after
+a cancel (CancelSticks) -- and each fails its property.  Covered is a
+property of the whole system ("a CPU at rest with events is covered by
+its timer or by an interrupt or kick on its way"); ArmedCovers is the
+part of it one CPU can check about itself, and is a `KASSERT` at the
+end of every dispatch.
+
+**LwpContinue.**  `lwp_userret()` reads the LWP's flags without
+locks, then takes `p_lock` and the LWP lock to suspend itself;
+`lwp_continue()` clears the suspend flag under both locks and wakes
+the LWP only if it has already suspended.  The model has one lock for
+both (both sides take both), the unlocked read as a step of its own,
+and checks NotLost: once the continue is done, the LWP is not
+suspended.  Without the second look at the flag under the lock
+(`norecheck`), the continue that lands between read and lock is lost.
+
+The general rule: what a decision depends on is read again under the
+lock it is acted on under, or the design shows -- in the model, as a
+property -- why the old value is still good.  Unlocked reads are
+usually justified for one direction of change only
+([Kernel programming basics](Kernel-programming-basics#reading-without-locks)).
 
 ## Keeping a model true to the code
 

@@ -23,9 +23,9 @@ and profiling sampling, on the same or a second periodic clock.
 **Who calls `hardclock()`.**  About 100 machine-dependent timer
 drivers, one or more per port.  Each programs its hardware for a
 fixed period.  The ones the main ports use can do one-shot: the Arm
-generic timer (`sys/arch/arm/cortex/gtmr.c`), the x86 local APIC
-(`sys/arch/x86/x86/lapic.c`, which has no TSC-deadline mode yet), the
-RISC-V SBI timer, and Xen's event timer.
+generic timer (`sys/arch/arm/cortex/gtmr.c`), the x86 local APIC (`sys/arch/x86/x86/lapic.c`, one-shot and
+TSC-deadline under layer 1, [below](#layer-1-clock-interrupt-queues)),
+the RISC-V SBI timer, and Xen's event timer.
 
 **The tick interface.**  About 1,100 `callout_reset` and
 `callout_schedule` calls in the kernel, plus everything that waits a
@@ -197,6 +197,130 @@ resolution and tolerance is the same idea in its simplest form.
   handling in threads, ordered by priority, where measurements show the
   need.
 
+## Layer 1: clock interrupt queues
+
+Layer 1 runs on x86 (`sys/kern/kern_clockintr.c`,
+`sys/sys/clockintr.h`, after OpenBSD's clockintr, ISC licence).  The
+tick is still there, now as one event among others: callouts still
+count ticks, so wakeup latency does not change at this layer; layer 2
+is where it drops.
+
+**The queue.**  Each CPU has a `struct clockqueue`: the events bound
+to it (`struct clockintr`, each with a callback and an expiry in
+nanoseconds of uptime), the pending ones in a list ordered by expiry,
+a spin mutex at `IPL_SCHED`, and a one-shot timer supplied by
+machine-dependent code, `struct intrclock` with `rearm(nsecs)` (one
+interrupt, `nsecs` from now) and `trigger()` (an interrupt as soon as
+possible).  **Only the queue's CPU programs its timer**: a timer is a
+per-CPU register.  `cq_armed` records the deadline the timer was last
+set for (0 for none).  An event stays on the queue of the CPU it was
+bound to (`clockintr_bind`); any CPU may schedule or cancel it.
+
+**Dispatch.**  The timer's interrupt calls `clockintr_dispatch()`,
+which takes the lock and, while the head of the list is due, takes
+it off, drops the lock, runs the callback, and takes the lock again.
+"Due" is decided by comparing the head's expiry with the clock, read
+once and then again before giving up: interrupts come late, early
+(the hardware's rounding) or spuriously, so the interrupt itself says
+nothing about what is due.  At the end it rearms for the earliest
+event left -- read from the queue **after** the last callback, not
+remembered from before it, since other CPUs scheduled events while
+the lock was dropped.  A dispatch that ran nothing counts as early
+(something was queued) or spurious (nothing was).  A `KASSERT` at the
+end checks the invariant the model calls ArmedCovers: a queue with
+events has its timer armed no later than the earliest.
+
+**Running again.**  A callback that wants to run periodically calls
+`clockrequest_advance(cr, period)`: it is put back at the first
+multiple of the period after the expiry it ran for that is still in
+the future, and the call returns how many periods passed.
+hardclock(9) is such an event on every CPU, period `1e9 / hz`, its
+phase staggered across CPUs so their ticks do not contend for the
+same locks at once; its callback runs `hardclock()` once for every
+period passed, so a late interrupt loses no ticks.  If, while a
+callback runs, someone cancels or reschedules its event, that
+overrides the callback's own request (`CQ_IGNORE_REQUEST`); without
+the rule a cancel would not stick.
+
+**Kicking another CPU.**  When a schedule from another CPU makes an
+event the earliest on a queue, earlier than its timer is armed for,
+the scheduling CPU sends an interprocessor interrupt (ipi(9)) whose
+handler only fires the target's timer; the dispatch that follows
+rearms for the new head.  The sender records the event's time as
+armed, so a burst of schedules sends one kick.  No kick goes to a CPU
+that is dispatching (`CQ_DISPATCHING`): it rearms for its earliest
+event at the end anyway.  A cancelled head sends none either: the
+timer fires early, finds nothing due and rearms.  OpenBSD only
+reprograms the local timer; that suffices while a periodic tick
+wakes every CPU, and loses events once the tick is gone -- a CPU
+without a tick is woken by nothing but its own timer.
+
+**Statistics.**  `sysctl kern.clockintr` names the timer in use
+(`intrclock`: `lapic`, `lapic-tsc-deadline` or `none`) and sums over
+the CPUs the time spent dispatching, early and spurious dispatches
+with their total earliness, prompt ones with their total lateness,
+events run, kicks sent, and a histogram of lateness in powers of two
+from 1 µs (`kern.clockintr.stats`).  Each CPU writes its own counters;
+a reader copies them under a per-queue generation count (0 while a
+writer is at work, then incremented) and retries on a change, so it
+gets a consistent copy without locking the queue.
+
+**x86, and the order of boot.**  Every CPU starts with the local APIC
+timer periodic, as before.  The one-shot timer needs the TSC (to
+convert nanoseconds and, for TSC-deadline mode, as the deadline
+itself), and the TSC is known good only after the other CPUs have
+started: `tsc_tc_init()` checks its invariance and the drift between
+CPUs at the end of `cpu_boot_secondary_processors()`, well after
+`initclocks()` installed the periodic timers.  So the switch happens
+then, from `lapic_clockintr_start()`, if the TSC may serve `delay()`:
+
+1. the local APIC **timecounter** is detached, since it counts the
+   periodic mode's periods;
+2. **`delay()`** is pointed at the TSC.  The local APIC version reads
+   the timer's count and runs with preemption off, so a call in
+   progress on a CPU ends before the low-priority cross call of step 3
+   can run on that CPU;
+3. a **cross call** has each CPU, at `splhigh`, reprogram its timer
+   one-shot, install it with `clockintr_cpu_init()` and trigger the
+   first dispatch.
+
+Where CPUID offers it, the timer runs in **TSC-deadline mode**: rearm
+writes an absolute TSC value to the deadline MSR (`0x6E0`), so no
+calibration error between timer and clock builds up, and an MSR write
+costs less than the xAPIC's memory-mapped registers; trigger writes a
+deadline already passed (1; 0 would disarm).  In xAPIC mode the LVT
+register write that selects the mode is a memory-mapped store and the
+deadline a `wrmsr`, which are not ordered with each other, so an
+`mfence` separates them.  Rearms beyond a second are capped; the
+dispatch then finds nothing due and rearms for the rest.  On resume
+the same start runs again.  `lapic_oneshot = false` keeps every timer
+periodic; `lapic_tscdeadline = false` keeps the count-down one-shot
+timer.  A port opts in by installing its timer with
+`clockintr_cpu_init()` and calling `clockintr_dispatch()` from its
+interrupt; the others keep calling hardclock(9) from a periodic
+interrupt.
+
+**The models.**  `tests/models/kern/ClockIntr.tla` describes the code
+as it is -- per-CPU queues, threads on any CPU scheduling and
+cancelling, a timer only its CPU programs, kicks, late and spurious
+interrupts, callbacks asking to run again -- and checks Covered (a CPU
+at rest with events has its timer set no later than the earliest, or
+an interrupt or kick on its way), ArmedCovers, NoEarly (also a
+`KASSERT` before each callback) and CancelSticks.  It fails without
+the kick, without the time check, without `CQ_IGNORE_REQUEST`, and
+with a rearm for the head as it was before the last callback ran
+([Models of kernel protocols](Models-of-kernel-protocols#a-stale-snapshot-across-a-dropped-lock)).
+
+**Measuring.**  `tests/kernel/t_wakelat` (with `h_wakelat`, plain
+POSIX so it runs elsewhere for comparison) has threads sleep to a
+series of absolute or relative times and records how late each
+wakeup comes -- percentiles, periods slept through, and any early
+wakeup, which POSIX forbids and the test fails on -- by clock,
+scheduling class and load.  On a periodic tick a 1 ms sleep wakes
+about two ticks late (the timeout rounds up to a tick, plus the wait
+for the next tick boundary); it is the yardstick each layer is
+measured against.
+
 ## aiBSD's own contributions
 
 Four ideas beyond the prior art above, and two smaller ones.  Adaptive
@@ -279,10 +403,17 @@ alongside step 1: they need nothing from the layers.
 1. **Measurement first**: a latency test after cyclictest (a thread
    sleeping with `nanosleep` or `clock_nanosleep` and recording how
    late it wakes, at each priority and under load), in the test suite,
-   run before and after each layer on arm64 and amd64.
+   run before and after each layer on arm64 and amd64.  Done:
+   `tests/kernel/t_wakelat`.
 2. Layer 1 on the Arm generic timer and the x86 local APIC, the other
    ports periodic behind the same interface; the cyclic backend's
-   one-shot `reprogram()`; the tick counter on demand.
+   one-shot `reprogram()`; the tick counter on demand.  Done: the
+   queues and the x86 local APIC, one-shot and TSC-deadline
+   ([above](#layer-1-clock-interrupt-queues)).  Left: the Arm generic
+   timer, RISC-V and Xen; statclock, the scheduler's tick and
+   profiling as events of their own; event binding to CPU sets and
+   moving events off a CPU going offline; the cyclic backend; the
+   tick counter on demand.
 3. Layer 2, with the tick interface as a wrapper.
 4. Layer 3 and the coalescing counter.
 5. The deadline class, admission control and inheritance of deadlines;

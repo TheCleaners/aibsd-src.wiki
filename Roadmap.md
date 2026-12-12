@@ -592,7 +592,11 @@ its own plan page when it starts.
   group, jail-like container or NVMM guest; the scheduler places
   same-cookie work to fill units and measures the idle it costs.
 - **K9 High-resolution timers and realtime scheduling**
-  ([plan](Plan-high-resolution-timers-and-realtime)); K16's adaptive
+  ([plan](Plan-high-resolution-timers-and-realtime)): the wakeup
+  latency test and layer 1 on x86 are in (per-CPU clock interrupt
+  queues, local APIC one-shot and TSC-deadline,
+  [plan](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues));
+  the other ports' timers and layer 2 are next.  K16's adaptive
   path-check interval runs on it.  Waiting on it as well: the Linux
   layer's sub-tick sleeps and hrtimers (a GPU driver's register waits,
   a 1 ms scheduling timeslice, short power-state releases), virtual
