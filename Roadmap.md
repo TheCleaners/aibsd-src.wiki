@@ -253,20 +253,18 @@ kernel lock of the brg-pk kind
 
 **Freeing what lock-free readers may still see.**  Code that drops a
 lock for readers needs to free an object only once no reader can
-still hold it.  pserialize(9) offers that only synchronously:
-`pserialize_perform()` waits, from thread context, until every CPU has
-passed a point outside a read section, so each removal pays a wait
-and nothing can be freed from where sleeping is not allowed.  There
-is no deferred free (Linux's `call_rcu`; the LinuxKPI's version, for
-the DRM port, is one list under one lock drained by one thread), and
-no allocator integration in the way FreeBSD's SMR is built into UMA,
-where a freed item is reused only after readers have moved on.
-psref(9) gives references that a sleeping reader may hold, at the
-cost of binding the reader to its CPU.  The direction: per-CPU,
-batched deferred free on pserialize; SMR-style integration with
-pool_cache(9), so that freed items wait for readers without a call
-per item; and hazard-pointer or psref-style references for readers
-that sleep ([Backlog](Backlog#netbsd-core-changes), core change 89).
+still hold it.  `pserialize_perform()` waits for that in thread
+context, one grace period per call; `pserialize_defer()` (aiBSD)
+queues the free per CPU and frees in batches after one grace period
+each, from anywhere a writer may run
+([how it works](Kernel-programming-basics#reading-without-locks)).
+Still missing: allocator integration in the way FreeBSD's SMR is
+built into UMA, where a freed item is reused only after readers have
+moved on; the LinuxKPI's `call_rcu()` (one list under one lock,
+drained by one thread) on the per-CPU queues; and references for
+long readers that sleep, which psref(9) gives only at the cost of
+binding the reader to its CPU
+([Backlog](Backlog#netbsd-core-changes), core change 89).
 Removing the kernel lock from NFS and the network stack, and K17's
 metadata paths, need it first.
 
@@ -1716,7 +1714,9 @@ its own plan page when it starts.
     joined to NetBSD's UVM, UBC and genfs.  The existing NFSv3 client
     meanwhile gets only the MP-safety it needs
     ([Backlog](Backlog#netbsd-core-changes), core change 88).
-  - *Order*: (1) deferred reclamation in the core (core change 89);
+  - *Order*: (1) deferred reclamation in the core (per-CPU batched
+    frees on pserialize in place; pool_cache integration next, core
+    change 89);
     (2) MP-safe kernel RPC and partitioned network processing, whose
     per-connection CPUs meet SMT placement (core change 87); (3) the
     v4 client; (4) the v4 server and the replicated metadata service;

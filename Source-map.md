@@ -377,7 +377,10 @@ marked **(gotcha)** caused a bug or a wasted hour.
   **`kern/kern_event.c`**, **`kern/sys_futex.c`**, **`uvm/uvm_aobj.c`**.
 - **`kern/subr_pserialize.c`** — `pserialize_read_enter()` is
   `splsoftserial()` plus a per-CPU depth; `pserialize_perform()` is
-  `xc_barrier(XC_HIGHPRI)`.  **`kern/subr_xcall.c`** — high-priority
+  `xc_barrier(XC_HIGHPRI)`; `pserialize_defer()`,
+  `pserialize_defer_barrier()` and the reclaimer `psz_defer_thread`
+  (aiBSD; models `tests/models/kern/PszDefer.tla`,
+  `PszDeferKick.tla`; test `tests/modules/t_pszdefer`).  **`kern/subr_xcall.c`** — high-priority
   cross-calls run in a softint at `IPL_SOFTSERIAL`, low-priority ones
   in a bound kthread per CPU.
 - **`kern/subr_localcount.c`** — drain by `xc_broadcast` then wait;

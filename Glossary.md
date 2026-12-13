@@ -348,7 +348,8 @@ errors. [Testing](Testing).
 kernel threads belong to proc0.
 
 **pserialize, psref, localcount** (N) — lock-free reading with a
-writer-side wait; references held across sleeps; sleepable counts.
+writer-side wait (or a deferred free, `pserialize_defer`); references
+held across sleeps; sleepable counts.
 [Kernel basics](Kernel-programming-basics#reading-without-locks).
 
 **RCU** (L) — read-copy-update: lock-free readers, writers wait for a

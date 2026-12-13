@@ -462,6 +462,72 @@ thread that never yields can stall it** — and in a rump kernel,
 which never preempts, a spinning thread stalls every grace period and
 every `kthread_create` (see [testing](Testing#rump-pitfalls)).
 
+**Deferred frees: `pserialize_defer()` (aiBSD).**  Each
+`pserialize_perform()` is one grace period, and each grace period is
+a high-priority cross-call: an interprocessor interrupt to every CPU,
+a softint run on each, and the writer asleep until the last one has
+run.  A writer that removes many objects pays that per object; a
+writer that may not sleep (in a softint, or inside a read section)
+cannot pay it at all.  `pserialize_defer(cb, fn)` hands the free off.
+The object embeds a `struct pserialize_cb`; the writer unlinks the
+object and queues the callback on its CPU's queue, a lock-free stack,
+and returns at once.  It never sleeps, and works from thread or
+softint context, inside a read section too (not from a hardware
+interrupt).  A reclaimer thread, `pszdefer`, takes every CPU's queue
+at once, waits for one grace period that starts after the take (the
+same `xc_barrier(XC_HIGHPRI)`), and runs the whole batch in thread
+context, with a preemption point between callbacks.  So the cost of
+a grace period is shared by every object in the batch: one grace
+period per batch, not one per object, and the busier the writers, the
+larger the batches.  The grace period must start after the take: a
+callback queued while one runs waits for the next batch, because its
+CPU may already have passed its quiescent point for the current one
+before the object was unlinked, and a reader there may since have
+picked the object up.  Each queue is pushed only by its own CPU and
+taken whole, never popped one entry at a time, so the lock-free stack
+has no ABA problem.
+
+**Why the wakeup goes through a softint.**  The pusher may be inside
+a read section or a softint, where taking the reclaimer's adaptive
+mutex to signal its condition variable could block.  So the first
+push onto an empty queue sets a kick flag (an atomic swap: one kick
+per round) and schedules a softint, and the softint takes the lock
+and wakes the thread.  The reclaimer clears the flag *before* it takes
+the queues, with a full barrier on each side.  A push that the take
+misses then finds its queue empty, kicks, and finds the flag clear,
+so the softint is scheduled again.  Cleared after the take, the flag
+could still be set when such a push looks at it, and the reclaimer
+would sleep with work queued: a lost wakeup.
+
+**The barrier: the batch in flight plus one.**
+`pserialize_defer_barrier()` waits until every callback queued before
+the call has run, before a module that queued callbacks is unloaded
+or a pool_cache whose objects they free is destroyed.  With no batch
+in flight, the next batch takes every queue, so one batch is enough.
+With a batch in flight, its take may have come before the caller's
+callbacks were queued; they run in the batch after it, so the barrier
+waits for two.  Callbacks queued by callbacks may still be pending
+when it returns.  It may not be called from a callback (the reclaimer
+would wait for itself; asserted), nor before the reclaimer has started
+(a panic: no earlier caller exists to serve, and a synchronous drain
+there could not act as a barrier against concurrent callers).  A rump
+kernel without threads has no grace periods at all,
+`pserialize_perform()` included, and does not start the reclaimer.
+`vmstat -e` counts the batches, the callbacks and the largest batch
+(group `pserialize`).
+
+Two models check the protocol
+([Models of kernel protocols](Models-of-kernel-protocols)):
+`kern/PszDefer.tla`, for readers against frees (no reader holds a
+freed object; every unlinked object is freed), and
+`kern/PszDeferKick.tla`, for the wakeup and the barrier (every queued
+callback runs; a barrier that returned has seen its callbacks run;
+every barrier returns).  The test `tests/modules/t_pszdefer` runs
+readers and writers on every CPU through the `psz_tester` module.
+What is still to come -- pool_cache integration, the LinuxKPI's
+`call_rcu()` on top of it, references for long sleeping readers -- is
+[core change 89](Backlog#netbsd-core-changes).
+
 **psref(9): references held across sleeps, on one CPU.**  A reader
 finds the object in a pserialize read section, takes a passive
 reference with `psref_acquire()`, leaves the section, and may then
@@ -517,9 +583,14 @@ around readers, `rcu_dereference()` to load a protected pointer,
 readers, `call_rcu()`/`kfree_rcu()` to free later.
 
 **Compat.**  `rcu_read_lock()` is `kpreempt_disable()`;
-`synchronize_rcu()` is a cross-call to every CPU
-(`linux_rcu.c`); `call_rcu()` callbacks are queued for a garbage
-collection thread that waits for a grace period and runs them.
+`synchronize_rcu()` is a low-priority cross-call to every CPU
+(`linux_rcu.c`), which runs in each CPU's cross-call thread and so
+waits for every section with preemption disabled; `call_rcu()`
+callbacks go onto one list under one lock, for a garbage-collection
+thread that waits for a grace period and runs them.  pserialize's
+high-priority cross-call runs in a softint, which a section with only
+preemption disabled does not hold off, so its grace period does not
+cover these readers.
 `rcu_dereference()` is a consume load, `rcu_assign_pointer()` a
 release store.
 

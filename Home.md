@@ -132,7 +132,8 @@ pointers, to be written out.
 9. **Synchronization** (in [kernel basics](Kernel-programming-basics)) [written]
    - `mutex(9)` adaptive vs spin, turnstiles, IPLs; `condvar(9)`,
      `rwlock(9)`; lock order and what LOCKDEBUG checks;
-     `pserialize(9)` and its cross-call, `psref(9)`, `localcount(9)`,
+     `pserialize(9)` and its cross-call, deferred frees in batches,
+     `psref(9)`, `localcount(9)`,
      RCU emulation; atomics and memory ordering, with worked examples
 - **[Debugging the kernel](Debugging-the-kernel)** [written]
     - From a panic message to the bug: what `panic()`, fatal traps,

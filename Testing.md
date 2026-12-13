@@ -328,6 +328,16 @@ can make a test fail or hang:
   on release, and a global count of live objects must be zero at the
   end: a reader holding a released object, or a leaked or doubly
   dropped reference, then fails the test instead of passing by luck.
+- **Test deferred frees by parking, not freeing.**  When a test checks
+  that a deferred free waits for its readers, the deferred "free" only
+  marks the object dead and parks it; the real free comes at the end,
+  after a barrier.  A callback run too early then shows as a reader
+  seeing a dead object, a clean failure, instead of as memory
+  corruption that may or may not crash.  Each such check is broken on
+  purpose, once in the tester (free at once) and once in the kernel
+  (batches run without their grace period, through a `DIAGNOSTIC`-only
+  hook), and the test requires both to be caught
+  (`tests/modules/t_pszdefer`).
 - **Make sure the threads overlap.**  A writer that finishes in 13 ms
   while readers sleep a 10 ms tick tests little; let writers run until
   every reader has done a minimum number of passes (with a cap).
