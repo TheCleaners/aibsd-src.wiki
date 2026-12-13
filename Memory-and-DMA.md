@@ -480,7 +480,8 @@ allocation (vc4's fbdev emulation would get no framebuffer).
 
 Linux subsystems register **shrinkers** that the memory manager calls
 when memory runs short; TTM's page pools and GEM caches give memory
-back that way.  UVM's page daemon only drained the buffer cache and
+back that way.  UVM's page daemon only drained the
+[buffer cache](Block-I-O-and-caches#metadata-lives-in-the-buffer-cache) and
 `pool(9)` caches, so aiBSD added **reclaim hooks** to UVM
 (`uvm/uvm_reclaim.h`): a subsystem registers a count ("pages I could
 free") and a reclaim callback ("free up to n"); when the page daemon

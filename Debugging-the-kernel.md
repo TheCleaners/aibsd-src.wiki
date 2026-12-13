@@ -692,7 +692,8 @@ buffer keeps the most recent history right up to a crash.
 
 `options KERNHIST` enables the mechanism.  `UVMHIST` turns on UVM's
 histories (`maphist` in `uvm_map.c`, `pdhist` for the page daemon,
-`ubchist`, `loanhist`), and `BIOHIST` the buffer cache's.  They are
+`ubchist`, `loanhist`), and `BIOHIST` the buffer cache's
+([Block I/O and caches](Block-I-O-and-caches)).  They are
 read with `show kernhist` in ddb or crash(8), with `vmstat -l`
 (list), `vmstat -u <name>` and `vmstat -U` (all) on a running system,
 through the `kern.hist` sysctl tree, or with the `kernhist` gdb

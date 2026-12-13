@@ -296,6 +296,39 @@ marked **(gotcha)** caused a bug or a wasted hour.
   true on x86_64, `fast_unwind_on_fatal` and `_on_check` false (slow =
   `_Unwind_Backtrace`).
 
+### Block I/O and caches ([Block I/O and caches](Block-I-O-and-caches))
+
+- **`sys/buf.h`** — `struct buf`; the three flag words and their locks
+  (`b_flags` by the busy holder, `b_cflags` under `bufcache_lock`,
+  `b_oflags` under `b_objlock`); `B_READ`, `B_ASYNC`, `B_PHYS`,
+  `B_RAW`.
+- **`kern/vfs_bio.c`** — the buffer cache: `bread`, `breadn`,
+  `getblk`, `bwrite`, `bdwrite`, `bawrite`, `brelse`; sizing
+  (`bufcache`, `buf_memcalc`, `buf_setwm`, `buf_lotsfree`,
+  `buf_drain`); `biodone` (per-CPU queue and `SOFTINT_BIO` from
+  interrupts), `biodone2`, `biowait`; `getiobuf`/`putiobuf`;
+  `nestiobuf_setup`, `nestiobuf_iodone`, `nestiobuf_done`.
+- **`kern/kern_physio.c`** — `physio()`: `B_PHYS | B_RAW`,
+  `uvm_vslock`, `vmapbuf` (`vm_machdep.c` per port), completion in the
+  `physiod` work queue, `physio_concurrency`.
+- **`uvm/uvm_bio.c`** — `ubc_uiomove`, windows (`UBC_WINSHIFT`,
+  `UBC_NWINS` in `vmparam.h`), `ubc_fault`, `vm.ubc_direct`.
+- **`miscfs/genfs/genfs_io.c`** — `genfs_getpages_read` and
+  `genfs_do_io`: pages mapped with `uvm_pagermapin`, `VOP_BMAP`,
+  nested buffers to `VOP_STRATEGY(devvp, ...)`.
+- **`ufs/ufs/ufs_readwrite.c`** — FFS read/write through
+  `ubc_uiomove`; `BUFRD` (directories, long symlinks) through `bread`.
+  **`ufs/ufs/ufs_bmap.c`** — indirect blocks under negative logical
+  block numbers; **`ufs/ufs/ufs_vnops.c`** `ufs_strategy`.
+- **`nfs/nfs_bio.c`** — `nfs_getcacheblk` (directories, symlinks in
+  the buffer cache), `nfs_asyncio` (nfsiod queue), `nfs_doio`;
+  **`nfs/nfs_vnops.c`** `nfs_strategy` (raw buffers in the caller),
+  `nfs_bmap` (returns the file vnode).
+- **`dev/vnd.c`** — `vndthread`, `handle_with_strategy`,
+  `handle_with_rdwr`, `VNF_USE_VN_RDWR`.
+- **`dev/dksubr.c`** — `dk_strategy`, `dk_translate` (`b_blkno` to
+  `b_rawblkno`); **`kern/bufq_*.c`** — the queueing strategies.
+
 ### UFS and FFS
 
 - **`ufs/ffs/fs.h`** — `fs_flags` bits (`FS_DOWAPBL` `0x100`,

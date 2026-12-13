@@ -39,6 +39,8 @@ and attach functions (`struct pci_attach_args`). [PCI](PCI).
 **autoconf** (N) — NetBSD's device framework: drivers, attachments,
 match/attach/detach. [Devices](Devices-and-drivers).
 
+**B_PHYS, B_RAW** (N) — `struct buf` flags: the memory to transfer belongs to a user process (`B_PHYS`), and physio built the request (`B_RAW`). [Block I/O and caches](Block-I-O-and-caches).
+
 **BAR** — base address register: where a PCI function's memory or I/O
 window is. [PCI](PCI).
 
@@ -52,6 +54,8 @@ layer copies data for a buffer the device cannot (beyond its DMA mask).
 cousin of CTF.  aiBSD's `ctfmerge` translates CTF to BTF to
 deduplicate it with libbpf's `btf__dedup()`.
 [CTF](CTF-type-data-for-DTrace#the-merge).
+
+**buffer cache** (N) — the block cache of `vfs_bio.c` (`bread`, `getblk`, `bwrite`, `brelse`), keyed by vnode and logical block, holding mostly file-system metadata; sized as a percentage of RAM (`vm.bufcache`). [Block I/O and caches](Block-I-O-and-caches).
 
 **bus address** — the address a device uses for DMA; the physical
 address on x86 without an IOMMU, translated otherwise.  See [Memory and
@@ -327,6 +331,8 @@ it reads the frame's LSDA to find `catch` clauses and cleanups.
 size.  Linux fault handlers insert pfns into page tables
 (`vmf_insert_pfn`).
 
+**physio** (N) — the raw-device path: wires the user's pages, maps them into the kernel and hands them to the driver's strategy routine, bypassing both caches. [Block I/O and caches](Block-I-O-and-caches).
+
 **pmap, pv list, pv tracking** — the pmap is NetBSD's
 machine-dependent page-table layer; for each managed physical page it
 keeps a **pv list** of all virtual mappings, which is how every
@@ -427,6 +433,10 @@ be changed.
 init/fini of Linux's `DEFINE_MUTEX` and friends.
 [Compat layer](Linux-compatibility-layer).
 
+**strategy routine** (N) — the one entry point that starts a transfer described by a `struct buf`: a driver's `d_strategy`, a file system's `VOP_STRATEGY`. [Block I/O and caches](Block-I-O-and-caches).
+
+**struct buf** (N) — one block I/O request (memory, size, device block, flags, completion), cached or not. [Block I/O and caches](Block-I-O-and-caches).
+
 **swap slot** — a page-sized place in swap; where a paged-out anonymous
 page is.  Recorded in the anon or in the anonymous object.
 
@@ -450,6 +460,8 @@ the other CPUs so they invalidate (`pmap_tlb_shootdown`,
 **turnstile** (N) — the sleep queue for a held adaptive mutex or
 rwlock; it lends waiters' priority to the owner.  A thread waiting on
 one shows `tstile` in `ps`. [Kernel basics](Kernel-programming-basics#locks).
+
+**UBC** (N) — the unified buffer cache: regular-file data cached in the pages of the vnode's UVM object, shared by `read`/`write` and `mmap`. [Block I/O and caches](Block-I-O-and-caches).
 
 **UVM** — NetBSD's virtual memory system (Charles Cranor's design).  See
 [Virtual memory](Virtual-memory).

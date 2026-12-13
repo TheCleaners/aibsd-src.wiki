@@ -869,4 +869,6 @@ comment), `uvm_page.c`, `uvm_page_status.c`, `uvm_pgflcache.c`,
 `uvm_pdaemon.c`, `uvm_pdpolicy_clock.c`, `uvm_loan.c`, `uvm_fault.c`
 (the comment at the top), `uvm_bio.c`, `uvm_km.c`; Charles D. Cranor,
 *The Design and Implementation of the UVM Virtual Memory System*
-(1998), for objects, amaps, anons and loans.
+(1998), for objects, amaps, anons and loans.  How file pages are
+filled and flushed, and the buffer cache the page daemon drains:
+[Block I/O and caches](Block-I-O-and-caches).

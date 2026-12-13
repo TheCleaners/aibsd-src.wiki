@@ -105,6 +105,12 @@ the file is a *vnode* file, and every open of the node shares the
 driver's per-device state unless the driver keeps per-open state
 itself — which `d_*` methods have no place for.
 
+A disk has a `bdevsw` as well, and two nodes per partition: the
+**block** device (`/dev/wd0a`), read and written through the buffer
+cache, and the **raw** character device (`/dev/rwd0a`), whose reads
+and writes go straight to the driver's strategy routine through
+physio ([Block I/O and caches](Block-I-O-and-caches#raw-devices-and-physio)).
+
 ### Cloning devices
 
 Drivers that need **per-open state** (DRM keeps a `drm_file` per open
