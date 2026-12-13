@@ -1,6 +1,6 @@
-# Firmware
+*Part B7, chapter 5 (The kernel: devices) · previous: [USB](USB) · [contents](Home) · next: [The console](Console-and-display)*
 
-*Part III of the [system development guide](Home).*
+# Firmware
 
 Modern GPUs run several microcontrollers (for power management,
 display, video decoding, security) whose programs the driver must load

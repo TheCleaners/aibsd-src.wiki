@@ -1,3 +1,5 @@
+*Part B8, chapter 1 (The kernel: the user boundary) · previous: [Power management](Power-management) · [contents](Home) · next: [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)*
+
 # Numbered ABI spaces: system calls, sysconf names, library versions
 
 A compiled program does not call `sem_clockwait` by name all the way

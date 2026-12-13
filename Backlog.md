@@ -1,3 +1,5 @@
+*Project · [Roadmap](Roadmap) · [Backlog](Backlog) · [Plans](Plans) · [contents](Home)*
+
 # Backlog: from working to fully capable
 
 Each step's close-out checks the "revisit when" entries naming it, and

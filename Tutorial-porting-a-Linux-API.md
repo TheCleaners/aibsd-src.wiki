@@ -1,6 +1,6 @@
-# Tutorial: porting a Linux API to the compat layer
+*Part D, chapter 4 (Linux drivers on aiBSD) · previous: [GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu) · [contents](Home) · next: [Building](Building)*
 
-*Part of the [system development guide](Home).*
+# Tutorial: porting a Linux API to the compat layer
 
 This walks through one real piece of work from start to finish: making
 Linux's `current` and `struct task_struct` work on NetBSD (done for the
@@ -139,8 +139,9 @@ the numbers in the commit message.
 - The message explains what changed and why, the design's limits,
   bugs found on the way (and whether they are on `trunk`, to report
   upstream), the tests, and the probe numbers.
-- Update the guide in the same session: the design notes in
-  [the compat layer](Linux-compatibility-layer), concepts in Part III, facts in
+- Update the book in the same session: the design notes in
+  [the compat layer](Linux-compatibility-layer), concepts in the kernel
+  chapters of [Part B](Home#b-the-kernel), facts in
   [the source map](Source-map).
 
 ## A second, shorter example: a GPL-shadowed header

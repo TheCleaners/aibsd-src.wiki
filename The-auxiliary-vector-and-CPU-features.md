@@ -1,3 +1,5 @@
+*Part B8, chapter 3 (The kernel: the user boundary) · previous: [System calls and other numbered ABIs](Numbered-ABI-spaces) · [contents](Home) · next: [Signals and stack unwinding](Signals-and-stack-unwinding)*
+
 # The auxiliary vector and CPU features
 
 When the kernel starts a program, it leaves more on the new stack than

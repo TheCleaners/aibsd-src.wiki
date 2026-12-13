@@ -1,6 +1,6 @@
-# The Linux compatibility layer
+*Part D, chapter 1 (Linux drivers on aiBSD) · previous: [32-bit libraries on amd64](32-bit-libraries-on-amd64) · [contents](Home) · next: [The DRM integration](DRM-integration)*
 
-*Part IV of the [system development guide](Home).*
+# The Linux compatibility layer
 
 Linux DRM code is compiled unmodified against an emulation of the
 Linux kernel API built from NetBSD kernel facilities.  The emulation

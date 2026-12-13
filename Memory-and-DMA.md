@@ -1,6 +1,6 @@
-# Memory and DMA
+*Part B4, chapter 6 (The kernel: memory) · previous: [Contiguous physical memory](Contiguous-physical-memory) · [contents](Home) · next: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)*
 
-*Part III of the [system development guide](Home).*
+# Memory and DMA
 
 A GPU driver allocates memory for itself, manages large buffers that
 user space maps and the GPU reads and writes, and tells hardware where
@@ -810,3 +810,7 @@ FreeBSD's `sys/compat/linuxkpi/common/src/linux_compat.c` (its
 device pager) and `linux_page.c`; in Linux 7.3,
 `drivers/gpu/drm/drm_gem.c` (`drm_gem_mmap`) and
 `drivers/gpu/drm/ttm/ttm_bo_vm.c` (MIT/GPL dual).
+
+## Planned changes
+
+- [Plan files mmap memory and attach](Plan-files-mmap-memory-and-attach) — files, mmap, memory and driver attach for the DRM port.

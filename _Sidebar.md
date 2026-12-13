@@ -1,75 +1,67 @@
-**[aiBSD system development guide](Home)**
+**[How aiBSD works](Home)**
 
-- [Roadmap (draft)](Roadmap)
-
-**Tutorial**
-- [Porting a Linux API](Tutorial-porting-a-Linux-API)
-
-**II — Building**
-- [Building](Building)
-- [32-bit libraries on amd64](32-bit-libraries-on-amd64)
-  - [CTF: type data for DTrace](CTF-type-data-for-DTrace)
-  - [Plan: kernel languages](Plan-kernel-languages)
-- [Importing upstream projects](Importing-upstream-projects)
-
-**III — The kernel**
+**A. Orientation**
+- [Orientation](Orientation)
 - [Kernel basics](Kernel-programming-basics)
-- [Debugging the kernel](Debugging-the-kernel)
-- [Booting and kernel modules](Booting-and-kernel-modules)
-- [The boot loader](The-boot-loader)
-- [System calls and other numbered ABIs](Numbered-ABI-spaces)
-- [Linux binary emulation](Linux-binary-emulation)
-- [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
+
+**B. The kernel**
+- [B2 Threads, processes](Threads-processes-and-tasks)
+- [B2 Time, scheduling](Time-timers-and-scheduling)
+- [B4 Virtual memory](Virtual-memory)
+- [B4 UVM internals](UVM-internals)
+- [B4 Page tables, TLBs](Page-tables-TLBs-and-memory-types)
+- [B4 Contiguous memory](Contiguous-physical-memory)
+- [B4 Memory and DMA](Memory-and-DMA)
+- [B5 Files, device nodes](Files-descriptors-and-device-nodes)
+- [B5 Block I/O, caches](Block-I-O-and-caches)
+- [B5 UFS2](UFS2-between-NetBSD-and-FreeBSD)
+- [B6 Wi-Fi, net80211](Wi-Fi-and-net80211)
+- [B6 Bluetooth, serial](Bluetooth-over-a-serial-line)
+- [B7 Devices, drivers](Devices-and-drivers)
+- [B7 PCI](PCI)
+- [B7 USB](USB)
+- [B7 Firmware](Firmware)
+- [B7 Console](Console-and-display)
+- [B7 Power management](Power-management)
+- [B8 System calls, ABIs](Numbered-ABI-spaces)
+- [B8 Auxiliary vector](The-auxiliary-vector-and-CPU-features)
+- [B8 Signals, unwinding](Signals-and-stack-unwinding)
+- [B8 Linux binaries](Linux-binary-emulation)
+- [B9 Boot loader](The-boot-loader)
+- [B9 Booting, modules](Booting-and-kernel-modules)
+- [B10 Debugging](Debugging-the-kernel)
+- [B10 State and events](Exporting-state-and-events)
+- [B10 CTF](CTF-type-data-for-DTrace)
+
+**C. Userland foundations**
 - [Locales in libc](Locales-in-libc)
-- [C++ runtime libraries](Cxx-runtime-libraries)
-- [The dynamic linker](The-dynamic-linker)
-- [Atomic operations in userland](Atomic-operations-in-userland)
-- [Signals and stack unwinding](Signals-and-stack-unwinding)
-- [Threads, processes, tasks](Threads-processes-and-tasks)
-- [Time, timers, scheduling](Time-timers-and-scheduling)
-  - [Plan: Futex foundation](Plan-Futex-foundation)
-- [Devices and drivers](Devices-and-drivers)
-- [Files, descriptors, device nodes](Files-descriptors-and-device-nodes)
-- [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
-- [PCI](PCI)
-- [USB](USB)
-- [Wi-Fi and net80211](Wi-Fi-and-net80211)
-- [Virtual memory](Virtual-memory)
-  - [UVM internals](UVM-internals)
-  - [Contiguous physical memory](Contiguous-physical-memory)
-- [Memory and DMA](Memory-and-DMA)
-- [Page tables, TLBs, memory types](Page-tables-TLBs-and-memory-types)
-- [Firmware](Firmware)
-- [Bluetooth over a serial line](Bluetooth-over-a-serial-line)
-- [State and events](Exporting-state-and-events)
-  - [Plan: kernel observability](Plan-kernel-observability)
-- [The console](Console-and-display)
-  - [Plan: input and seats](Plan-input-and-seats)
-  - [Plan: audio](Plan-audio)
-  - [Plan: Bluetooth host stack](Plan-Bluetooth-host-stack)
-- [Power management](Power-management)
-  - [Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)
-  - [Plan: timers and realtime](Plan-high-resolution-timers-and-realtime)
+- [Userland atomics](Atomic-operations-in-userland)
+- [Dynamic linker](The-dynamic-linker)
+- [C++ runtimes](Cxx-runtime-libraries)
+- [32-bit libraries](32-bit-libraries-on-amd64)
 
-**IV — Linux compat layer**
-- [The compat layer](Linux-compatibility-layer)
-
-**V — DRM**
+**D. Linux drivers on aiBSD**
+- [Compat layer](Linux-compatibility-layer)
 - [DRM integration](DRM-integration)
-  - [Plan: files, mmap, memory, attach](Plan-files-mmap-memory-and-attach)
-  - [Backlog](Backlog)
-- [GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)
+- [Lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)
+- [Tutorial: porting an API](Tutorial-porting-a-Linux-API)
 
-**VI — Testing**
+**E. Building and testing**
+- [Building](Building)
+- [Importing upstreams](Importing-upstream-projects)
 - [Testing](Testing)
-  - [System tests](System-tests)
-  - [Models of kernel protocols](Models-of-kernel-protocols)
+- [System tests](System-tests)
+- [Models](Models-of-kernel-protocols)
 
-**VII — Upstreams**
+**F. Upstreams**
 - [Working with upstreams](Working-with-upstreams)
-  - [Plan: Import machinery](Plan-Import-machinery)
-  - [Plan: LLVM 23](Plan-LLVM-23)
+
+**Project**
+- [Roadmap](Roadmap)
+- [Backlog](Backlog)
+- [Plans](Plans)
 
 **Appendices**
 - [Glossary](Glossary)
 - [Source map](Source-map)
+- [Further reading](Further-reading)

@@ -1,6 +1,6 @@
-# Signals and stack unwinding
+*Part B8, chapter 4 (The kernel: the user boundary) · previous: [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features) · [contents](Home) · next: [Linux binary emulation](Linux-binary-emulation)*
 
-*Part III of the [system development guide](Home).*
+# Signals and stack unwinding
 
 Two things in a running program need to know how its stack is built.
 The kernel needs to know when it delivers a signal: it has to stop the

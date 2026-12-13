@@ -1,6 +1,6 @@
-# Kernel programming basics
+*Part A, chapter 2 (Orientation) · previous: [Orientation](Orientation) · [contents](Home) · next: [Threads, processes and tasks](Threads-processes-and-tasks)*
 
-*Part III of the [system development guide](Home).*
+# Kernel programming basics
 
 This chapter is for a C programmer who knows user space well and is
 new to kernels.  It explains how NetBSD's kernel is entered, in which

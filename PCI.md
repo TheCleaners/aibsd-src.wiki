@@ -1,6 +1,6 @@
-# PCI
+*Part B7, chapter 2 (The kernel: devices) · previous: [Devices and drivers](Devices-and-drivers) · [contents](Home) · next: [USB](USB)*
 
-*Part III of the [system development guide](Home).*
+# PCI
 
 Nearly every GPU is a PCI (Express) device.  This chapter explains how
 PCI Express works, then shows how a

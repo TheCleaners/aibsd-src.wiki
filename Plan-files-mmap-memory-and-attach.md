@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [The DRM integration](DRM-integration), [Memory and DMA](Memory-and-DMA) · [contents](Home)*
+
 # Plan: files, mmap, memory and driver attach
 
 Scope for the work between "the DRM core compiles" and "a first driver

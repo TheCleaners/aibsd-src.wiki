@@ -1,3 +1,5 @@
+*Part C, chapter 1 (Userland foundations) · previous: [CTF: type data for DTrace](CTF-type-data-for-DTrace) · [contents](Home) · next: [Atomic operations in userland](Atomic-operations-in-userland)*
+
 # Locales in libc, and per-thread locales
 
 A locale decides how text and numbers look to a program: which bytes

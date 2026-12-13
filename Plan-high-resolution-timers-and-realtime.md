@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home)*
+
 # Plan: high-resolution timers and realtime scheduling (K9)
 
 Scope of roadmap milestone **K9**: timers that fire when they are due

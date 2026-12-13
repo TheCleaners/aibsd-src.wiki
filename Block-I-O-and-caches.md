@@ -1,3 +1,5 @@
+*Part B5, chapter 3 (The kernel: files and storage) · previous: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes) · [contents](Home) · next: [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)*
+
 # Block I/O: the page cache, the buffer cache and struct buf
 
 A file system turns `read(2)` and `write(2)` into transfers of whole

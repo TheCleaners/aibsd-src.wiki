@@ -1,3 +1,5 @@
+*Part B4, chapter 3 (The kernel: memory) · previous: [UVM internals](UVM-internals) · [contents](Home) · next: [Contiguous physical memory](Contiguous-physical-memory)*
+
 # Page tables, TLBs and memory types
 
 How a virtual address becomes a physical one on x86-64, what the

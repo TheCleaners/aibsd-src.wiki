@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Time, timers and scheduling](Time-timers-and-scheduling), [Power management](Power-management) · [contents](Home)*
+
 # Plan: CPU power and scheduling (K1)
 
 Scope of roadmap milestone **K1**: how fast each CPU runs, how deeply

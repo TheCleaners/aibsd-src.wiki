@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [The console](Console-and-display) · [contents](Home)*
+
 # Plan: input and seats for the Weston session (K3, D2)
 
 Scope: what the Weston default session needs from the kernel and the

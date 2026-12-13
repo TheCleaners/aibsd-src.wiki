@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Devices and drivers](Devices-and-drivers) · [contents](Home)*
+
 # Plan: audio (M1, M3)
 
 Scope: sound for the desktop session on top of NetBSD's kernel audio:

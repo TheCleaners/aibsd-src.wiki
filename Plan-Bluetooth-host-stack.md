@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Bluetooth over a serial line](Bluetooth-over-a-serial-line) · [contents](Home)*
+
 # Plan: Bluetooth host stack (M3)
 
 Scope of the Bluetooth part of roadmap milestone **M3**: where the

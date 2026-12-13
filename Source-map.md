@@ -1,6 +1,6 @@
-# Appendix C — Source map: what is where, and what we verified
+*Appendix · [Glossary](Glossary) · [Further reading](Further-reading) · [contents](Home)*
 
-*Part of the [system development guide](Home).*
+# Source map: what is where, and what was verified
 
 Facts learned by reading NetBSD's sources while doing the DRM work,
 recorded with where they live, so they can be found again without

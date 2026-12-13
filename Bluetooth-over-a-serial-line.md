@@ -1,6 +1,6 @@
-# Bluetooth over a serial line: from the UART to A2DP
+*Part B6, chapter 7 (The kernel: networking) · previous: [Wi-Fi and net80211](Wi-Fi-and-net80211) · [contents](Home) · next: [Devices and drivers](Devices-and-drivers)*
 
-*Part III of the [system development guide](Home).*
+# Bluetooth over a serial line: from the UART to A2DP
 
 A Bluetooth controller wired to a UART, as on many ARM boards, is
 reached through a stack of layers, each with its own rules about
@@ -436,3 +436,7 @@ CTS for the power-up), `sys/dev/fdt/fdt_serdev.c`;
 `readahead.c`); `usr.sbin/bthcid/` (`client.c`, `config.c`);
 `usr.sbin/btattach/btattach.c` (restart loop), `etc/rc.d/bluetooth`,
 `sbin/devpubd/hooks/03-bluetooth`.
+
+## Planned changes
+
+- [Plan Bluetooth host stack](Plan-Bluetooth-host-stack) — M3: where the Bluetooth host stack runs and what the kernel keeps.

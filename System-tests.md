@@ -1,6 +1,8 @@
+*Part E, chapter 4 (Building and testing) · previous: [Testing](Testing) · [contents](Home) · next: [Models of kernel protocols](Models-of-kernel-protocols)*
+
 # System tests
 
-*Part VI of the [system development guide](Home).  Compile and unit
+*Compile and unit
 testing are in [Testing](Testing).*
 
 A system test runs the built system: a kernel booted on a virtual or

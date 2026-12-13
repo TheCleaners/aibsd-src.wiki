@@ -1,3 +1,5 @@
+*Part C, chapter 4 (Userland foundations) · previous: [The dynamic linker](The-dynamic-linker) · [contents](Home) · next: [32-bit libraries on amd64](32-bit-libraries-on-amd64)*
+
 # C++ runtime libraries on ELF
 
 A C program needs libc.  A C++ program needs three more layers, and

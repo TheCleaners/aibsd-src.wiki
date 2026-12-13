@@ -1,3 +1,5 @@
+*Part B7, chapter 6 (The kernel: devices) · previous: [Firmware](Firmware) · [contents](Home) · next: [Power management](Power-management)*
+
 # The console: wscons, vcons, genfb and DRM
 
 What puts text on a NetBSD screen, from a `write(2)` on `/dev/ttyE0`
@@ -922,3 +924,7 @@ handover: `wsdisplay_park`, `wsdisplay_adopt`, `wsdisplay_parkcons`,
 `drm2/drm/drm_fb_netbsd.c`, `usr.sbin/drmctl/` (`planes.c`,
 `color.c`); `drm_mode.h` and `drm.h` in `drm2/dist/include/uapi/drm`; `wscons(4)`, `wsdisplay(4)`, `genfb(4)`,
 `wsconsctl(8)`, `tty(4)`.
+
+## Planned changes
+
+- [Plan input and seats](Plan-input-and-seats) — K3, D2: evdev, HID multitouch, seats and hotplug for the Wayland session.

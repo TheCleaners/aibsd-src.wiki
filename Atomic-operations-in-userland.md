@@ -1,6 +1,6 @@
-# Atomic operations in userland: i386's 64-bit compare-and-swap
+*Part C, chapter 2 (Userland foundations) · previous: [Locales in libc](Locales-in-libc) · [contents](Home) · next: [The dynamic linker](The-dynamic-linker)*
 
-*Part III of the [system development guide](Home).*
+# Atomic operations in userland: i386's 64-bit compare-and-swap
 
 libc and the kernel share one implementation of the atomic operations
 of `atomic_ops(3)` (`common/lib/libc/atomic/`, with machine-dependent
@@ -309,3 +309,7 @@ sequence, the indirect symbol and its aliases), `atomic_64.c`
 `lib/libc/atomic/atomic_c11_generic.c` (the generic helpers);
 `tests/lib/libc/atomic/`: `t_atomic64_up.c`, `t___atomic_8.c`,
 `t___atomic_generic.c`, `t___sync_lock.c`.
+
+## Planned changes
+
+- [Plan Futex foundation](Plan-Futex-foundation) — C1: process-shared and robust synchronization objects, clock-selectable waits.

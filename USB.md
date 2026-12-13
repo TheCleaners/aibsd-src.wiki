@@ -1,6 +1,6 @@
-# USB
+*Part B7, chapter 3 (The kernel: devices) · previous: [PCI](PCI) · [contents](Home) · next: [Firmware](Firmware)*
 
-*Part III of the [system development guide](Home).*
+# USB
 
 USB carries keyboards, disks, network adapters and, on many small
 boards, the only Ethernet there is.  This chapter explains how USB

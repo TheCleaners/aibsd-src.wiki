@@ -1,3 +1,5 @@
+*Part E, chapter 2 (Building and testing) · previous: [Building](Building) · [contents](Home) · next: [Testing](Testing)*
+
 # Importing upstream projects
 
 The large projects the system builds on (the Linux DRM drivers, LLVM,
@@ -900,3 +902,7 @@ fit the roadmap.
 `components.toml` and `README`; `share/mk/bsd.own.mk` (the Components
 block) and the generated `share/mk/bsd.components.mk`; mk.conf(5),
 `MKDRM*` and `PRESET`; `share/mk/bsd.README`, `LIBKEEPORDER`.
+
+## Planned changes
+
+- [Plan Import machinery](Plan-Import-machinery) — F1: pristine imports, generated build lists, components.

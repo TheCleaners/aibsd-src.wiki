@@ -1,6 +1,6 @@
-# Models of kernel protocols
+*Part E, chapter 5 (Building and testing) · previous: [System tests](System-tests) · [contents](Home) · next: [Working with upstreams](Working-with-upstreams)*
 
-*Part VI of the [system development guide](Home).*
+# Models of kernel protocols
 
 Some kernel code is right or wrong only by the order in which threads
 do things: a handshake between a requester and a worker thread, a set

@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Importing upstream projects](Importing-upstream-projects) · [contents](Home)*
+
 # Plan: Import machinery (F1)
 
 Roadmap milestone F1 (Phase 0).  Large upstream projects (LLVM, GCC,

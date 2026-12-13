@@ -1,6 +1,6 @@
-# Exporting state and events: sysctl, drvctl, sysfs, uevents
+*Part B10, chapter 2 (The kernel: observability and debugging) · previous: [Debugging the kernel](Debugging-the-kernel) · [contents](Home) · next: [CTF: type data for DTrace](CTF-type-data-for-DTrace)*
 
-*Part III of the [system development guide](Home).*
+# Exporting state and events: sysctl, drvctl, sysfs, uevents
 
 Drivers tell user space about themselves in two ways: **state** it can
 read or set (settings, statistics, identity), and **events** it can
@@ -198,3 +198,7 @@ sysctl(8), sysctl(9), drvctl(4), drvctl(8), devpubd(8), envstat(8),
 powerd(8), proplib(3); `sys/kern/kern_drvctl.c`,
 `sys/kern/subr_autoconf.c`, `sys/dev/sysmon/`;
 `sys/external/bsd/drm2/drm/drm_sysctl.c`.
+
+## Planned changes
+
+- [Plan kernel observability](Plan-kernel-observability) — O1: logs, counters, traces and profiles as one self-describing event stream.

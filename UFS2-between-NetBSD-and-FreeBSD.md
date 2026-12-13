@@ -1,3 +1,5 @@
+*Part B5, chapter 5 (The kernel: files and storage) · previous: [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches) · [contents](Home) · next: [Wi-Fi and net80211](Wi-Fi-and-net80211)*
+
 # UFS2 between NetBSD and FreeBSD
 
 NetBSD's FFS and FreeBSD's UFS are the same file system by descent:

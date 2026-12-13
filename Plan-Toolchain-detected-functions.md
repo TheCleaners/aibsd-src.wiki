@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Building](Building) · [contents](Home)*
+
 # Plan: what the toolchains detect (C2a)
 
 [Roadmap](Roadmap) item C2a.  LLVM 23 and GCC 16 configure their

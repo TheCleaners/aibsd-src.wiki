@@ -1,3 +1,5 @@
+*Part B10, chapter 3 (The kernel: observability and debugging) · previous: [Exporting state and events](Exporting-state-and-events) · [contents](Home) · next: [Locales in libc](Locales-in-libc)*
+
 # CTF: type data for DTrace
 
 DTrace can name a kernel function's arguments by type, follow

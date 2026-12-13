@@ -1,6 +1,6 @@
-# The boot loader: libsa, network boot, and the UEFI console
+*Part B9, chapter 1 (The kernel: boot and modules) · previous: [Linux binary emulation](Linux-binary-emulation) · [contents](Home) · next: [Booting and kernel modules](Booting-and-kernel-modules)*
 
-*Part III of the [system development guide](Home).*
+# The boot loader: libsa, network boot, and the UEFI console
 
 Before the kernel runs, a boot loader finds it, reads it into memory
 and starts it.  On x86 that is `efiboot` (UEFI) or `biosboot` (BIOS),

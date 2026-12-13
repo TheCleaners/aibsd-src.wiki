@@ -1,6 +1,6 @@
-# Debugging the kernel
+*Part B10, chapter 1 (The kernel: observability and debugging) · previous: [Booting and kernel modules](Booting-and-kernel-modules) · [contents](Home) · next: [Exporting state and events](Exporting-state-and-events)*
 
-*Part III of the [system development guide](Home).*
+# Debugging the kernel
 
 A kernel bug seldom fails where it was made.  A use-after-free
 corrupts another subsystem's data and panics there, minutes later.  A
@@ -947,3 +947,7 @@ In the tree:
 
 The [Source map](Source-map#kernel-entry-locks-memory-debugging)
 collects these places; the [Glossary](Glossary) has the terms.
+
+## Planned changes
+
+- [Plan kernel observability](Plan-kernel-observability) — O1: logs, counters, traces and profiles as one self-describing event stream.

@@ -1,6 +1,8 @@
+*Part B4, chapter 2 (The kernel: memory) · previous: [Virtual memory, from the ground up](Virtual-memory) · [contents](Home) · next: [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types)*
+
 # UVM internals: pages, owners, free lists and queues
 
-*Part III of the [system development guide](Home).  Builds on
+*Builds on
 [Virtual memory, from the ground up](Virtual-memory); the physical-run
 allocator has [its own chapter](Contiguous-physical-memory).*
 

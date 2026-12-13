@@ -1,6 +1,6 @@
-# Time, timers and scheduling
+*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [Virtual memory, from the ground up](Virtual-memory)*
 
-*Part of the [system development guide](Home).*
+# Time, timers and scheduling
 
 How the kernel reads the time, how a clock interrupt comes to be,
 what the tick still does, how callouts, sleeps and user timers turn a
@@ -797,3 +797,8 @@ Neville-Neil and Watson, *The Design and Implementation of the FreeBSD
 Operating System*, on timecounters and decay-usage scheduling.  Design
 and rationale: [Plan K9](Plan-high-resolution-timers-and-realtime),
 [Plan K1](Plan-CPU-power-and-scheduling).
+
+## Planned changes
+
+- [Plan high resolution timers and realtime](Plan-high-resolution-timers-and-realtime) — K9: timers that fire when due, idle CPUs without a tick, bounded wakeup latency.
+- [Plan CPU power and scheduling](Plan-CPU-power-and-scheduling) — K1: CPU clock rates, idle states and thread placement as one design.

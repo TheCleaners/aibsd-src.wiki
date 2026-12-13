@@ -1,6 +1,6 @@
-# 32-bit libraries on amd64
+*Part C, chapter 5 (Userland foundations) · previous: [C++ runtime libraries](Cxx-runtime-libraries) · [contents](Home) · next: [The Linux compatibility layer](Linux-compatibility-layer)*
 
-*Part II of the [system development guide](Home).*
+# 32-bit libraries on amd64
 
 An amd64 kernel runs i386 NetBSD programs through `COMPAT_NETBSD32`.
 For them to find their libraries, the system carries a second, 32-bit

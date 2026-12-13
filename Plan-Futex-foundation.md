@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Threads, processes and tasks](Threads-processes-and-tasks), [Atomic operations in userland](Atomic-operations-in-userland) · [contents](Home)*
+
 # Plan: Futex foundation (C1)
 
 Scope of roadmap milestone **C1**: process-shared and robust

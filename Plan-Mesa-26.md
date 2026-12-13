@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [The DRM integration](DRM-integration) · [contents](Home)*
+
 # Plan: Mesa 26
 
 Roadmap item G1.  Mesa 26.3 replaces Mesa 21.3 (and the older

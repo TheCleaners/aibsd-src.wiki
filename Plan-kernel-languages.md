@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Building](Building) · [contents](Home)*
+
 # Plan: kernel languages (C23, a C++23 subset, Rust) (T8)
 
 Scope of roadmap milestone **T8**: which language standards kernel

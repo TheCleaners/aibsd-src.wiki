@@ -1,6 +1,6 @@
-# Virtual memory, from the ground up
+*Part B4, chapter 1 (The kernel: memory) · previous: [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home) · next: [UVM internals](UVM-internals)*
 
-*Part III of the [system development guide](Home).*
+# Virtual memory, from the ground up
 
 How a kernel gives every process its own address space, fills it on
 demand, shares and copies memory, and gets memory back when it runs

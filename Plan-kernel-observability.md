@@ -1,3 +1,5 @@
+*Project · [Plans](Plans) · changes [Exporting state and events](Exporting-state-and-events), [Debugging the kernel](Debugging-the-kernel) · [contents](Home)*
+
 # Plan: kernel observability (O1)
 
 Scope of roadmap milestone **O1**: the kernel's logs, counters, traces

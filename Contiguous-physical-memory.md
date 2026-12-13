@@ -1,6 +1,8 @@
+*Part B4, chapter 5 (The kernel: memory) · previous: [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types) · [contents](Home) · next: [Memory and DMA](Memory-and-DMA)*
+
 # Contiguous physical memory
 
-*Part III of the [system development guide](Home).  Builds on
+*Builds on
 [UVM internals](UVM-internals): free lists, buckets, the per-CPU free
 page cache, the page daemon.*
 

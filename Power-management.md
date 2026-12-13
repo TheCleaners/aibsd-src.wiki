@@ -1,6 +1,6 @@
-# Power management
+*Part B7, chapter 7 (The kernel: devices) · previous: [The console](Console-and-display) · [contents](Home) · next: [System calls and other numbered ABIs](Numbered-ABI-spaces)*
 
-*Part III of the [system development guide](Home).*
+# Power management
 
 Suspending to RAM, hibernating and powering parts of a device down
 while idle all need every driver's cooperation: save state, stop the
@@ -392,3 +392,7 @@ Gaps and the drivers still to move onto the layer are on the
 pmf(9), `sys/kern/kern_pmf.c`, `sys/sys/pmf.h`;
 `sys/external/bsd/drm2/<driver>/<driver>_pci.c`;
 `sys/external/bsd/drm2/include/linux/pm_runtime.h`.
+
+## Planned changes
+
+- [Plan CPU power and scheduling](Plan-CPU-power-and-scheduling) — K1: CPU clock rates, idle states and thread placement as one design.

@@ -1,6 +1,6 @@
-# Building
+*Part E, chapter 1 (Building and testing) · previous: [Tutorial: porting a Linux API](Tutorial-porting-a-Linux-API) · [contents](Home) · next: [Importing upstream projects](Importing-upstream-projects)*
 
-*Part II of the [system development guide](Home).*
+# Building
 
 Everything is built with `build.sh`, which first builds a
 cross-toolchain and host tools (`nbmake`, `nbconfig`, ...), then the
@@ -365,3 +365,9 @@ identical, disposable one whose disk automated test runs overwrite.
 With the host IOMMU enabled, a spare consumer AMD (RDNA3) or NVIDIA
 (Ampere) GPU can be passed through to test amdgpu or nouveau on real
 hardware.
+
+## Planned changes
+
+- [Plan kernel languages](Plan-kernel-languages) — T8: C23, a C++23 subset and the Rust policy for kernel code.
+- [Plan LLVM 23](Plan-LLVM-23) — T1: LLVM 23 imported pristine, with build files generated from CMake.
+- [Plan Toolchain detected functions](Plan-Toolchain-detected-functions) — C2a: what LLVM's and GCC's configure probes find in libc.

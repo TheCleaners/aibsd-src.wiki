@@ -1,6 +1,6 @@
-# Threads, processes and tasks
+*Part B2, chapter 3 (The kernel: execution) · previous: [Kernel programming basics](Kernel-programming-basics) · [contents](Home) · next: [Time, timers and scheduling](Time-timers-and-scheduling)*
 
-*Part III of the [system development guide](Home).*
+# Threads, processes and tasks
 
 Every kernel needs a structure for "something that runs" and one for
 "the container it runs in".  NetBSD has two, Linux has one that plays
@@ -150,3 +150,7 @@ How LWPs are scheduled, sleep with timeouts and are woken:
 kthread(9), specificdata(9), workqueue(9), softint(9), callout(9);
 `sys/kern/kern_exit.c` (`exit1`); FreeBSD's
 `sys/compat/linuxkpi/common/src/linux_current.c`.
+
+## Planned changes
+
+- [Plan Futex foundation](Plan-Futex-foundation) — C1: process-shared and robust synchronization objects, clock-selectable waits.

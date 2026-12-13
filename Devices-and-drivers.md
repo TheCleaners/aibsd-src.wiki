@@ -1,6 +1,6 @@
-# Devices and drivers
+*Part B7, chapter 1 (The kernel: devices) · previous: [Bluetooth over a serial line](Bluetooth-over-a-serial-line) · [contents](Home) · next: [PCI](PCI)*
 
-*Part III of the [system development guide](Home).*
+# Devices and drivers
 
 A kernel spends most of its code on hardware, and every kernel needs
 the same few ideas to organise it: something that represents a piece
@@ -462,3 +462,7 @@ autoconf(9), config(1), config(5), device(9) accessors in
 `<sys/device.h>`, localcount(9); the Linux kernel's
 `Documentation/driver-api/driver-model/` (describe it in your own
 words: it is GPL); FreeBSD's `sys/compat/linuxkpi/common/include/linux/device.h`.
+
+## Planned changes
+
+- [Plan audio](Plan-audio) — M1, M3: a sound server on audio(4), realtime mixing, Bluetooth audio.

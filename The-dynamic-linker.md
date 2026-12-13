@@ -1,6 +1,6 @@
-# The dynamic linker
+*Part C, chapter 3 (Userland foundations) · previous: [Atomic operations in userland](Atomic-operations-in-userland) · [contents](Home) · next: [C++ runtime libraries](Cxx-runtime-libraries)*
 
-*Part III of the [system development guide](Home).*
+# The dynamic linker
 
 A dynamically linked program is not complete when the kernel starts
 it.  Its calls into libc are unresolved, its pointers to library data

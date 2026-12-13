@@ -1,3 +1,5 @@
+*Part B9, chapter 2 (The kernel: boot and modules) · previous: [The boot loader](The-boot-loader) · [contents](Home) · next: [Debugging the kernel](Debugging-the-kernel)*
+
 # Booting and kernel modules
 
 How code gets into a running NetBSD kernel: linked in, handed over by

@@ -1,6 +1,6 @@
-# The DRM integration
+*Part D, chapter 2 (Linux drivers on aiBSD) · previous: [The Linux compatibility layer](Linux-compatibility-layer) · [contents](Home) · next: [GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)*
 
-*Part V of the [system development guide](Home).*
+# The DRM integration
 
 aiBSD carries Linux's DRM/KMS graphics stack (`drivers/gpu/drm`) in
 `sys/external/bsd/drm2`, like NetBSD.  NetBSD's copy stopped at Linux
@@ -710,3 +710,8 @@ GPL-free DRM, and the build says what is GPL.
 A replacement that falls far behind is worse than none: the 5.6
 `drm_gem_framebuffer_helper` replacement implemented 3 of 7.3's 12
 functions and was removed; upstream's is built by default.
+
+## Planned changes
+
+- [Plan files mmap memory and attach](Plan-files-mmap-memory-and-attach) — files, mmap, memory and driver attach for the DRM port.
+- [Plan Mesa 26](Plan-Mesa-26) — G1: Mesa 26 imported pristine, with build files generated from meson.

@@ -1,8 +1,8 @@
-# Appendix A — Glossary
+*Appendix · [Source map](Source-map) · [Further reading](Further-reading) · [contents](Home)*
 
-*Part of the [system development guide](Home).*
+# Glossary
 
-Terms used in this guide, with where to read more.  (L) marks Linux
+Terms used in this book, with where to read more.  (L) marks Linux
 terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 
 

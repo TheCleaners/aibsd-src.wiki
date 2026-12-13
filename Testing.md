@@ -1,6 +1,6 @@
-# Testing
+*Part E, chapter 3 (Building and testing) · previous: [Importing upstream projects](Importing-upstream-projects) · [contents](Home) · next: [System tests](System-tests)*
 
-*Part VI of the [system development guide](Home).*
+# Testing
 
 aiBSD follows NetBSD's three layers:
 

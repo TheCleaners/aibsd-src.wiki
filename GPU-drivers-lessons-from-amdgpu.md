@@ -1,3 +1,5 @@
+*Part D, chapter 3 (Linux drivers on aiBSD) · previous: [The DRM integration](DRM-integration) · [contents](Home) · next: [Tutorial: porting a Linux API](Tutorial-porting-a-Linux-API)*
+
 # GPU drivers: lessons from amdgpu
 
 amdgpu, AMD's Linux driver for its GPUs since 2015, is about 935 C

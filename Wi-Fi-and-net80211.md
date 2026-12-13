@@ -1,6 +1,6 @@
-# Wi-Fi and net80211
+*Part B6, chapter 6 (The kernel: networking) · previous: [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD) · [contents](Home) · next: [Bluetooth over a serial line](Bluetooth-over-a-serial-line)*
 
-*Part III of the [system development guide](Home).*
+# Wi-Fi and net80211
 
 A Wi-Fi driver moves frames to and from a radio; everything between
 the radio and the network stack -- finding networks, joining one,

@@ -1,7 +1,9 @@
+*Part B8, chapter 5 (The kernel: the user boundary) · previous: [Signals and stack unwinding](Signals-and-stack-unwinding) · [contents](Home) · next: [The boot loader](The-boot-loader)*
+
 # Linux binary emulation
 
 NetBSD runs unmodified Linux programs.  This is a different thing from
-the [Linux compatibility layer](Linux-compatibility-layer) of Part IV:
+the [Linux compatibility layer](Linux-compatibility-layer) of Part D:
 that one implements Linux's *in-kernel* API so Linux drivers compile
 as NetBSD kernel code; this one, `sys/compat/linux`, implements
 Linux's *system call* interface so Linux binaries run as NetBSD
