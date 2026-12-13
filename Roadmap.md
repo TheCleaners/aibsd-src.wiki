@@ -442,11 +442,12 @@ The order follows from a few hard dependencies:
   processing (N1, and the kernel-lock work above), and its transport
   from N7's overlay; its proofs use Q2's machinery.
 - **Mesh networking** (N7) needs multipath and source-specific routes
-  (core change 90), wg(4) MP-safe, and for 802.11s N6's net80211 and a
-  driver with mesh-point mode.
+  (core change 90), wg(4) MP-safe, and for 802.11s N6's net80211 and
+  its Linux 802.11 layer.
 - **Wi-Fi** (N6): current FreeBSD net80211 first, every existing
   driver kept working, then iwx(4) on it, with firmware from F4's
-  sources; K7 (Wi-Fi 6/7) builds on it.
+  sources; then the Linux 802.11 layer on the LinuxKPI, for mt76; K7
+  (Wi-Fi 6/7) builds on it.
 - **Wi-Fi security** (N4, N5): WPA3 needs protected management frames
   in net80211 for every driver, and firmware from F4's sources where
   the chip offloads SAE.
@@ -829,7 +830,7 @@ its own plan page when it starts.
   own; one update procedure for all, and set lists generated from what
   the drivers declare.  The old NetBSD-format images (ral, run, rum,
   zyd) stay as they are.  Before N4 and M3, whose chips load firmware.
-- **N6 net80211 from current FreeBSD, then iwx(4)**: stage 1 done
+- **N6 net80211 from current FreeBSD, then iwx(4) and mt76**: stage 1 done
   ([Wi-Fi and net80211](Wi-Fi-and-net80211)); stage 2 next.
   NetBSD's net80211 predates 802.11n: no high-throughput or very-high-
   throughput support (no 802.11n or 802.11ac aggregation, wider
@@ -864,9 +865,19 @@ its own plan page when it starts.
   | 3 | userland: lib80211 and the regulatory database, ifconfig's VAP support, the FreeBSD-API backend for wpa_supplicant and hostapd (the current backend kept for legacy interfaces, chosen per interface), rc.d, manual pages |
   | 4 | the remaining drivers in groups, then the legacy stack and its userland paths removed |
 
-  A later option, recorded: Linux's iwlwifi on the Linux
-  compatibility layer, through an 802.11 layer such as FreeBSD's
-  LinuxKPI one, for the widest coverage of Intel chips.
+  **Then MediaTek, through a Linux 802.11 layer.**  After iwx(4) the
+  next chips come through a compatibility layer rather than a native
+  port: the cfg80211 and mac80211 driver interfaces implemented on the
+  LinuxKPI over the new net80211, as FreeBSD's LinuxKPI 802.11 layer
+  (`linux_80211.c`, BSD-licensed) runs iwlwifi, rtw88 and rtw89.
+  net80211 stays the stack: its vaps, state machines, crypto framework
+  and regulatory domains sit above, and the layer turns them into the
+  calls and callbacks a mac80211 driver expects.  The first driver it
+  carries is Linux's mt76 for the MT7921/MT7922 family, which mt76's
+  BSD-3-Clause-Clear licence lets the tree take as it is.  FreeBSD's
+  layer offers station and monitor vaps so far; access-point and
+  mesh-point vaps are work on the layer itself.  The same layer later
+  carries iwlwifi, for the widest coverage of Intel chips.
 
   Related: the network console over 802.11 is being added, generically
   in net80211: any 802.11 interface is to carry it once associated,
@@ -1724,10 +1735,15 @@ its own plan page when it starts.
   fallback, key rotation) that speaks the coordination protocol
   Headscale serves; (3) Babel (RFC 8966, babeld); (4) 802.11s from the
   net80211 import (`ieee80211_mesh.c` and `ieee80211_hwmp.c`, behind
-  the `ieee80211_support_mesh` option) on N6's net80211, and
-  mesh-point mode in a MediaTek MT7922 driver, of which the tree has
-  none yet.  B.A.T.M.A.N. advanced is not planned (GPL); Thread and
-  Matter, and Bluetooth mesh, only if the
+  the `ieee80211_support_mesh` option) on N6's net80211, and mesh-point
+  mode for the MT7922 through N6's Linux 802.11 layer and mt76.  Two
+  pieces are open there: the layer must map net80211's mesh vap onto
+  the driver's mesh-point interface, and Linux's driver for the
+  MT7921/MT7922 family offers station, access-point and P2P interfaces
+  but not mesh point (mt76's MT7915 and MT7996 drivers do), so the
+  chip firmware's support for it is established first.
+  B.A.T.M.A.N. advanced is not planned (GPL); Thread and Matter, and
+  Bluetooth mesh, only if the
   [Raspberry Pi track](#raspberry-pi-track-evbarm) asks for them.
   The overlay gives K17's storage cluster its authenticated
   transport, and multipath routes feed N1's receive-side partitioning
