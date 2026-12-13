@@ -55,6 +55,7 @@ describe.  Nothing there is built or installed.
 | `kern/ClockIntr.tla` | per-CPU clock interrupt queues (`kern_clockintr.c`): threads on any CPU schedule and cancel, a one-shot timer only its CPU programs, kicks between CPUs, late and spurious interrupts, callbacks that ask to run again ([timer plan, layer 1](Plan-high-resolution-timers-and-realtime#layer-1-clock-interrupt-queues)) | Covered, ArmedCovers (a `KASSERT` at the end of dispatch), NoEarly, CancelSticks (below) |
 | `kern/PszDefer.tla` | deferred frees after a grace period (`pserialize_defer`, the reclaimer `psz_defer_thread`): readers entering and leaving read sections on every CPU, writers unlinking objects at any time and queueing them on their CPU, the reclaimer taking every queue, waiting for one high-priority cross-call and freeing the batch ([Reading without locks](Reading-without-locks)) | Safe (no reader holds a freed object), TypeOK (an object is not both reachable and freed, and in one batch at most), Done (every unlinked object is freed).  Mode `nowait` (no grace period) breaks Safe, `join` (objects queued during a grace period join the batch in flight) Safe, `stale` (a quiescent point from before the grace period counted for it) Safe |
 | `kern/PszDeferKick.tla` | the wakeup and barrier side of the same (`psz_defer_kick`, `psz_defer_wake`, `pserialize_defer_barrier`, `pserialize_defer_start`): pushes, the kick and its softint, the reclaimer's clear, per-CPU take, run and generation count, barriers, callbacks pushed before the reclaimer starts (`PszDeferKick_boot.cfg`) | BarrierOk (a barrier that returned has seen every callback queued before it run), Done (every queued callback runs), BarrierReturns.  Mode `nokick` breaks Done, `clearafter` (the flag cleared after the take) Done, `plus1` (a barrier waiting for one batch while one is in flight) BarrierOk |
+| `kern/PszDeferKick.genmc.c` | the push, kick and take of the same (`pserialize_defer`, `psz_defer_kick`, the reclaimer's clear and take in `psz_defer_thread`) in C11 atomics, checked by GenMC under the C11 model (RC11) and the hardware models IMM and ARMv8 ([weak memory](#weak-memory)) | a callback still queued at the end has a kick pending; a taken callback is seen as it was written.  Fails without either full barrier (the store-buffering pattern of push-then-kick against clear-then-take) and without the release on the push under every model; without the acquire after the take under C11 and IMM, not under ARMv8, which keeps the address dependency the reclaimer reads through |
 | `kern/LwpContinue.tla` | an LWP created suspended suspending itself after an unlocked read of its flags, against `lwp_continue()` (`lwp_userret`) ([Reading without locks](Reading-without-locks)) | NotLost: once the continue is done the LWP is not left suspended (below) |
 | `usb/UsbPipeAbort.tla` | a USB pipe's queue against an abort (`usbd_transfer`, `usb_transfer_complete`, `usbd_ar_pipe`): two submitters, the host controller, a timeout task that drops the bus lock inside the controller's abort, and the abort ([USB](USB#aborting-a-pipe)) | Safe: one callback at a time on the pipe, nothing read of a transfer once its callback has begun, a refused transfer never called back, nothing taken off an empty queue; Ends: every accepted transfer ended, also one never started; AbortReturns.  Five variants, one per rule, fail |
 | `usb/UsbDeviceReset.tla` | `usbd_reset_device()` done by the bus's event thread, against the device's detach from that thread or another and a second user of the device ([USB](USB#resetting-a-device-with-its-driver-attached)) | Safe, Kept (a reset device is not taken for a new one), Returns, Ends; six failing variants |
@@ -599,7 +600,9 @@ reason for a test or an assertion there.
 (`Model_variant.cfg` is a second run of `Model.tla`), CBMC over the C
 models, and compiles and runs each `*.run.c` check with the host's
 `cc`: it must print "ok" as it is and fail with `-DNO_BARRIER` (for
-CppcRates, a list that repeats a rate).  The pre-push run
+CppcRates, a list that repeats a rate).  It runs the `*.genmc.c`
+models with GenMC when `GENMC` names the `genmc` binary, and skips
+them otherwise ([weak memory](#weak-memory)).  The pre-push run
 does both, `check-sync` and `run-models`
 ([System tests](System-tests#the-automated-run)).
 
@@ -635,6 +638,47 @@ does both, `check-sync` and `run-models`
   shared reason that hides the fault each was kept for; check that
   each still fails, and for its own fault.
 
+## Weak memory
+
+The TLA+ models assume one global order of events: every thread sees
+every step in the order the model takes them.  Lock-free code does not
+live in that world.  A CPU may let its own later load pass an earlier
+store still in its store buffer, and other CPUs may see two stores in
+different orders; whether a barrier is in the right place, or needed
+at all, depends on the memory model of the language and the hardware.
+So the barrier side of a lock-free protocol is checked as C under
+those models, by a stateless model checker that explores every
+execution each model allows.
+
+A `*.genmc.c` model is the code's shared accesses written in C11
+atomics, with the barriers as fences, checked by GenMC under the C11
+model (RC11) and the hardware models IMM and ARMv8.  NetBSD's
+`atomic_cas_*` and `atomic_swap_*` imply no ordering (atomic_ops(3)),
+so they are relaxed read-modify-writes; `membar_sync()`,
+`membar_release()` and `membar_acquire()` are `seq_cst`, release and
+acquire fences.
+
+- **Fields a barrier orders are relaxed atomics** in these models, also
+  where the kernel has plain fields.  GenMC judges ordering only
+  between atomic accesses; a plain field takes it out of that judgement
+  and hides a missing barrier.  A relaxed store compiles to the same
+  instruction as the plain one.
+- **Each variant must fail.**  Unlike the TLA+ variants, the broken
+  variants live in the model itself, each behind `#ifndef NO_...`
+  around the barrier or fence it removes.  `run-models` checks the model
+  as it is under all three memory models and each variant under all
+  three, and the variant must fail under at least one; a variant that
+  changes nothing is reported as a failure, since it tests nothing.
+- **What one model allows and another does not is worth recording.**
+  Where a variant fails under some models and holds under others, the
+  header says why (for PszDeferKick, an address dependency that ARMv8
+  keeps and C11 does not), so nobody drops the barrier on the strength
+  of the weaker result.
+
+The grace period, wakeups and everything the TLA+ models already cover
+stay out; the C model holds only the accesses whose order is in
+question.
+
 ## The right tool for each part
 
 - **Interleavings** -- who can do what in which order -- in TLA+ (or
@@ -644,6 +688,13 @@ does both, `check-sync` and `run-models`
   solver does not decide in reasonable time (divisions by an unknown
   divisor) is run instead, exhaustively over a small range and at
   random beyond (`*.run.c`).
+- **Barriers in lock-free code** under weak memory in a stateless model
+  checker over C11 atomics: GenMC (Apache-2.0/MIT, built on LLVM) is
+  the checker in use ([weak memory](#weak-memory)).  Dartagnan is the
+  planned cross-check: it takes the memory model as a `cat` file,
+  the Linux kernel memory model among them, so the same C model can
+  also be checked against the memory model Linux's own barriers are
+  written to.
 - **Behaviour over time** -- how well a policy does, not whether it is
   right -- in a simulator running the kernel's own code, as
   [pdsim](UVM-internals#running-the-policies-outside-the-kernel-pdsim)
@@ -679,7 +730,8 @@ Planned unless marked done, ranked by benefit against effort:
    protocol (TlbShoot) and one memory type at a time (MemType), above:
    the item is complete as planned.
 4. **dma_resv's lockless readers**: TLA+ for the protocol, a
-   weak-memory checker for the barriers.
+   weak-memory checker for the barriers ([weak memory](#weak-memory)).
+   The TLA+ half is done (ResvWalk).
 5. **ww_mutex** wound/wait (TLA+).  Done (WwMutex): two mutexes, the
    cycle `-EDEADLK` breaks, the slow path and context-less lockers.
 6. **The vnode lifecycle** under revoke and forced unmount, when K16
