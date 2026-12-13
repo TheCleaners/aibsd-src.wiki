@@ -2153,14 +2153,33 @@ its own plan page when it starts.
      Prediction in Linear Time", PACMPL), so it applies only where
      accesses are logged -- in rump, or for selected fields through the
      race detector's hook -- and its candidates are confirmed by replay
-     under 1(e); the pass waits on the trace format.  The kernel's
-     sampling data-race detector (KCSAN, `sys/kern/subr_csan.c`) runs
-     on a test virtual machine as the run-time check for code not yet
-     annotated.
+     under 1(e); the pass waits on the trace format.
+
+     **Sanitizer and schedule-perturbation kernels**, the run-time
+     check for code not yet annotated:
+     - A KCSAN kernel (the sampling data-race detector,
+       `sys/kern/subr_csan.c`) and a KASAN kernel join the test kernels
+       on the dev virtual machine, beside the kernels that run with
+       `KMEM_PATTERN`.  They drive the stress testers (deferred frees
+       through `pserialize_defer()`, contiguous allocation, reclaim) and
+       the kernel test directories
+       ([Debugging the kernel](Debugging-the-kernel) describes the
+       sanitizers).  KCSAN's delay at each watched access also perturbs
+       the schedule.
+     - Then schedule perturbation inside the kernel in the style of PCT,
+       as a diagnostic option: random priorities per thread, and yield
+       or delay points at lock acquire and release and at memory
+       barriers, seeded and logged so that a failing schedule replays
+       (Burckhardt et al., ASPLOS 2010, "A Randomized Scheduler with
+       Probabilistic Guarantees of Finding Bugs").  It is 1(e)'s policy
+       for the real kernel, where 1(e) controls a rump kernel's fibers.
   3. **Later.**
-     - Schedule control in the virtual machines: delay injection at
-       marked points first, hypervisor breakpoints only if that does not
-       suffice; open until delay injection has been tried.
+     - Schedule exploration at the hypervisor level (choosing which
+       virtual CPU runs each step, from a snapshot, with the kernel
+       unmodified), only if the sanitizer and perturbation kernels of
+       stage 2 stop finding bugs (Fonseca et al., OSDI 2014, "SKI:
+       Exposing Kernel Concurrency Bugs through Systematic Schedule
+       Exploration").
      - A weak-memory model-checking harness for the real C code, used
        only where there is an unlocked read or state guarded by
        different locks at different times (the models assume one
@@ -2196,7 +2215,7 @@ its own plan page when it starts.
        RISC-V only.
 
   Open: the controlled schedules' effort (1(e)), the trace-based pass
-  and the race detector's place in the test runs (stage 2), and all of
+  and the sanitizer and perturbation kernels (stage 2), and all of
   stage 3's tools.  Depends on: LLVM in the tree (T1) for the
   thread-safety analysis, but not for the weak-memory checker (host
   tools); meta mode's compilation database (F3) for the counting pass;

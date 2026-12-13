@@ -539,3 +539,7 @@ next to the Makefiles and are easily committed by accident.
   GENERIC and GENERIC64.
 - Rump tests for wait queues and `ww_mutex`.
 - Moving the host harness for rump into the tree.
+- Sanitizer and schedule-perturbation kernels on the dev VM: KCSAN
+  and KASAN kernels running the stress testers and the kernel test
+  directories, then seeded, replayable schedule perturbation inside
+  the kernel ([Roadmap Q2](Roadmap#phase-4--depth), stage 2).
