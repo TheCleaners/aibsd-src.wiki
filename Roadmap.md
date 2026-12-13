@@ -1344,6 +1344,26 @@ its own plan page when it starts.
       workloads (the census before, during and after a full build),
       because recreating a fragmented end state does not recreate
       the system's behaviour.
+    - *Guest memory elasticity*: the same blocks and boundary make it
+      cheap for aiBSD as a virtual machine guest to give memory back.
+      A region that only ever holds movable or bounded-lifetime
+      allocations can be emptied and returned to the host quickly,
+      and free 2 MiB blocks are the unit a host can take back.
+      Segregating hot-plugged regions and bounding the lifetime of
+      allocations in them made hot-unplug about an order of magnitude
+      faster (Lagkas Nikolos, Alverti, Psomadakis, Goumas and Koziris,
+      EuroSys 2026, "Squeezy").  Sharing the guest allocator's
+      free-block state with the hypervisor goes further (Wrenger,
+      Albes, Wurps, Dietrich and Lohmann, EuroSys 2025, "HyperAlloc"),
+      while 2 MiB granularity leaves much cold memory unreclaimed
+      (Zhang et al., OSDI 2026, "Blowfish"), so finer reporting
+      matters later.  NetBSD has only the classic balloon (viomb(4)).
+      The guest interfaces on top of (c), in order: virtio free page
+      reporting (free 2 MiB blocks reported to the host); then
+      virtio-mem (memory added and removed in blocks, through a
+      movable-only region); then shared allocator state, only if a
+      host that matters offers it
+      ([Backlog](Backlog#netbsd-core-changes), core change 96).
   - **(d) An optional contiguous area**, sized for the devices that
     declare a need, which only movable pages may borrow; a contiguous
     request moves or evicts the borrowers first, so no memory sits
@@ -1768,7 +1788,10 @@ its own plan page when it starts.
   vhost-vsock) instead of through QEMU, device passthrough on K2's
   IOMMU (VFIO-style), nested paging and posted interrupts measured,
   and GPU sharing with guests (virtio-gpu with venus and native
-  contexts, on G1).
+  contexts, on G1).  The guest side: aiBSD gives memory back to its
+  host through free page reporting and virtio-mem, on K14 (c)'s
+  blocks ([K14](#phase-3--developer-platform-and-buses), guest memory
+  elasticity).
 - **K12 Namespaces** (waiting on it as well: a clean emulation root
   for X2's games and [G4](#phase-4--depth)'s compute userland, and its network namespaces for
   FreeBSD net80211's per-stack code, compiled out in N6's port, so two
