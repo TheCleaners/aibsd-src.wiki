@@ -251,6 +251,33 @@ locks that remain are candidates for a verified high-throughput
 kernel lock of the brg-pk kind
 ([phase 4](#phase-4--depth), Gwynne et al., 2026).
 
+**Freeing what lock-free readers may still see.**  Code that drops a
+lock for readers needs to free an object only once no reader can
+still hold it.  pserialize(9) offers that only synchronously:
+`pserialize_perform()` waits, from thread context, until every CPU has
+passed a point outside a read section, so each removal pays a wait
+and nothing can be freed from where sleeping is not allowed.  There
+is no deferred free (Linux's `call_rcu`; the LinuxKPI's version, for
+the DRM port, is one list under one lock drained by one thread), and
+no allocator integration in the way FreeBSD's SMR is built into UMA,
+where a freed item is reused only after readers have moved on.
+psref(9) gives references that a sleeping reader may hold, at the
+cost of binding the reader to its CPU.  The direction: per-CPU,
+batched deferred free on pserialize; SMR-style integration with
+pool_cache(9), so that freed items wait for readers without a call
+per item; and hazard-pointer or psref-style references for readers
+that sleep ([Backlog](Backlog#netbsd-core-changes), core change 89).
+Removing the kernel lock from NFS and the network stack, and K17's
+metadata paths, need it first.
+
+**Routing table: one path, any source.**  The routing table holds one
+route per destination: no multipath (ECMP) routes spreading flows over
+several next hops, and no source-specific routes, which IPv6
+multihoming and mesh routing protocols need to pick the next hop by
+source prefix as well as destination
+([Backlog](Backlog#netbsd-core-changes), core change 90).  The network
+root's own multipath (core change 69) and N7 build on it.
+
 **Network drivers and offloads.**  There is no driver for Broadcom's
 NetXtreme-C/E family (bnxt), common in servers and on 25–200 Gb/s
 adapters.  OpenBSD's bnxt(4) is the port candidate (a plain driver, as
@@ -410,6 +437,13 @@ The order follows from a few hard dependencies:
   D-Bus; Bluetooth audio routes through it; display audio needs the
   display-to-audio link of core change 7, and on SoCs the ASoC and
   DMA-engine bridges.
+- **Distributed storage** (K17) needs deferred reclamation in the
+  core (core change 89), MP-safe kernel RPC and partitioned network
+  processing (N1, and the kernel-lock work above), and its transport
+  from N7's overlay; its proofs use Q2's machinery.
+- **Mesh networking** (N7) needs multipath and source-specific routes
+  (core change 90), wg(4) MP-safe, and for 802.11s N6's net80211 and a
+  driver with mesh-point mode.
 - **Wi-Fi** (N6): current FreeBSD net80211 first, every existing
   driver kept working, then iwx(4) on it, with firmware from F4's
   sources; K7 (Wi-Fi 6/7) builds on it.
@@ -1649,6 +1683,55 @@ its own plan page when it starts.
   for SMB and NFS over QUIC.  It builds on K15's crypto interface and
   its engines rather than introducing them.  **N3 RDMA**: verbs, `rdma_cm`, a software RoCE device for
   testing, and the bnxt and mlx5 RDMA sides.
+- **K17 Distributed storage**: one distributed storage core with
+  protocol front ends, not a separate stack per protocol.
+  - *Data*: object servers with computed placement in the style of
+    CRUSH (Weil et al., SC 2006), so that no lookup service sits on
+    the data path; replication or erasure coding; self-healing.
+  - *Metadata*: a replicated state machine of the Raft class for the
+    namespace, leases and layouts.  It is modelled in TLA+, and its
+    safety property proved, before any server code exists.  Metadata
+    scaling follows the scalable commutativity rule
+    ([above](#storage-and-networking-gaps)); ScaleFS (SOSP 2017) shows
+    the file-system shape it leads to.
+  - *Front ends*: NFSv4.2 with pNFS flexfiles (RFC 8435) first, its
+    layouts computed by the placement function, so that stock clients
+    get parallel I/O; NVMe over TCP, later RDMA (N3), for block
+    devices; 9P for virtual machines (V1).  Ceph's own protocol only
+    as a client of foreign clusters.
+  - *Software base*: a port of FreeBSD's kernel RPC (MP-safe, with
+    reconnection and RPCSEC_GSS), then FreeBSD's NFSv4.x client and
+    server (pNFS metadata and data servers, flexfile mirroring),
+    joined to NetBSD's UVM, UBC and genfs.  The existing NFSv3 client
+    meanwhile gets only the MP-safety it needs
+    ([Backlog](Backlog#netbsd-core-changes), core change 88).
+  - *Order*: (1) deferred reclamation in the core (core change 89);
+    (2) MP-safe kernel RPC and partitioned network processing, whose
+    per-connection CPUs meet SMT placement (core change 87); (3) the
+    v4 client; (4) the v4 server and the replicated metadata service;
+    (5) object servers with pNFS layouts; (6) NVMe-oF and 9P, then
+    RDMA.
+  - *Proof of throughput*: the data plane reaches a stated share of
+    the raw link bandwidth; metadata scales under the commutativity
+    tests; fault injection loses no acknowledged write.
+  - *Main risk*: failover of a metadata server, that is, recalling
+    leases and layouts; that is why the metadata service is modelled
+    first.
+- **N7 Mesh networking**, in order: (1) multipath (ECMP) and
+  source-specific IPv6 routes in the routing table (core change 90);
+  (2) wg(4) fully MP-safe and multi-queue, and a native BSD-licensed
+  overlay control daemon (peer discovery, NAT traversal, relay
+  fallback, key rotation) that speaks the coordination protocol
+  Headscale serves; (3) Babel (RFC 8966, babeld); (4) 802.11s from the
+  net80211 import (`ieee80211_mesh.c` and `ieee80211_hwmp.c`, behind
+  the `ieee80211_support_mesh` option) on N6's net80211, and
+  mesh-point mode in a MediaTek MT7922 driver, of which the tree has
+  none yet.  B.A.T.M.A.N. advanced is not planned (GPL); Thread and
+  Matter, and Bluetooth mesh, only if the
+  [Raspberry Pi track](#raspberry-pi-track-evbarm) asks for them.
+  The overlay gives K17's storage cluster its authenticated
+  transport, and multipath routes feed N1's receive-side partitioning
+  and pNFS multipath.
 - **G5 GPU drivers beyond amdgpu**: radeon on older AMD GPUs, nouveau
   (and watching whether NVIDIA's newest GPUs need nova, which is
   Rust), Intel's i915 and xe, and the Arm GPU drivers on evbarm; each
