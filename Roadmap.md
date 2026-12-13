@@ -1228,18 +1228,21 @@ its own plan page when it starts.
        class (pages the page daemon could free outright), and
        snapshots are taken before, during and after a real workload (a
        full build) as the baseline for what follows.
-    2. **(c) Mobility grouping**: two regions with a movable boundary,
-       and relocation of long-term wired pages at wiring time (K16's
-       resident set is wired through the same rule).  It
-       comes before a long-running desktop on small-memory boards
-       (the [Raspberry Pi track](#raspberry-pi-track-evbarm)): after
-       memory has been filled, nearly all of it can be free with no
-       free run of more than a few hundred pages, and relocation cannot
-       help there.  It does not hold up R4's v3d and Mesa work.
+    2. **(c) Mobility grouping** (design below).  It comes before a
+       long-running desktop on small-memory boards (the
+       [Raspberry Pi track](#raspberry-pi-track-evbarm)): after memory
+       has been filled, nearly all of it can be free with no free run
+       of more than a few hundred pages, and relocation cannot help
+       there.  It does not hold up R4's v3d and Mesa work.
     3. **Relocation for requests that may not wait**, only if the
        "failed, could not wait" counter shows the need.
     4. **Ports**: run on a 32-bit port and on riscv64 and declare their
        pmaps (`PMAP_PAGE_PROTECT_SYNC`).
+  - **The page allocator itself** (per-CPU caches over locked bucket
+    free lists) may later give way to a lock-free design with per-CPU
+    reserved 64 MiB areas (Wrenger et al., USENIX ATC 2023, "LLFree",
+    MIT-licensed C implementation), decided by the lock contention
+    measured on the free lists during a parallel build; not before (c).
   - **(a) Page relocation**, in place (`uvm_page_relocate`,
     `sys/uvm/uvm_relocate.c`): an in-use object or anon page moved to
     another physical page: unmapped everywhere
@@ -1290,17 +1293,54 @@ its own plan page when it starts.
     wait is step 3 of the order above.
   - **(c) Mobility grouping**: allocations classed as movable (object
     and anon pages) or unmovable (kernel objects, pools, wired DMA
-    memory), with unmovable pages kept in a region of their own whose
-    boundary with the movable region moves with demand, so the runs
-    elsewhere stay reclaimable; pages wired for a long time (`mlock`,
-    long-lived DMA buffers) are relocated into the unmovable region
-    when they are wired.  Reason: idle pool pages come back to a full
+    memory), kept apart so the runs among movable pages stay
+    reclaimable.  Reason: idle pool pages come back to a full
     drain (`pool_drain_all`), but kernel memory in use that was
     allocated while memory was fragmented -- page-table pages for the
     kernel's address space, radix tree nodes, anons, pool cache groups
     -- lies among the movable pages and is never given back, so large
     runs stay rare once memory has been filled
     ([Contiguous physical memory](Contiguous-physical-memory#what-relocation-cannot-do)).
+    - *Blocks*: memory is grouped in 2 MiB blocks, each movable,
+      unmovable or mixed.  A block's state is checked lazily: a
+      scan that finds a mixed block now pure changes its state, and
+      nothing is counted on the allocation fast path.  Relocation
+      for contiguous requests and any compaction skip mixed and
+      unmovable blocks entirely, so no time goes into emptying a
+      block that cannot be emptied.  An unmovable allocation that
+      must fall back into movable memory takes an already mixed
+      block first, and claims a new block only if that block is
+      wholly free (Panwar et al., ASPLOS 2018, "Making Huge Pages
+      Actually Useful").
+    - *Regions*: two regions with a movable boundary.  A kernel
+      thread moves the boundary, woken when either region's free
+      memory falls below its low watermark (the page daemon's
+      wakeup is the trigger), never on the allocation path.
+      Unmovable allocations are placed away from the boundary, and
+      memory unmovable for the system's life (kernel text,
+      boot-time tables) at the far end, so the unmovable region can
+      shrink.  Pages that become long-term wired (`mlock`, long-lived
+      DMA buffers, K16's resident set) are relocated into the
+      unmovable region first, then wired (Zhao et al., ISCA 2023,
+      "Contiguitas").
+    - *Causes counted*: the census counts unmovable pages by cause.
+      Network buffers (mbuf clusters, the jumbo page clusters) are
+      the largest expected cause on network-heavy machines, next to
+      pools, page-table pages and filesystem buffers.
+    - *Reclaim aware of contiguity*: the page daemon prefers to
+      finish emptying blocks that are mostly free, and page-cache
+      allocations prefer partly used blocks, so free blocks stay
+      free.  Reclaim whose freed pages the file cache takes at once
+      is the main source of fragmentation in measured fleets (Mansi
+      and Swift, 2024, "Characterizing Physical Memory
+      Fragmentation", arXiv 2401.03523).
+    - *Small-memory boards*: placement does the work there;
+      relocation is the fallback, not the routine.
+    - *Evaluation*: the fragmentation tester module checks the
+      mechanisms; performance claims come only from natural
+      workloads (the census before, during and after a full build),
+      because recreating a fragmented end state does not recreate
+      the system's behaviour.
   - **(d) An optional contiguous area**, sized for the devices that
     declare a need, which only movable pages may borrow; a contiguous
     request moves or evicts the borrowers first, so no memory sits
@@ -1727,8 +1767,12 @@ its own plan page when it starts.
   against the current one.
 - **C4 Locale data** from current CLDR.
 - **K6 User superpages** (contiguous runs for them come from K14's
-  relocation and contiguous allocation), **K7 Wi-Fi 6/7** (802.11ax and 802.11be, on N6's net80211 and drivers),
-  **K8 AMX state**, OpenZFS (I3).
+  relocation and contiguous allocation).  On aarch64 the first size is
+  64 KiB (16 pages under the contiguous bit), before 2 MiB: 64 KiB runs
+  are common even on long-running fragmented machines, 2 MiB runs are
+  rare without K14 (c).
+- **K7 Wi-Fi 6/7** (802.11ax and 802.11be, on N6's net80211 and
+  drivers), **K8 AMX state**, OpenZFS (I3).
 - **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;
   inline TLS and IPsec on NICs that have it; a kernel QUIC transport
   for SMB and NFS over QUIC.  It builds on K15's crypto interface and
