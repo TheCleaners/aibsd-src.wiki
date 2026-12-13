@@ -18,7 +18,10 @@ Every thread in the kernel is an LWP, and every LWP belongs to a
 process.  User programs' threads belong to their process.  Kernel
 threads belong to **proc0**, the kernel's own process (whose first
 thread is `lwp0`); they are marked `LW_SYSTEM`.  `curlwp` is the
-running LWP, `curproc` is `curlwp->l_proc`.
+running LWP, `curproc` is `curlwp->l_proc`.  What lives in which
+structure, an LWP's states and counters, and the locks that guard
+them are the subject of
+[LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues).
 
 Both structures are large and mostly locked; code outside the kernel
 core reads a few fields and calls accessors.  To attach your own data
@@ -146,7 +149,9 @@ The disguise has visible seams:
 ## Further reading
 
 How LWPs are scheduled, sleep with timeouts and are woken:
-[Time, timers and scheduling](Time-timers-and-scheduling).
+[Time, timers and scheduling](Time-timers-and-scheduling); their
+states, locks and sleep queues in depth:
+[LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues).
 kthread(9), specificdata(9), workqueue(9), softint(9), callout(9);
 `sys/kern/kern_exit.c` (`exit1`); FreeBSD's
 `sys/compat/linuxkpi/common/src/linux_current.c`.

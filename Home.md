@@ -53,6 +53,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 4. [Time, timers and scheduling](Time-timers-and-scheduling) [written]
    — timecounters, clock interrupts, the tick and idle CPUs without
    one, callouts, sleeping with a timeout, user timers, the scheduler.
+5. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues)
+   [written] — LWP states and counters, spin mutexes and the IPL, the
+   movable LWP lock, wait channels, sleep queues, condvars and
+   turnstiles, waking onto a run queue, the scheduler's lock order.
 
 ### B3. Concurrency
 

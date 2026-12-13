@@ -1,4 +1,4 @@
-*Project · [Plans](Plans) · changes [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home)*
+*Project · [Plans](Plans) · changes [Time, timers and scheduling](Time-timers-and-scheduling), [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues) · [contents](Home)*
 
 # Plan: high-resolution timers and realtime scheduling (K9)
 

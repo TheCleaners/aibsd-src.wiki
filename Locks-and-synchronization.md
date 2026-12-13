@@ -36,7 +36,9 @@ shared with a hard interrupt handler.  Taking it raises the IPL to
 the mutex's level and busy-waits.  Its holder must not sleep, and so
 must not take an adaptive mutex or any other sleeping lock; hold it
 only for a few instructions.  Its IPL must be at least that of every
-interrupt handler that takes it.
+interrupt handler that takes it.  How the IPL is raised and restored
+across nested spin mutexes, and why a CPU rather than a thread owns
+one: [Spin mutexes, adaptive mutexes and the IPL](LWPs-their-locks-and-sleep-queues#3-spin-mutexes-adaptive-mutexes-and-the-ipl).
 
 Rules that hold for both:
 
@@ -142,11 +144,15 @@ extracting thread and the booting thread.
 
 Two locks taken in opposite orders by two threads deadlock.  NetBSD
 does not check lock order at run time: there is no lock-order witness
-in the kernel.  The order is part of the design and lives in a "Lock order" comment
-at the top of the file (`sys/kern/vfs_bio.c`: `bufcache_lock` before
+in the kernel (adding one is core change 94 in the
+[Backlog](Backlog#netbsd-core-changes)).  The order is part of the
+design and lives in a "Lock order" comment at the top of the file (`sys/kern/vfs_bio.c`: `bufcache_lock` before
 each buffer's `b_objlock`; `kern_event.c`, `sys_futex.c` and
-`uvm_aobj.c` have longer ones), and a deadlock shows up as threads stuck in
-`tstile` or a condvar's wait message in `ps`, analysed with ddb's
+`uvm_aobj.c` have longer ones; the scheduler's spin locks are ordered in
+`kern_lwp.c`, see [Lock order](LWPs-their-locks-and-sleep-queues#7-lock-order-and-what-lockdebug-checks)),
+and a deadlock shows up as threads stuck with the wait message `mutex`
+or `rwlock` (blocked on a turnstile) or a condvar's wait message in
+`ps`, analysed with ddb's
 `show all locks` (with `LOCKDEBUG`) and `show lock <address>`
 ([Finding a deadlock](Debugging-the-kernel#finding-a-deadlock)).  The
 practical rules: take locks in one global order (outer subsystem
@@ -204,6 +210,8 @@ mutex(9), condvar(9), rwlock(9), lockstat(8), options(4)
 (`LOCKDEBUG`); `sys/kern/kern_mutex.c`, `sys/kern/kern_condvar.c`,
 `sys/kern/kern_rwlock.c`, `sys/kern/kern_lock.c` (the kernel lock),
 `sys/kern/kern_sleepq.c`, `sys/kern/subr_lockdebug.c`,
-`sys/kern/vnode_if.c` (`vop_pre`).  Removing the kernel lock from
+`sys/kern/vnode_if.c` (`vop_pre`).  What lies under condvars and
+turnstiles: [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues).
+Removing the kernel lock from
 NFS and the network stack is a [Roadmap](Roadmap#storage-and-networking-gaps)
 track and core change 88 in the [Backlog](Backlog#netbsd-core-changes).

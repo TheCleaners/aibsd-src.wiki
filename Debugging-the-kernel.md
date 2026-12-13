@@ -455,7 +455,7 @@ and the output can be piped to shell commands:
 # crash -M netbsd.3.core -N netbsd.3
 crash> show panic
 crash> bt
-crash> ps /w | grep tstile
+crash> ps /w | grep -e mutex -e rwlock
 crash> show all tstiles
 ```
 
@@ -826,7 +826,8 @@ system may still run, and nothing panics.
 1. **Get a view.**  Use `ps /w` in ddb (break in from the console),
    in `crash` on the live system, or in a dump taken with ddb's
    `sync`.  Threads stuck in the kernel show their wait message:
-   `tstile` means blocked on an adaptive mutex or rwlock, and other
+   `mutex` or `rwlock` means blocked on an adaptive mutex or rwlock
+   (a turnstile sleep shows its sync object's name), and other
    messages are condition variables or sleeps (their `wmesg`).
 2. **Ask who holds what.**  `show all tstiles/t` lists each blocked
    LWP, the lock it waits for, the lock's current owner, and the
@@ -848,7 +849,8 @@ system may still run, and nothing panics.
 
 ### A lock-order inversion, found by hand
 
-NetBSD has no run-time lock-order checker, so an inversion is found
+NetBSD has no run-time lock-order checker (one is core change 94 in
+the [Backlog](Backlog#netbsd-core-changes)), so an inversion is found
 by reading.
 
 1. From the deadlock procedure, write down the cycle: thread A holds

@@ -1,4 +1,4 @@
-*Part B3, chapter 1 (The kernel: concurrency) · previous: [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home) · next: [Locks and synchronization](Locks-and-synchronization)*
+*Part B3, chapter 1 (The kernel: concurrency) · previous: [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues) · [contents](Home) · next: [Locks and synchronization](Locks-and-synchronization)*
 
 # Atomics and memory ordering
 

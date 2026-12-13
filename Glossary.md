@@ -282,6 +282,11 @@ may port from.
 
 **LWP** (N) — a thread (lightweight process). [Threads](Threads-processes-and-tasks).
 
+**LWP lock (`l_mutex`)** (N) — the spin mutex that currently guards an
+LWP's state: its CPU's `spc_lwplock` while it runs, the run queue's
+`spc_mutex` while runnable, its sleep queue's lock while asleep;
+`lwp_lock()` follows the pointer. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#4-the-movable-lwp-lock).
+
 **major, minor** — the two parts of a device number: the major picks
 the driver (`cdevsw` on NetBSD, a registered `file_operations` on
 Linux), the minor the instance.
@@ -419,6 +424,10 @@ code. [Signals and unwinding](Signals-and-stack-unwinding#the-trampolines-unwind
 
 **slack** — how much later than its deadline a timer may fire, so that timers whose windows overlap share one interrupt; `callout_schedule_ns(c, when, slack)` (a).
 
+**sleep queue, sleep table** (N) — a list of LWPs sleeping on wait
+channels; the sleep table hashes a channel's address to one of 128
+queues, each with a spin lock. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#5-wait-channels-and-sleep-queues).
+
 **softint** (N) — a software interrupt: a handler run soon, on the CPU
 that scheduled it, at a soft IPL, in a thread it may block in only
 briefly. [Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts).
@@ -446,6 +455,10 @@ init/fini of Linux's `DEFINE_MUTEX` and friends.
 **swap slot** — a page-sized place in swap; where a paged-out anonymous
 page is.  Recorded in the anon or in the anonymous object.
 
+**sync object (`syncobj_t`)** (N) — the operations generic code uses
+on an LWP sleeping on one kind of object: take it off its queue,
+re-sort it, find the object's owner. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#sync-objects).
+
 **sysfs, uevent, udev** (L) — Linux's attribute file system, kernel
 events, and the daemon acting on them. [State and events](Exporting-state-and-events).
 
@@ -467,7 +480,7 @@ the other CPUs so they invalidate (`pmap_tlb_shootdown`,
 
 **turnstile** (N) — the sleep queue for a held adaptive mutex or
 rwlock; it lends waiters' priority to the owner.  A thread waiting on
-one shows `tstile` in `ps`. [Locks and synchronization](Locks-and-synchronization).
+one shows `mutex` or `rwlock` in `ps`. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#turnstiles).
 
 **UBC** (N) — the unified buffer cache: regular-file data cached in the pages of the vnode's UVM object, shared by `read`/`write` and `mmap`. [Block I/O and caches](Block-I-O-and-caches).
 
@@ -483,6 +496,9 @@ upstream sources. [DRM integration](DRM-integration).
 range of a process, with the file, offset and `vm_ops`; its
 `vm_ops->fault` is called on access to a page not yet mapped.  The
 UVM counterpart is a map entry and its object's pager.
+
+**wait channel (`wchan`)** (N) — the address an LWP sleeps on, named
+again by whoever wakes it; nothing is stored there. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#wait-channels).
 
 **windup** — the timecounter update that folds the counts since the last one into the base time and publishes a new timehands; coarse clocks return the time as of the last windup.
 

@@ -1,4 +1,4 @@
-*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [Atomics and memory ordering](Atomics-and-memory-ordering)*
+*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues)*
 
 # Time, timers and scheduling
 
@@ -439,7 +439,9 @@ the LWP's priority beats what it runs.
 An LWP's lock moves with its state: while it runs, `l_mutex` is its
 CPU's `spc_lwplock`; on a run queue, the CPU's `spc_mutex`; asleep,
 the sleep queue's lock.  `lwp_lock()` follows the pointer, so one
-call locks the LWP wherever it is.
+call locks the LWP wherever it is.  The sleep table, sync objects,
+`setrunnable()` and the lock order among these locks are taken apart
+in [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues).
 
 ### The kernel's waiting functions
 
@@ -507,7 +509,8 @@ An LWP (see [Threads, processes and tasks](Threads-processes-and-tasks))
 is `LSIDL` (being created; also the state of each CPU's idle LWP),
 `LSONPROC` (running), `LSRUN` (on a run queue), `LSSLEEP` (on a sleep
 queue), `LSSTOP` or `LSSUSPENDED` (stopped by a signal or suspended),
-or `LSZOMB`.
+or `LSZOMB`.  Which function makes each transition, and under which
+locks: [LWP state](LWPs-their-locks-and-sleep-queues#2-lwp-state).
 
 ### Priorities
 

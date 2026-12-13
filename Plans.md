@@ -15,8 +15,8 @@ the chapter it will change.
 | [Kernel languages](Plan-kernel-languages) | T8 | [Building](Building) |
 | [Mesa 26](Plan-Mesa-26) | G1 | [The DRM integration](DRM-integration) |
 | [Files, mmap, memory and attach](Plan-files-mmap-memory-and-attach) | DRM bring-up | [The DRM integration](DRM-integration), [Memory and DMA](Memory-and-DMA) |
-| [CPU power and scheduling](Plan-CPU-power-and-scheduling) | K1 | [Time, timers and scheduling](Time-timers-and-scheduling), [Power management](Power-management) |
-| [High-resolution timers and realtime](Plan-high-resolution-timers-and-realtime) | K9 | [Time, timers and scheduling](Time-timers-and-scheduling) |
+| [CPU power and scheduling](Plan-CPU-power-and-scheduling) | K1 | [Time, timers and scheduling](Time-timers-and-scheduling), [Power management](Power-management), [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues) |
+| [High-resolution timers and realtime](Plan-high-resolution-timers-and-realtime) | K9 | [Time, timers and scheduling](Time-timers-and-scheduling), [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues) |
 | [Input and seats](Plan-input-and-seats) | K3, D2 | [The console](Console-and-display) |
 | [Audio](Plan-audio) | M1, M3 | [Devices and drivers](Devices-and-drivers) |
 | [Bluetooth host stack](Plan-Bluetooth-host-stack) | M3 | [Bluetooth over a serial line](Bluetooth-over-a-serial-line) |

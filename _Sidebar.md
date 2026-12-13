@@ -9,6 +9,7 @@
 - [B2 Execution contexts](Execution-contexts-and-deferred-work)
 - [B2 Threads, processes](Threads-processes-and-tasks)
 - [B2 Time, scheduling](Time-timers-and-scheduling)
+- [B2 LWPs, locks, sleep queues](LWPs-their-locks-and-sleep-queues)
 - [B3 Atomics](Atomics-and-memory-ordering)
 - [B3 Locks](Locks-and-synchronization)
 - [B3 Reading without locks](Reading-without-locks)
