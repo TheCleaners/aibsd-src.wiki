@@ -339,6 +339,16 @@ The CTF tools are illumos's, with a BTF-based merge
 
 ## Testing
 
+- **No ownership check at the driver boundary**: entry points that
+  hand an object over (`if_transmit` takes the mbuf; a block driver's
+  strategy routine owns the buf until `biodone()`) rely on convention
+  only.  A `DIAGNOSTIC` check that the caller no longer touches an
+  object it handed over is the cheapest first ownership check, useful
+  long before any isolation
+  ([Roadmap H1](Roadmap#phase-3--developer-platform-and-buses)).  The
+  mechanism, an owner tag on mbufs and bufs or KASAN poisoning of the
+  handed-over object, is decided when the item is picked up.  Revisit
+  before the restartable driver instance.
 - **No device protocol monitor**: a datasheet's rules for a device
   ("register X may be written only while bit Y is clear") live only in
   driver comments, and nothing checks them.  Planned for `DIAGNOSTIC`

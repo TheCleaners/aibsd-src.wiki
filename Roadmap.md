@@ -1775,7 +1775,32 @@ its own plan page when it starts.
   the step needs domains multiplexed or drivers grouped by trust,
   decided when it starts (Lim et al., 2024, "Securing Monolithic
   Kernels using Compartmentalization", arXiv 2404.08716, surveys the
-  designs).  Then a
+  designs).
+
+  **A driver instance has failed cleanly** when (a) every thread inside
+  it is unwound to the driver's entry point and its caller gets an
+  error, never half-updated data; (b) later calls into the dead
+  instance fail with an error, not a panic; (c) everything it held is
+  released without leaks (the ledger), and nothing outside holds a
+  pointer into its private state; (d) objects it handed over before
+  the fault (mbufs, bufs) stay valid with their new owner.  These
+  conditions are modelled in TLA+, as a device model, before any code
+  ([Models of kernel protocols](Models-of-kernel-protocols#modelling-plan)).
+  Restart then releases through the ledger, attaches again with the
+  saved attach arguments and re-issues the interrupted request: the
+  shadow-driver replay, with autoconf's attach record and the ledger
+  as the record of how the driver was set up.  The conditions and the
+  reference costs are RedLeaf's (Narayanan et al., OSDI 2020,
+  "RedLeaf: Isolation and Communication in a Safe Operating System"):
+  a null cross-domain call costs 124 cycles, and a block driver
+  crashed every second under a file-system load costs 5% of read and
+  16% of write throughput.  RedLeaf frees a dead domain's heap
+  wholesale because its language guarantees that nothing outside
+  points into it; C cannot prove that, so the ledger releases each
+  resource through its own release function, newest first.  The
+  cheapest first ownership check, long before any isolation, is a
+  `DIAGNOSTIC` check at the entry points that hand objects over
+  ([Backlog](Backlog#testing), ownership at the driver boundary).  Then a
   structured ddb (machine-readable output, structures printed by
   their CTF types) driven from another machine over netcons, which
   helps crash triage on the test machines and can start earlier.

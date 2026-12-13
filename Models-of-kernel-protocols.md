@@ -769,6 +769,12 @@ Planned unless marked done, ranked by benefit against effort:
     that crosses the first and against faults that map the pages
     again (TLA+), before any code
     ([Roadmap K14](Roadmap#phase-3--developer-platform-and-buses)).
+13. **A driver instance that fails and restarts** (H1): threads
+    inside unwound with an error to their callers, calls into the dead
+    instance failing, the ledger released, objects handed over before
+    the fault still valid, then attach again and replay of the
+    interrupted request; a device model (TLA+), before any code
+    ([Roadmap H1](Roadmap#phase-3--developer-platform-and-buses)).
 
 Deliberately not modelled: the whole pmap, the fault path, FFS
 allocation, scheduler fairness -- a model small enough to check would

@@ -110,6 +110,10 @@ pages and source files for its subject; the section 9 manual pages
   Henry M. Levy, "Recovering Device Drivers", OSDI 2004 — shadow
   drivers: the kernel's requests recorded and replayed to a restarted
   driver.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Vikram Narayanan et al., "RedLeaf: Isolation and Communication in a
+  Safe Operating System", OSDI 2020 — fault isolation by language
+  safety: the conditions for a domain to fail cleanly, and the cost of
+  crossing and restarting.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 - Lim et al., "Securing Monolithic Kernels using Compartmentalization",
   arXiv 2404.08716, 2024 — a survey of fault-isolating sandboxes
   against safeboxes.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
