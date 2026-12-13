@@ -150,6 +150,19 @@ the file system for a cached buffer, the subsystem that made an
 uncached one (a parent buffer for a nested one, physio's bookkeeping
 for a raw one).  `b_iodone` is the completion callback.
 
+**No credentials.**  A buffer does not say on whose behalf it is
+read or written.  It did until UBC: `b_rcred` and `b_wcred` held the
+credentials of the request, because an NFS server checks permission on
+every RPC and buffered I/O runs later on other threads (the syncer,
+read-ahead, NFS's helper threads).  When file data moved into pages,
+which record no writer, the fields went
+(94ae0fc7b77fca1b3382da8c9e9f9108dd5008a5), and NFS keeps credentials
+per file on its nfsnode instead
+([The NFS client](The-NFS-client#credentials-on-buffers-and-where-they-went)).
+Permission is decided above the strategy routine; one that needs a
+credential for its own requests, as NFS's does, finds it through the
+buffer's vnode.
+
 **Three flag words, three locks.**  `b_flags` belongs to the thread
 that holds the buffer busy; `b_cflags` (`BC_BUSY`, `BC_INVAL`,
 `BC_NOCACHE`, `BC_AGE`, ...) is the cache's state, under the global
@@ -269,15 +282,14 @@ one of two ways:
   `vn_rdwr()` with `IO_DIRECT`, through the backing file's page cache,
   dropping cached pages once there are more than vnd allows.
 
-NFS hands asynchronous buffers to its `nfsiod` helper threads
-(`nfs_asyncio()`), which exist for read-ahead and write-behind of
-cached data; when none is free, the caller does the RPC itself.  A raw
-read of a vnd backed by a file on NFS arrives there as a nested
-buffer that is both `B_ASYNC` (every nested buffer is) and `B_PHYS`
-(from physio).  `nfs_strategy()` (aiBSD) does such raw buffers in the
-calling thread rather than queueing them for a helper, and completes
-them with `biodone()` as a helper would (PR kern/58760); the test is
-`tests/fs/nfs/nfsroot/t_vnd`.
+On NFS the nested buffers reach `nfs_strategy()`.  A raw transfer
+through such a vnd makes three buffers per piece (physio's, vnd's own
+and the nested one), and the nested one is both `B_ASYNC` (every
+nested buffer is) and `B_PHYS` (from physio), a combination NFS
+refused with a panic from 1994 until aiBSD's change (PR kern/58760).
+The three buffers, the completion chain between them and the history
+of that check are the case study in
+[The NFS client](The-NFS-client#case-study-raw-buffers-credentials-and-an-invariant-that-outlived-its-reason).
 
 ## Try it
 
