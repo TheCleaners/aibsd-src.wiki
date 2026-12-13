@@ -1824,6 +1824,19 @@ its own plan page when it starts.
   timing health that names what delayed a clock event, a deadman
   timer, and a CPU reservation that keeps the repair agent running
   under overload ([plan](Plan-high-resolution-timers-and-realtime#aibsds-own-contributions)).
+  Later, service-level recovery: a failed server process restarts
+  with its long-lived state kept and its transient state discarded,
+  on an exec that keeps chosen memory ranges, moved rather than
+  copied into the new address space at the same virtual addresses (in
+  UVM an operation on [map entries](Virtual-memory#uvms-data-structures)
+  during `execve`), with a hook so that the run-time linker maps
+  around them; the same primitive serves the live update of a daemon.
+  It never restarts with state that was in the middle of being
+  modified: a failure inside such a region falls back to a full
+  restart, the user-space counterpart of the driver instance's rule
+  that half-updated data is never handed back (Phoenix, in Further
+  reading, cut recoveries that took half an hour with warm-up to under
+  a second across 17 real bugs in six large servers, on Linux only).
   Code an agent writes or repairs is accepted on checks of what it
   does -- its effects against a specification, tests, models -- not on
   how it reads ([Backlog](Backlog#testing), device protocol monitor).

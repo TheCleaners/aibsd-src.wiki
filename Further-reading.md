@@ -86,6 +86,10 @@ pages and source files for its subject; the section 9 manual pages
 - Intel 64 and IA-32 Architectures Software Developer's Manual, volume
   3A, chapters 4 and 11; AMD64 Architecture Programmer's Manual,
   volume 2.  [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types).
+- Jing et al., "Optimistic Recovery for High-Availability Software
+  via Partial Process State Preservation", SOSP 2025 — Phoenix: a
+  failed process restarted with chosen memory kept across exec.
+  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 
 ## Files and storage
 
