@@ -1,4 +1,4 @@
-*Part B4, chapter 6 (The kernel: memory) · previous: [Contiguous physical memory](Contiguous-physical-memory) · [contents](Home) · next: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)*
+*Part B4, chapter 6 (The kernel: memory) · previous: [Contiguous physical memory](Contiguous-physical-memory) · [contents](Home) · next: [VFS, vnodes and namei](VFS-vnodes-and-namei)*
 
 # Memory and DMA
 

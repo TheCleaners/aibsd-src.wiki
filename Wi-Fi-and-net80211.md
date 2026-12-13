@@ -1,4 +1,4 @@
-*Part B6, chapter 6 (The kernel: networking) · previous: [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD) · [contents](Home) · next: [Bluetooth over a serial line](Bluetooth-over-a-serial-line)*
+*Part B6, chapter 6 (The kernel: networking) · previous: [Kernel RPC](Kernel-RPC) · [contents](Home) · next: [Bluetooth over a serial line](Bluetooth-over-a-serial-line)*
 
 # Wi-Fi and net80211
 

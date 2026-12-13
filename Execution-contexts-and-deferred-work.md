@@ -1,4 +1,4 @@
-*Part B2, chapter 1 (The kernel: execution) · previous: [Kernel programming basics](Kernel-programming-basics) · [contents](Home) · next: [Threads, processes and tasks](Threads-processes-and-tasks)*
+*Part B2, chapter 1 (The kernel: execution) · previous: [Architecture overview](Architecture-overview) · [contents](Home) · next: [Threads, processes and tasks](Threads-processes-and-tasks)*
 
 # Execution contexts and deferred work
 

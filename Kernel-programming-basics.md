@@ -1,4 +1,4 @@
-*Part A, chapter 2 (Orientation) · previous: [Orientation](Orientation) · [contents](Home) · next: [Execution contexts and deferred work](Execution-contexts-and-deferred-work)*
+*Part A, chapter 2 (Orientation) · previous: [Orientation](Orientation) · [contents](Home) · next: [Architecture overview](Architecture-overview)*
 
 # Kernel programming basics
 

@@ -31,12 +31,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B1. Architecture
 
-1. Architecture overview [todo] — kernel and user space, traps, the
-   life of one system call from the `syscall` instruction to the
-   return to user mode, and where each later chapter fits.  Pointers:
-   `sys/arch/amd64/amd64/locore.S` (`syscall` entry),
-   `sys/arch/x86/x86/syscall.c`, `sys/kern/syscalls.master`,
-   `sys/sys/userret.h`.
+1. [Architecture overview](Architecture-overview) [todo] — kernel and
+   user space, traps, the life of one system call from the `syscall`
+   instruction to the return to user mode, and where each later
+   chapter fits.
 
 ### B2. Execution
 
@@ -48,7 +46,7 @@ only).  The project's plans are kept apart, under [Project](#project).
    soft interrupts and their threads, interprocessor interrupts.
    Pointers: `sys/arch/amd64/amd64/vector.S`, `sys/arch/x86/x86/intr.c`,
    `sys/arch/amd64/amd64/trap.c`, `sys/kern/kern_softint.c`,
-   `sys/arch/x86/x86/x86_ipi.c`.
+   `sys/arch/x86/x86/ipi.c`.
 3. [Threads, processes and tasks](Threads-processes-and-tasks)
    [written] — `proc` and `lwp`, specificdata, kthreads, exit order;
    Linux tasks.
@@ -87,47 +85,39 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B5. Files and storage
 
-1. VFS, vnodes and namei [todo] — the vnode and its life cycle, the
-   name cache and `namei`, mounts, `VOP_*` dispatch and locking.
-   Pointers: `sys/kern/vfs_vnode.c`, `vfs_lookup.c`, `vfs_cache.c`,
-   `vfs_mount.c`, `vnode_if.src`, `sys/sys/vnode.h`.
+1. [VFS, vnodes and namei](VFS-vnodes-and-namei) [todo] — the vnode
+   and its life cycle, the name cache and `namei`, mounts, `VOP_*`
+   dispatch and locking, genfs.
 2. [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)
    [written] — `struct file`, descriptors, the cdevsw and bdevsw,
    cloning devices, select, poll and kqueue.
 3. [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)
    [written] — UBC and the buffer cache, `struct buf`, strategy
    routines, physio, nested buffers, vnd as a worked example.
-4. Disks, partitions and wedges [todo] — disklabels, GPT, dk(4)
-   wedges, `disk(9)` statistics, bufq strategies.  Pointers:
-   `sys/kern/subr_disk.c`, `subr_disk_mbr.c`, `sys/dev/dkwedge/`,
-   `sys/dev/dksubr.c`.
+4. [Disks, partitions and wedges](Disks-partitions-and-wedges) [todo]
+   — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, bufq
+   strategies.
 5. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
    [partial] — the `fs_flags` bits that diverged; FFS's allocation,
    WAPBL and soft dependencies are still to come.
-6. tmpfs [todo] — memory file system on anonymous UVM objects.
-   Pointers: `sys/fs/tmpfs/`.
-7. The NFS client [stub] — `nfsiod` and asynchronous I/O, the
-   buffer and page caches over RPC, the big kernel lock and the work
-   to remove it ([Backlog](Backlog#netbsd-core-changes), core change
-   88; [Roadmap](Roadmap#storage-and-networking-gaps)).  Pointers:
-   `sys/nfs/nfs_bio.c`, `nfs_vnops.c`, `nfs_socket.c`, `nfs_iod.c`.
-8. vnd, cgd and fss [todo] — disks made from files, encrypted disks,
-   snapshots.  Pointers: `sys/dev/vnd.c`, `cgd.c`, `fss.c`.
+6. [tmpfs](tmpfs) [todo] — a file system in memory, on anonymous UVM
+   objects.
+7. [The NFS client](The-NFS-client) [stub] — `nfsiod` and
+   asynchronous I/O, unstable writes and commits, read faults under
+   the read lock, the kernel lock and the work to remove it.
+8. [vnd, cgd and fss](Disk-pseudo-devices) [todo] — disks made from
+   files, encrypted disks, snapshots.
 
 ### B6. Networking
 
-1. Mbufs [todo] — packet buffers, clusters, chains, tags.  Pointers:
-   `sys/kern/uipc_mbuf.c`, `sys/sys/mbuf.h`.
-2. Network interfaces [todo] — `ifnet`, input queues, `if_transmit`,
-   `NET_MPSAFE`.  Pointers: `sys/net/if.c`, `if_ethersubr.c`.
-3. The IP stack [todo] — routing, IPv4 and IPv6 input and output,
-   TCP and UDP.  Pointers: `sys/net/route.c`, `sys/netinet/`,
-   `sys/netinet6/`.
-4. Sockets [todo] — the socket layer, socket buffers, protocol
-   switches.  Pointers: `sys/kern/uipc_socket.c`, `uipc_socket2.c`,
-   `sys/sys/protosw.h`.
-5. Kernel RPC [todo] — the RPC under NFS.  Pointers:
-   `sys/nfs/nfs_socket.c`, `krpc_subr.c`.
+1. [Mbufs](Mbufs) [todo] — packet buffers, clusters, chains, tags.
+2. [Network interfaces](Network-interfaces) [todo] — `ifnet`, input
+   queues, `if_transmit`, which paths run without the kernel lock.
+3. [The IP stack](The-IP-stack) [todo] — routing, IPv4 and IPv6 input
+   and output, TCP and UDP.
+4. [Sockets](Sockets) [todo] — the socket layer, socket buffers,
+   protocol switches.
+5. [Kernel RPC](Kernel-RPC) [todo] — the RPC under NFS.
 6. [Wi-Fi and net80211](Wi-Fi-and-net80211) [written] — 802.11 for a
    host, virtual access points, the new stack beside the legacy one.
 7. [Bluetooth over a serial line](Bluetooth-over-a-serial-line)
@@ -161,9 +151,8 @@ only).  The project's plans are kept apart, under [Project](#project).
 4. [Signals and stack unwinding](Signals-and-stack-unwinding)
    [written].
 5. [Linux binary emulation](Linux-binary-emulation) [written].
-6. Security: kauth and secmodel [todo] — authorization scopes and
-   listeners, the security models.  Pointers: `sys/kern/kern_auth.c`,
-   `sys/secmodel/`.
+6. [Security: kauth and secmodel](Security-kauth-and-secmodel)
+   [todo] — authorization scopes and listeners, the security models.
 
 ### B9. Boot and modules
 

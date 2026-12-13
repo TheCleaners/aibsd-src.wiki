@@ -1,4 +1,4 @@
-*Part B9, chapter 1 (The kernel: boot and modules) · previous: [Linux binary emulation](Linux-binary-emulation) · [contents](Home) · next: [Booting and kernel modules](Booting-and-kernel-modules)*
+*Part B9, chapter 1 (The kernel: boot and modules) · previous: [Security: kauth and secmodel](Security-kauth-and-secmodel) · [contents](Home) · next: [Booting and kernel modules](Booting-and-kernel-modules)*
 
 # The boot loader: libsa, network boot, and the UEFI console
 

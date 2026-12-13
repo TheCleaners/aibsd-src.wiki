@@ -1,4 +1,4 @@
-*Part B5, chapter 3 (The kernel: files and storage) · previous: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes) · [contents](Home) · next: [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)*
+*Part B5, chapter 3 (The kernel: files and storage) · previous: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes) · [contents](Home) · next: [Disks, partitions and wedges](Disks-partitions-and-wedges)*
 
 # Block I/O: the page cache, the buffer cache and struct buf
 
@@ -304,5 +304,6 @@ bufq(9), physio(9), ubc(9), vnodeops(9) (`VOP_STRATEGY`, `VOP_BMAP`,
 algorithms.  In this book: [UVM internals](UVM-internals) for the
 pages and the page daemon,
 [Memory and DMA](Memory-and-DMA#memory-pressure) for what the drain
-thread runs, and the [Source map](Source-map) entries for
+thread runs, [The NFS client](The-NFS-client) for a strategy
+routine that ends in RPCs, and the [Source map](Source-map) entries for
 `vfs_bio.c`, `uvm_bio.c`, `genfs_io.c`, `kern_physio.c` and `vnd.c`.

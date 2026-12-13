@@ -1,4 +1,4 @@
-*Part B5, chapter 5 (The kernel: files and storage) · previous: [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches) · [contents](Home) · next: [Wi-Fi and net80211](Wi-Fi-and-net80211)*
+*Part B5, chapter 5 (The kernel: files and storage) · previous: [Disks, partitions and wedges](Disks-partitions-and-wedges) · [contents](Home) · next: [tmpfs](tmpfs)*
 
 # UFS2 between NetBSD and FreeBSD
 

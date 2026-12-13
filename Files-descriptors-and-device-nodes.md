@@ -1,4 +1,4 @@
-*Part B5, chapter 2 (The kernel: files and storage) · previous: [Memory and DMA](Memory-and-DMA) · [contents](Home) · next: [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)*
+*Part B5, chapter 2 (The kernel: files and storage) · previous: [VFS, vnodes and namei](VFS-vnodes-and-namei) · [contents](Home) · next: [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)*
 
 # Files, descriptors and device nodes
 
