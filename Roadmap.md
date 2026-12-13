@@ -2165,7 +2165,31 @@ its own plan page when it starts.
        the kernel test directories
        ([Debugging the kernel](Debugging-the-kernel) describes the
        sanitizers).  KCSAN's delay at each watched access also perturbs
-       the schedule.
+       the schedule.  An amd64 GCC kernel with `options KCSAN` builds,
+       boots to multi-user on a 16-CPU virtual machine and reports only
+       pairs of accesses from different CPUs; CTF conversion handles
+       sanitized objects.  The KASAN kernel is still to be tried.  The
+       first reports are, as a class, lock-free reads written as plain
+       loads: scheduler run-queue counters read from other CPUs, the
+       timecounter generation.  Annotating such intended races with
+       `atomic_load_relaxed()` and `atomic_store_*()` is the follow-up
+       that keeps the detector's output worth reading.
+     - Then **targeted watchpoints**, in place of KCSAN's every Nth
+       access at random:
+       (a) a profile mode, in which the sanitizer's per-access hook
+       (instruction, address, size, read or write) logs each test's
+       accesses, the test suites serving as the corpus of sequential
+       runs (later Syzkaller, which has a NetBSD target);
+       (b) writes and reads of overlapping addresses paired across
+       tests, the pairs clustered by instruction pair and the rarest
+       clusters taken first;
+       (c) the two tests of a pair run concurrently, with the
+       watchpoint delay armed exactly at the pair's two instructions.
+       Clustering by instruction pair, rarest first, found the most
+       bugs per unit of test time, and 4 of the 14 bugs it found were
+       not data races (Gong, Altınbüken, Fonseca and Maniatis, SOSP
+       2021, "Snowboard: Finding Kernel Concurrency Bugs through
+       Systematic Inter-thread Communication Analysis").
      - Then schedule perturbation inside the kernel in the style of PCT,
        as a diagnostic option: random priorities per thread, and yield
        or delay points at lock acquire and release and at memory
@@ -2176,8 +2200,8 @@ its own plan page when it starts.
   3. **Later.**
      - Schedule exploration at the hypervisor level (choosing which
        virtual CPU runs each step, from a snapshot, with the kernel
-       unmodified), only if the sanitizer and perturbation kernels of
-       stage 2 stop finding bugs (Fonseca et al., OSDI 2014, "SKI:
+       unmodified), last, only if the sanitizer kernels, targeted
+       watchpoints and perturbation of stage 2 stop finding bugs (Fonseca et al., OSDI 2014, "SKI:
        Exposing Kernel Concurrency Bugs through Systematic Schedule
        Exploration").
      - A weak-memory model-checking harness for the real C code, used

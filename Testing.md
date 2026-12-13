@@ -541,5 +541,8 @@ next to the Makefiles and are easily committed by accident.
 - Moving the host harness for rump into the tree.
 - Sanitizer and schedule-perturbation kernels on the dev VM: KCSAN
   and KASAN kernels running the stress testers and the kernel test
-  directories, then seeded, replayable schedule perturbation inside
-  the kernel ([Roadmap Q2](Roadmap#phase-4--depth), stage 2).
+  directories, then watchpoints aimed at pairs of accesses found by
+  profiling the tests, then seeded, replayable schedule perturbation
+  inside the kernel ([Roadmap Q2](Roadmap#phase-4--depth), stage 2).
+  The amd64 GCC kernel with KCSAN boots and reports cross-CPU pairs;
+  the KASAN kernel is still to be tried.

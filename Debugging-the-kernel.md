@@ -600,6 +600,22 @@ operations, including `atomic_load_relaxed()` and
 unsynchronized accesses that way is how code tells KCSAN, and the
 reader, that a race is deliberate.
 
+Three rules keep a KCSAN kernel bootable and its reports real
+(aiBSD):
+
+- Code that runs before the sanitizer can work is left uninstrumented
+  (`__nocsan`).  The access hook finds the current CPU through the
+  per-CPU pointer, so on x86 a function that runs on a secondary CPU
+  before `%gs` points to its `cpu_info` (`cpu_init_msrs`) must not
+  reach it.
+- Pure arithmetic built with `-fnon-call-exceptions` (libkern's
+  `udivmoddi4.c`) is left uninstrumented too: the sanitizer's
+  function-exit hook becomes an unwinding cleanup there, and the
+  kernel has no unwinder to link against.
+- The hook skips the calling CPU's own watch cell.  A CPU sets its
+  cell only while it waits in the delay, so comparing against it
+  would report the wait itself.
+
 ### KMSAN: uninitialized memory
 
 KMSAN (`sys/kern/subr_msan.c`) keeps a shadow byte for every byte of
