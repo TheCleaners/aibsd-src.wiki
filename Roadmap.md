@@ -1824,6 +1824,9 @@ its own plan page when it starts.
   timing health that names what delayed a clock event, a deadman
   timer, and a CPU reservation that keeps the repair agent running
   under overload ([plan](Plan-high-resolution-timers-and-realtime#aibsds-own-contributions)).
+  Code an agent writes or repairs is accepted on checks of what it
+  does -- its effects against a specification, tests, models -- not on
+  how it reads ([Backlog](Backlog#testing), device protocol monitor).
 - **H2 A command layer over netcons**: the transport for H1's
   structured ddb and what follows it.  netcons becomes a small
   authenticated message bus.  A request is a signed packet (Ed25519,

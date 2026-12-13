@@ -372,6 +372,22 @@ The CTF tools are illumos's, with a BTF-based merge
   "valid N ms after X" with no hardware indication cannot be checked
   from status, and the state space of a complex device grows past
   what a table can hold (Potyondy et al., ASPLOS 2026).
+  A second reason: a check made when an effect is committed (a device
+  command, a DMA transfer, a disk write) holds for every version of a
+  driver, which suits driver code that agents write or regenerate:
+  each new version is run under the monitor instead of being proved
+  or reviewed again in depth.  The shape: a fixed mediator owns every
+  irreversible device effect, the driver only proposes effects, and
+  each proposal is checked against a small specification of the
+  interface before it is carried out -- fields the request fixes must
+  match it, free fields must lie in an allowed set.  It applies where
+  the interface's abstract state is small and its outcomes can be
+  listed: drivers fit, file systems and the block layer much less.
+  First target: virtio-blk on the dev VM, mediated at `bus_dma`, each
+  proposal checked against the transition relation of a TLA+ model of
+  the device.  Liveness (a driver that stalls) is the restart path's
+  job: release through the ledger, attach again
+  ([Roadmap H1](Roadmap#phase-3--developer-platform-and-buses)).
 - **The 802.11 stack in the booted kernel**: `tests/modules/t_wlan`
   runs the wtap(4) tests as the module `wlan_tester`, with the kernel's
   own locks, soft interrupts and callouts, but needs a kernel with

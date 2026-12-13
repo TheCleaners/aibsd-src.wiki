@@ -119,6 +119,12 @@ pages and source files for its subject; the section 9 manual pages
   DSN 2021 — recovery through a program's own error paths, and fault
   injection to make those paths trustworthy.
   [Testing](Testing#every-failed-attach-once-planned-aibsd).
+- Hu, Goel and Bindschaedler, "Don't Trust the Code, Check Its
+  Effects: Runtime Refinement for Regenerated Systems Code Under an
+  Adversarial Generator", PACMI 2026 (arXiv 2609.00430) — a position
+  paper, without an implementation: a fixed mediator checks each
+  effect generated code proposes against a small specification.
+  [Backlog](Backlog#testing).
 - Huang et al., "SoK: Understanding the Attack Surface in Device Driver
   Isolation Frameworks", arXiv 2412.16754, 2024 — what crosses the
   boundary: shared fields, unchecked driver writes, unbalanced
