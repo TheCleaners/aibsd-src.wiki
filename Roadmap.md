@@ -68,7 +68,7 @@ updated as milestones land.
 | File systems | ext2fs reads ext4's extents but writes none of ext4's current features, so volumes made by today's Linux installers mount read-only; no journal replay, no fscrypt, no btrfs or XFS; FreeBSD's UFS2 flag bits clash with NetBSD's |
 | Storage | direct I/O on most file systems; no DAX or persistent memory, no multipath of any kind (below) |
 | Disk encryption | cgd; no LUKS format, no VAES |
-| Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no RDMA |
+| Networking | no Broadcom NetXtreme-E (bnxt) driver, no LRO/GRO in the IP stack, no UDP segmentation offload, no offloads or jumbo frames in vioif(4), no RDMA |
 | DRM | Linux 7.3: virtio-gpu, bochs, ast, vgem, vkms ported; amdgpu runs on real hardware (discrete and integrated GPUs) and radeon on a GCN-era integrated GPU, each with the console on drmfb; dma-buf and sync files complete; console client; virgl kernel path verified |
 | Kernel: device power | suspend and resume (pmf); no runtime power management of idle devices, no D3cold, no suspend-to-idle (s0ix), no hybrid-graphics switching |
 | Mesa | 26.3.1 from generated Makefiles on x86 where LLVM is built, with radv (Vulkan) and VA-API on amd64 ([plan](Plan-Mesa-26)); 21.3.7 on the other ports; no lavapipe, anv or venus yet |
@@ -287,7 +287,45 @@ reference for the RDMA side.  Offloads can be advertised: `IFCAP_LRO`,
 lacks is software receive coalescing (Linux's GRO, FreeBSD's LRO):
 without it every received segment goes up the stack on its own, which
 limits single-flow receive rates at high link speeds.  FreeBSD's
-`tcp_lro.c` (BSD-2-Clause) is the port reference.
+`tcp_lro.c` (BSD-2-Clause) is the port reference.  Its absence, and the
+absence of UDP segmentation offload, are core changes 91 and 92 in the
+[Backlog](Backlog#netbsd-core-changes).
+
+**virtio network throughput.**  One TCP stream is bound by the work its
+sending thread does per segment: each 1448-byte segment is copied in
+from user space, checksummed in software, and passed through
+`tcp_output()`, `ip_output()` and the driver's start routine on its
+own.  Checksum offload removes the checksum; TSO hands the driver up to
+64 KiB at a time, so the copy stays but everything after it runs once
+per 64 KiB instead of once per segment.  A larger MTU cuts the
+per-packet cost in every layer and at both ends, also for receivers
+without coalescing and for NFS, whose 8 KiB reads and writes then
+travel in one frame instead of six.  vioif(4), the network driver of
+virtual machines, negotiates none of this: no checksum offload, no TSO, no mergeable receive buffers, no
+MTU feature, receive buffers of one 2 KiB cluster, and no interface
+capabilities, though the stack has `IFCAP_CSUM_*` and
+`M_CSUM_TSOv4`/`M_CSUM_TSOv6` and the virtio header carries the
+fields.  The steps, each measured in both directions at 1500 and 9000
+bytes and with NFS reads and writes, are part of the kernel-lock work
+above (core change 88):
+
+1. **Checksum offload and TSO**: `VIRTIO_NET_F_CSUM` and
+   `GUEST_CSUM`, `HOST_TSO4` and `HOST_TSO6`, mapped onto the stack's
+   existing capabilities and mbuf flags.
+2. **The receive path, reworked once**: mergeable receive buffers
+   (`MRG_RXBUF`) with `GUEST_TSO4`/`GUEST_TSO6`, and
+   `VIRTIO_NET_F_MTU` with a 9000-byte MTU.  A large packet arrives as
+   a chain of page-sized clusters (`m_getjcl()`'s page class), not in
+   9 KiB physically contiguous clusters, which a pool growing in
+   interrupt context cannot promise (core change 80 in the
+   [Backlog](Backlog#netbsd-core-changes)).
+3. **Multiqueue with `NET_MPSAFE`**: multiqueue is compiled into the
+   driver but gains nothing while the stack serializes again above it,
+   and no kernel configuration except `ALL` enables `NET_MPSAFE`;
+   `HASH_REPORT` gives each packet the device's flow hash, so one
+   connection stays on one CPU as the per-connection model above wants.
+4. **Interrupt coalescing** (`VIRTIO_NET_F_NOTF_COAL`), its parameters
+   following the measured packet rate rather than fixed values.
 
 **No RDMA.**  NetBSD has no RDMA or verbs stack: no kernel verbs
 interface, no `rdma_cm`, no user-space verbs library, and so no
@@ -354,8 +392,8 @@ and engine is measured per request size, not fixed.
 **Order for networking.**  Each step builds on the one before:
 
 1. `NET_MPSAFE` on by default;
-2. software receive coalescing (LRO), for TCP and UDP;
-3. TSO end to end, UDP segmentation offload, per-CPU transmit queues,
+2. software receive coalescing (LRO), for TCP and UDP (core change 91);
+3. TSO end to end, UDP segmentation offload (core change 92), per-CPU transmit queues,
    socket-buffer autotuning, per-socket pacing;
 4. zero-copy send (`sendfile` and `MSG_ZEROCOPY`-style);
 5. kernel TLS from FreeBSD, on the common crypto interface (K15);
