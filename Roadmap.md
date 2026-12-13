@@ -251,7 +251,10 @@ handled on one CPU from the receive queue to the socket
 (Affinity-Accept, EuroSys 2012; Fastsocket, ASPLOS 2016).  The spin
 locks that remain are candidates for a verified high-throughput
 kernel lock of the brg-pk kind
-([phase 4](#phase-4--depth), Gwynne et al., 2026).  The page daemon
+([phase 4](#phase-4--depth), Gwynne et al., 2026).  Recovery adds a
+reason: a crash kernel trusts a structure of the dead kernel only if
+its lock was free at the crash, and under one big lock nothing can be
+trusted ([H1](#phase-3--developer-platform-and-buses)).  The page daemon
 is part of the same track: more than one reclaim thread, sharded page
 queues and batched shootdowns
 ([K20](#phase-3--developer-platform-and-buses)).
@@ -1743,7 +1746,10 @@ its own plan page when it starts.
   firmware.  To come: enterprise networks set up from the desktop's
   network settings, and 802.1X with SHA-256 and Suite B alongside N4.
 - **H1 Recovery**: the system mending what it can and telling what it
-  cannot.  Reflexes in the kernel first: drivers that reinitialize
+  cannot.  Recovery climbs a ladder, smallest scope first: one
+  entry-point call, a device instance, a service (the exec that keeps
+  memory, below), the whole kernel (the crash kernel, below).
+  Reflexes in the kernel first: drivers that reinitialize
   after a hardware fault (as rge(4) does, and usbnet(9) resetting a
   deaf USB adapter with its interface kept, [USB](USB#why-this-is-in-the-kernel)),
   storage that holds I/O
@@ -1770,7 +1776,21 @@ its own plan page when it starts.
   by freeing what it owns wholesale (Burtsev et al., HotOS 2023,
   "Evolving Operating Systems Towards Secure Kernel-Driver
   Interfaces"); the ledger is that idea restricted to resources the
-  kernel owns.  Isolation domains contain faults; they are not a
+  kernel owns.
+
+  **Isolation domains** are designed in three layers: the policy
+  (which drivers get a domain: new ones, agent-written ones, those
+  that face untrusted firmware), the abstraction (the instance, its
+  ledger, ownership handed over at the boundary) and the mechanism
+  (protection keys for supervisor pages, MTE, CHERI, the IOMMU, a
+  virtual machine).  The abstraction is defined independently of any
+  one mechanism and mapped onto what each port has, since
+  abstractions bound to one mechanism do not compose (Lefeuvre,
+  Dautenhahn, Chisnall and Olivier, IEEE S&P 2025, "SoK: Software
+  Compartmentalization").  Research on compartments mostly leaves
+  availability aside, though availability is what most deployed
+  compartmentalisation is for; that is where H1 aims.  Isolation
+  domains contain faults; they are not a
   security boundary while the driver can still reach the page tables
   or program DMA, so per-device IOMMU domains (K2) belong to the same
   step.  The hardware offers 16 domains (memory protection keys, ARM
@@ -1819,7 +1839,11 @@ its own plan page when it starts.
   Kernels", kCOMALIVE).  The rule: a fault while holding a lock over
   state the faulting instance does not own fails that state's owner
   rather than rolling the state back silently, unless a model shows
-  that the section's whole write set is covered.  A device's own
+  that the section's whole write set is covered.  A failure inside a
+  clean-up path (detach, destroy) cannot be rolled back, only
+  forward: what is still in the ledger is released, then the instance
+  is quarantined; about a quarter of recent kernel bugs found by
+  fuzzing sit in clean-up paths.  A device's own
   state is checkpointed where power management already saves and
   restores it: the pmf(9) suspend and resume hooks (Kadav, Renzelmann
   and Swift, ASPLOS 2013, "Fine-grained Fault Tolerance using Device
@@ -1831,7 +1855,16 @@ its own plan page when it starts.
   Later stages (a crash kernel in reserved memory that reads the dead
   kernel's memory by type; a statically partitioned supervisor beside
   the system, with an agent that can freeze, inspect and reset) are
-  Phase 4.  All of them read a machine that must hold still: a panic
+  Phase 4.  The crash kernel is preloaded: it reads the failed
+  kernel's memory and rebuilds the running processes from the state
+  visible outside the kernel (address spaces, open files, terminals),
+  which a prototype did in over 97% of injected crashes (Depoutovitch
+  and Stumm, EuroSys 2010, "Otherworld: Giving Applications a Chance
+  to Survive OS Kernel Crashes").  It reads the dead kernel through
+  CTF, the same CTF the supervisor's agent needs to inspect a live
+  one: one investment, two users.  A structure whose lock was free at
+  the crash can be trusted; one whose lock was held is rebuilt or
+  dropped.  All of them read a machine that must hold still: a panic
   that stops the other CPUs first, and runs without depending on lock
   state, is core change 93 in the [Backlog](Backlog#netbsd-core-changes).  Needs the persistent panic log, CTF throughout (T4's
   `libctf`) and K10's records.  K9 adds its inputs and guarantees:

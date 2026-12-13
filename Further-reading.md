@@ -25,6 +25,10 @@ pages and source files for its subject; the section 9 manual pages
   [Devices and drivers](Devices-and-drivers).
 - The NetBSD Guide and NetBSD Internals (on NetBSD's web site), and
   the tech-kern mailing list archives.
+- Alex Depoutovitch and Michael Stumm, "Otherworld: Giving
+  Applications a Chance to Survive OS Kernel Crashes", EuroSys 2010 —
+  a crash kernel that rebuilds processes from the dead kernel's
+  memory.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 
 ## Execution, time and scheduling
 
@@ -137,6 +141,13 @@ pages and source files for its subject; the section 9 manual pages
   Device Checkpoints", ASPLOS 2013 — device state checkpointed through
   the power-management save and restore path.
   [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Talebi et al., "Undo Workarounds for Kernel Bugs", USENIX Security
+  2021 — Bowknot: acquisition and release pairs mined from the
+  kernel's own error paths.  [Backlog](Backlog#netbsd-core-changes),
+  core change 97.
+- Lefeuvre, Dautenhahn, Chisnall and Olivier, "SoK: Software
+  Compartmentalization", IEEE S&P 2025 — policy, abstraction and
+  mechanism kept apart.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 - Huang et al., "SoK: Understanding the Attack Surface in Device Driver
   Isolation Frameworks", arXiv 2412.16754, 2024 — what crosses the
   boundary: shared fields, unchecked driver writes, unbalanced
