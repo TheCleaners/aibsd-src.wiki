@@ -129,6 +129,14 @@ pages and source files for its subject; the section 9 manual pages
   paper, without an implementation: a fixed mediator checks each
   effect generated code proposes against a small specification.
   [Backlog](Backlog#testing).
+- Li, Tang and Hsu, "Compartment, Crash, and Continue: Toward Resilient
+  Monolithic OS Kernels", KISV 2025 (doi 10.1145/3765889.3767044) —
+  kCOMALIVE: a per-call log of allocations and locks, and rollback of
+  critical sections.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Kadav, Renzelmann and Swift, "Fine-grained Fault Tolerance using
+  Device Checkpoints", ASPLOS 2013 — device state checkpointed through
+  the power-management save and restore path.
+  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 - Huang et al., "SoK: Understanding the Attack Surface in Device Driver
   Isolation Frameworks", arXiv 2412.16754, 2024 — what crosses the
   boundary: shared fields, unchecked driver writes, unbalanced

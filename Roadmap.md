@@ -1810,8 +1810,22 @@ its own plan page when it starts.
   resource through its own release function, newest first.  The
   cheapest first ownership check, long before any isolation, is a
   `DIAGNOSTIC` check at the entry points that hand objects over
-  ([Backlog](Backlog#testing), ownership at the driver boundary).  Then a
-  structured ddb (machine-readable output, structures printed by
+  ([Backlog](Backlog#testing), ownership at the driver boundary).
+  Rolling a critical section back instead is not enough in general:
+  restoring the pre-values that static analysis finds for the section
+  covers plain fields but not linked structures, so the lock would be
+  released over half-updated state (Li, Tang and Hsu, KISV 2025,
+  "Compartment, Crash, and Continue: Toward Resilient Monolithic OS
+  Kernels", kCOMALIVE).  The rule: a fault while holding a lock over
+  state the faulting instance does not own fails that state's owner
+  rather than rolling the state back silently, unless a model shows
+  that the section's whole write set is covered.  A device's own
+  state is checkpointed where power management already saves and
+  restores it: the pmf(9) suspend and resume hooks (Kadav, Renzelmann
+  and Swift, ASPLOS 2013, "Fine-grained Fault Tolerance using Device
+  Checkpoints").
+
+  Then a structured ddb (machine-readable output, structures printed by
   their CTF types) driven from another machine over netcons, which
   helps crash triage on the test machines and can start earlier.
   Later stages (a crash kernel in reserved memory that reads the dead
