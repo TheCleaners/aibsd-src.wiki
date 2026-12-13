@@ -5,11 +5,16 @@
 - [Kernel basics](Kernel-programming-basics)
 
 **B. The kernel**
+- [B2 Execution contexts](Execution-contexts-and-deferred-work)
 - [B2 Threads, processes](Threads-processes-and-tasks)
 - [B2 Time, scheduling](Time-timers-and-scheduling)
+- [B3 Atomics](Atomics-and-memory-ordering)
+- [B3 Locks](Locks-and-synchronization)
+- [B3 Reading without locks](Reading-without-locks)
 - [B4 Virtual memory](Virtual-memory)
 - [B4 UVM internals](UVM-internals)
 - [B4 Page tables, TLBs](Page-tables-TLBs-and-memory-types)
+- [B4 Kernel memory](Kernel-memory-allocation)
 - [B4 Contiguous memory](Contiguous-physical-memory)
 - [B4 Memory and DMA](Memory-and-DMA)
 - [B5 Files, device nodes](Files-descriptors-and-device-nodes)

@@ -25,7 +25,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 2. [Kernel programming basics](Kernel-programming-basics) [written] —
    the first day in the kernel: what differs from user space, how
    control enters, style and checks, errors and teardown; it links
-   onward to the chapters below.
+   onward to B2 and B3.
 
 ## B. The kernel
 
@@ -40,9 +40,8 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B2. Execution
 
-1. Execution contexts and deferred work [written; in
-   [Kernel programming basics](Kernel-programming-basics#execution-contexts)]
-   — thread, soft-interrupt and interrupt context, what may sleep
+1. [Execution contexts and deferred work](Execution-contexts-and-deferred-work)
+   [written] — thread, soft-interrupt and interrupt context, what may sleep
    where; callouts, softints, workqueues, taskqueues, kthreads.
 2. Interrupts, traps and soft interrupts [todo] — the IDT and
    exception vectors, interrupt establishment and IPLs, `spl(9)`, fast
@@ -59,15 +58,14 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B3. Concurrency
 
-1. Atomics and memory ordering [written; in
-   [Kernel programming basics](Kernel-programming-basics#atomics-and-memory-ordering)].
-2. Locks and synchronization [written; in
-   [Kernel programming basics](Kernel-programming-basics#locks)] —
-   mutexes, condition variables, rwlocks, lock order, the kernel lock
-   and MP-safety.
-3. Reading without locks [written; in
-   [Kernel programming basics](Kernel-programming-basics#reading-without-locks)]
-   — pserialize, deferred frees, psref, localcount, Linux's RCU.
+1. [Atomics and memory ordering](Atomics-and-memory-ordering)
+   [written] — atomic read-modify-write, acquire and release,
+   barriers for devices and page tables.
+2. [Locks and synchronization](Locks-and-synchronization) [written]
+   — mutexes, condition variables, rwlocks, lock order, the kernel
+   lock and MP-safety.
+3. [Reading without locks](Reading-without-locks) [written] —
+   pserialize, deferred frees, psref, localcount, Linux's RCU.
 
 ### B4. Memory
 
@@ -79,8 +77,7 @@ only).  The project's plans are kept apart, under [Project](#project).
    managed mappings.
 3. [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types)
    [written] — x86-64 paging, shootdowns, PAT and MTRRs, the pmap.
-4. Kernel memory allocation [partial; in
-   [Kernel programming basics](Kernel-programming-basics#memory)] —
+4. [Kernel memory allocation](Kernel-memory-allocation) [partial] —
    kmem, pool and pool_cache, `uvm_km`, user memory through
    `copyin`/`copyout`.
 5. [Contiguous physical memory](Contiguous-physical-memory) [written]

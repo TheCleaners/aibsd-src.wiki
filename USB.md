@@ -10,7 +10,7 @@ transfers, ends them, and brings a device that has stopped answering
 back: aborting a pipe, resetting a device with its driver attached,
 xHCI's halted endpoints, and a network interface that survives its
 device's reset.  Read [devices and drivers](Devices-and-drivers) and
-the locking sections of [kernel programming basics](Kernel-programming-basics#locks)
+the locking sections of [Locks and synchronization](Locks-and-synchronization)
 first.
 
 ## How USB works
@@ -178,7 +178,7 @@ which keeps the rule above.
 The waits are all on one condition variable under the bus lock, and
 each is followed by reading the queue again rather than trusting what
 was seen before the sleep -- the general shape of waiting described
-in [condvar(9)](Kernel-programming-basics#condvar9-waiting-for-a-condition).
+in [condvar(9)](Locks-and-synchronization#condvar9-waiting-for-a-condition).
 
 ### After the callback, the transfer may be gone
 

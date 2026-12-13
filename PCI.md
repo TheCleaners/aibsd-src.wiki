@@ -190,7 +190,7 @@ pci_intr_release(pa->pa_pc, ihps, 1);
 
 `pci_intr_alloc()` picks MSI-X, MSI or INTx, best first, up to the
 type given (pci_msi(9)).  The handler runs in hard interrupt context
-at the given IPL (see [kernel basics](Kernel-programming-basics#execution-contexts)).
+at the given IPL (see [Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts)).
 
 ### DMA
 

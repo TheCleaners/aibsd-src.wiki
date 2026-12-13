@@ -293,7 +293,7 @@ can make a test fail or hang:
   the kernel's callout wheel.  So the faults that come from how the
   real kernel runs callouts -- a callout function blocked on a mutex
   stalling its CPU's timers, a lock holder waiting for its own sleep
-  timeout ([Kernel programming basics](Kernel-programming-basics#one-soft-interrupt-runs-all-of-a-cpus-callouts))
+  timeout ([Execution contexts and deferred work](Execution-contexts-and-deferred-work#one-soft-interrupt-runs-all-of-a-cpus-callouts))
   -- cannot show in rump, and neither can affinity
   (`lwp_setaffinity()` returns `EOPNOTSUPP`).  For locking code, a
   module test on a booted kernel (`tests/modules`, with a tester

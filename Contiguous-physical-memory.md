@@ -1,4 +1,4 @@
-*Part B4, chapter 5 (The kernel: memory) · previous: [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types) · [contents](Home) · next: [Memory and DMA](Memory-and-DMA)*
+*Part B4, chapter 5 (The kernel: memory) · previous: [Kernel memory allocation](Kernel-memory-allocation) · [contents](Home) · next: [Memory and DMA](Memory-and-DMA)*
 
 # Contiguous physical memory
 

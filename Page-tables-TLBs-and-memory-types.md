@@ -1,4 +1,4 @@
-*Part B4, chapter 3 (The kernel: memory) · previous: [UVM internals](UVM-internals) · [contents](Home) · next: [Contiguous physical memory](Contiguous-physical-memory)*
+*Part B4, chapter 3 (The kernel: memory) · previous: [UVM internals](UVM-internals) · [contents](Home) · next: [Kernel memory allocation](Kernel-memory-allocation)*
 
 # Page tables, TLBs and memory types
 

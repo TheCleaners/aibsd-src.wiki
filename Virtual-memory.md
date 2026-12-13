@@ -1,4 +1,4 @@
-*Part B4, chapter 1 (The kernel: memory) · previous: [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home) · next: [UVM internals](UVM-internals)*
+*Part B4, chapter 1 (The kernel: memory) · previous: [Reading without locks](Reading-without-locks) · [contents](Home) · next: [UVM internals](UVM-internals)*
 
 # Virtual memory, from the ground up
 

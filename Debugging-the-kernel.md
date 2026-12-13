@@ -22,7 +22,9 @@ line behind an address.  ddb, crash dumps, the debug options and
 tracing follow, then where to run a kernel under test, and last, four
 worked procedures.  The rules that the checks enforce (contexts, lock
 rules, memory) are explained in
-[Kernel programming basics](Kernel-programming-basics).
+[Execution contexts](Execution-contexts-and-deferred-work),
+[Locks and synchronization](Locks-and-synchronization) and
+[Kernel memory allocation](Kernel-memory-allocation).
 
 ## The method
 
@@ -84,7 +86,7 @@ the debug ones, but nothing is evaluated.
 
 A fault in kernel mode that the kernel did not expect (anything except
 the `copyin` family's faults on user addresses, see
-[Kernel programming basics](Kernel-programming-basics#user-memory-copyin-and-copyout))
+[Kernel memory allocation](Kernel-memory-allocation#user-memory-copyin-and-copyout))
 takes a different path.  On amd64, `trap()`
 (`sys/arch/amd64/amd64/trap.c`) prints the trap with `trap_print()`
 and calls `kdb_trap()`.  That enters ddb *at the faulting
@@ -862,7 +864,7 @@ by reading.
    Deadlocks between a lock and a wait are the same bug in disguise.
    One example is `callout_halt()` called while holding the lock the
    callout takes; its interlock argument exists for exactly that
-   ([Kernel programming basics](Kernel-programming-basics#callout_halt-and-its-interlock)).
+   ([Execution contexts and deferred work](Execution-contexts-and-deferred-work#callout_halt-and-its-interlock)).
 
 Since an inversion needs two threads to interleave, it may take load
 to reproduce.  Once found, the fix is verified by reading the code,

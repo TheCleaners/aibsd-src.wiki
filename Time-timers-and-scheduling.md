@@ -1,4 +1,4 @@
-*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [Virtual memory, from the ground up](Virtual-memory)*
+*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [Atomics and memory ordering](Atomics-and-memory-ordering)*
 
 # Time, timers and scheduling
 
@@ -452,7 +452,7 @@ call locks the LWP wherever it is.
 
 A wait loop that may wake before its condition holds keeps one
 deadline for all its rounds, so the rounds add up to the timeout
-([Kernel programming basics](Kernel-programming-basics#time)).
+([Execution contexts and deferred work](Execution-contexts-and-deferred-work#time)).
 
 ### User-facing waits
 

@@ -10,7 +10,7 @@ stack, net80211, shared by every driver.  This chapter explains what
 how it runs on NetBSD beside the older stack the existing drivers use,
 and how it is tested without a radio.  Read
 [devices and drivers](Devices-and-drivers) and the deferred-work and
-callout sections of [kernel programming basics](Kernel-programming-basics#time-and-deferring-work)
+callout sections of [Execution contexts and deferred work](Execution-contexts-and-deferred-work#deferring-work)
 first; the plan the work follows is [Roadmap N6](Roadmap#phase-2--the-desktop).
 
 ## What 802.11 asks of a host
@@ -137,9 +137,9 @@ compiles its kernel: the stack compares tick counts by subtraction
 and relies on signed overflow wrapping.
 
 The kernel services the compat layer stands on are general NetBSD
-kernel services: [task queues](Kernel-programming-basics#task-queues-and-how-they-differ-from-workqueues),
-[recursive mutexes for imported code](Kernel-programming-basics#recursive-mutexes-for-imported-code-only),
-[callouts bound to a lock](Kernel-programming-basics#callouts-bound-to-a-lock),
+kernel services: [task queues](Execution-contexts-and-deferred-work#task-queues-and-how-they-differ-from-workqueues),
+[recursive mutexes for imported code](Execution-contexts-and-deferred-work#recursive-mutexes-for-imported-code-only),
+[callouts bound to a lock](Execution-contexts-and-deferred-work#callouts-bound-to-a-lock),
 sbuf(9) (FreeBSD's string buffers, with drains and sections, on
 malloc(9), config(5) attribute `sbuf`), per-CPU input queues that
 leave counting to the caller, and more mbuf link-layer flags
@@ -173,7 +173,7 @@ lock is destroyed: `IEEE80211_LOCK_DESTROY()` calls
 `callout_lock_barrier()` first.  Whoever holds the com lock must not
 sleep, least of all with a timeout: the callouts' soft interrupt that
 wants the lock waits, and with it every timer of that CPU
-([one soft interrupt runs all of a CPU's callouts](Kernel-programming-basics#one-soft-interrupt-runs-all-of-a-cpus-callouts)).
+([one soft interrupt runs all of a CPU's callouts](Execution-contexts-and-deferred-work#one-soft-interrupt-runs-all-of-a-cpus-callouts)).
 FreeBSD's `mtx_sleep()` on the com lock gives the lock up while
 asleep (`recmutex_sleep()`).
 

@@ -12,11 +12,11 @@ terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 **acquire, release** — memory-ordering guarantees: a release store
 makes earlier writes visible before it, an acquire load keeps later
 accesses after it; paired, they publish data between CPUs.  See
-[Kernel basics](Kernel-programming-basics#atomics-and-memory-ordering).
+[Atomics and memory ordering](Atomics-and-memory-ordering).
 
 **adaptive mutex** (N) — a mutex(9) that spins while its owner runs and
 sleeps otherwise; may not be used from hard interrupts.
-[Kernel basics](Kernel-programming-basics#locks).
+[Locks and synchronization](Locks-and-synchronization).
 
 **address_space** — Linux's per-file object holding its pages (page
 cache) and the tree of all mappings of the file (`i_mmap`);
@@ -98,7 +98,7 @@ writes without sync calls.
 
 **cold** (N) — the global flag that is 1 during boot until the clocks
 start; while it is set, sleeps return at once, so drivers busy-wait
-with delay(9). [Kernel basics](Kernel-programming-basics#execution-contexts).
+with delay(9). [Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts).
 
 **component, preset** (a) — a component is an `MK` build switch for a
 coarse part of an imported project (`MKDRM_AMDGPU`: the amdgpu module
@@ -125,7 +125,7 @@ object's size part of the library's ABI.
 
 **copyin, copyout** (N) — the only way the kernel reads or writes user
 memory: range-checked copies that return `EFAULT` instead of faulting.
-[Kernel basics](Kernel-programming-basics#user-memory-copyin-and-copyout).
+[Kernel memory allocation](Kernel-memory-allocation#user-memory-copyin-and-copyout).
 
 **copy-on-write** — sharing a page read-only until someone writes it,
 then copying it for the writer; used for private file mappings and
@@ -137,7 +137,7 @@ crash(8) or gdb. [Debugging](Debugging-the-kernel#crash-dumps).
 
 **cross-call (xcall)** (N) — running a function on every (or one) CPU
 and waiting for it; how pserialize and the compat RCU wait for
-readers. [Kernel basics](Kernel-programming-basics#reading-without-locks).
+readers. [Reading without locks](Reading-without-locks).
 
 **CTF** — Compact C Type Format: the C types of a binary in one
 `.SUNW_ctf` section, made from DWARF by `ctfconvert`/`ctfmerge`; DTrace
@@ -236,7 +236,7 @@ SMMU): devices use addresses the kernel maps, which removes bouncing and
 confines devices.
 
 **IPL** (N) — interrupt priority level; what a spin mutex blocks.
-[Kernel basics](Kernel-programming-basics#execution-contexts).
+[Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts).
 
 **Kconfig, autoconf.h** — Linux's configuration system and the header it
 generates: options on (`#define CONFIG_FOO 1`), as modules
@@ -256,7 +256,7 @@ the buffer cache's. [Debugging](Debugging-the-kernel#kernel-histories).
 **kernel lock (giant lock)** (N) — `kernel_lock`, the one global lock
 still taken around code not marked MP-safe (`D_MPSAFE`,
 `CALLOUT_MPSAFE`, `SOFTINT_MPSAFE`, ...); dropped across sleeps.
-[Kernel basics](Kernel-programming-basics#execution-contexts).
+[Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts).
 
 **kernel preemption** — switching away from a thread while it runs kernel code, at a point where it holds no spin lock; in NetBSD for priorities from `sched_kpreempt_pri` (the real-time range) up, on ports with `__HAVE_PREEMPTION`. [Time, timers and scheduling](Time-timers-and-scheduling#preemption).
 
@@ -271,7 +271,7 @@ device; a sysfs directory on Linux, lifetime only on aiBSD.
 **LOCKDEBUG** (N) — the kernel option that checks lock use at run time:
 recursion, sleeping locks in interrupts, locks held across sleeps,
 freed live locks.  It does not check lock order.
-[Kernel basics](Kernel-programming-basics#lock-order).
+[Locks and synchronization](Locks-and-synchronization#lock-order).
 
 **LinuxKPI** — FreeBSD's Linux compatibility layer (BSD-2), which aiBSD
 may port from.
@@ -356,10 +356,10 @@ kernel threads belong to proc0.
 **pserialize, psref, localcount** (N) — lock-free reading with a
 writer-side wait (or a deferred free, `pserialize_defer`); references
 held across sleeps; sleepable counts.
-[Kernel basics](Kernel-programming-basics#reading-without-locks).
+[Reading without locks](Reading-without-locks).
 
 **RCU** (L) — read-copy-update: lock-free readers, writers wait for a
-grace period before freeing. [Kernel basics](Kernel-programming-basics).
+grace period before freeing. [Reading without locks](Reading-without-locks#linux-and-the-compat-layer).
 
 **recursive mapping** — an L4 slot pointing to the L4 table itself, so
 that page tables appear as a window of virtual memory (`PTE_BASE`,
@@ -415,7 +415,7 @@ code. [Signals and unwinding](Signals-and-stack-unwinding#the-trampolines-unwind
 
 **softint** (N) — a software interrupt: a handler run soon, on the CPU
 that scheduled it, at a soft IPL, in a thread it may block in only
-briefly. [Kernel basics](Kernel-programming-basics#execution-contexts).
+briefly. [Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts).
 
 **softc** (N) — a driver's per-device state. [Devices](Devices-and-drivers).
 
@@ -423,7 +423,7 @@ briefly. [Kernel basics](Kernel-programming-basics#execution-contexts).
 destructors. [Threads](Threads-processes-and-tasks).
 
 **spin mutex** (N) — a mutex(9) at a hardware IPL that spins; its
-holder must not sleep. [Kernel basics](Kernel-programming-basics#locks).
+holder must not sleep. [Locks and synchronization](Locks-and-synchronization).
 
 **split (demotion)** — replacing a large-page entry by a page table of
 small entries with the same translations, so that one small page can
@@ -459,7 +459,7 @@ the other CPUs so they invalidate (`pmap_tlb_shootdown`,
 
 **turnstile** (N) — the sleep queue for a held adaptive mutex or
 rwlock; it lends waiters' priority to the owner.  A thread waiting on
-one shows `tstile` in `ps`. [Kernel basics](Kernel-programming-basics#locks).
+one shows `tstile` in `ps`. [Locks and synchronization](Locks-and-synchronization).
 
 **UBC** (N) — the unified buffer cache: regular-file data cached in the pages of the vnode's UVM object, shared by `read`/`write` and `mmap`. [Block I/O and caches](Block-I-O-and-caches).
 

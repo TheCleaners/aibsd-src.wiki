@@ -259,7 +259,7 @@ still hold it.  `pserialize_perform()` waits for that in thread
 context, one grace period per call; `pserialize_defer()` (aiBSD)
 queues the free per CPU and frees in batches after one grace period
 each, from anywhere a writer may run
-([how it works](Kernel-programming-basics#reading-without-locks)).
+([how it works](Reading-without-locks#deferred-frees-pserialize_defer-aibsd)).
 Still missing: allocator integration in the way FreeBSD's SMR is
 built into UMA, where a freed item is reused only after readers have
 moved on; the LinuxKPI's `call_rcu()` (one list under one lock,
@@ -2079,7 +2079,7 @@ its own plan page when it starts.
   network code -- task queues, callouts bound to a lock, the recursive
   mutex -- are in the tree with their first models (`Taskqueue`,
   `CalloutLock`, `Recmutex`;
-  [Kernel programming basics](Kernel-programming-basics#task-queues-and-how-they-differ-from-workqueues)),
+  [Execution contexts and deferred work](Execution-contexts-and-deferred-work#task-queues-and-how-they-differ-from-workqueues)),
   and the check for sleeping with a mutex held that callouts need is
   stage 2's first rule ([Backlog](Backlog#netbsd-core-changes), core
   change 79).
