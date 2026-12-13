@@ -234,6 +234,23 @@ serialized again once it enters the stack.  Turning `NET_MPSAFE` on
 by default, and fixing what then breaks, comes before any other
 throughput work.
 
+**Toward a kernel without the kernel lock.**  The goal is a kernel in
+which nothing takes `kernel_lock`.  NFS and the network stack come
+first: diskless machines and network throughput meet the lock before
+anything else ([Backlog](Backlog#netbsd-core-changes), core change 88;
+`NET_MPSAFE` above).  After them the work follows measured
+contention, in the order DTrace stacks on `_kernel_lock` give.  The
+acceptance test is the scalable commutativity rule (Clements et al.,
+SOSP 2013): system calls that commute, such as lookups of different
+names or faults on different pages, must not conflict in the kernel,
+on the kernel lock or any other shared line.  For the network stack
+the model is partitioned, per-connection processing, each connection
+handled on one CPU from the receive queue to the socket
+(Affinity-Accept, EuroSys 2012; Fastsocket, ASPLOS 2016).  The spin
+locks that remain are candidates for a verified high-throughput
+kernel lock of the brg-pk kind
+([phase 4](#phase-4--depth), Gwynne et al., 2026).
+
 **Network drivers and offloads.**  There is no driver for Broadcom's
 NetXtreme-C/E family (bnxt), common in servers and on 25–200 Gb/s
 adapters.  OpenBSD's bnxt(4) is the port candidate (a plain driver, as

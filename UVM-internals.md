@@ -206,7 +206,12 @@ it is stricter than the page daemon about loans and refuses them.
 - `PG_CLEAN`, `PG_DIRTY`: the dirtiness status, below.
 - `PG_RDONLY`: map read-only even when writing is allowed.  genfs sets
   it on pages over holes in a file, so that the first write faults and
-  allocates the blocks.
+  allocates the blocks.  NFS sets it on pages read while the node has
+  no unwritten changes (`NMODIFIED` clear), and with the
+  write-protection at an unstable write, so a page waiting for a
+  COMMIT always carries it; every write clears it under the object's
+  write lock.  So a page that carries it needs no change on a read
+  fault (below).
 - `PG_TABLED`: the page is in its object's radix tree.
 - `PG_FREE`: on a free list or in a per-CPU free page cache.  For a
   page on a global list it is set and cleared under the bucket's lock;
@@ -615,6 +620,21 @@ write, else for reading), then the object's lock (for reading unless
 the fault will dirty the object), upgrading with `rw_tryupgrade` or
 restarting when it turns out to need more.  The owner's locks are held
 from the lookup of the page through `pmap_enter`.
+
+With the object only read-locked, the lookup of resident pages
+(`uvm_fault_lower_lookup()`, the pager's get with `PGO_LOCKED`) must
+take the pages as they are: the lock cannot be upgraded inside the
+pager.  A pager that would change them returns `EBUSY` with nothing
+found, and the fault takes the I/O path, which write-locks the object.
+NFS (`nfs_getpages()`) does that for write faults, which change the
+pages and the commit information, and for read faults on pages
+without `PG_RDONLY`, which it marks; a read fault whose pages all
+carry the mark is served from the read-locked lookup.  Faults on the
+same program text or shared library from many processes then run in
+parallel instead of queueing on one write lock.  The call into NFS
+still takes the kernel lock, as every vnode operation on a file
+system not marked MP-safe does
+([Backlog](Backlog#netbsd-core-changes), core change 88).
 
 **So `pmap_page_protect(pg, VM_PROT_NONE)` under the owner's write
 lock leaves a page that nobody can reach** until the lock is dropped:

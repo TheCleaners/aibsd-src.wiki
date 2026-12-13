@@ -248,7 +248,9 @@ the MP-safe flag (`intr_biglock_wrapper()` in
 `sys/arch/x86/x86/intr.c`), a callout without `CALLOUT_MPSAFE`, a
 softint without `SOFTINT_MPSAFE`, a kthread without `KTHREAD_MPSAFE`,
 a workqueue without `WQ_MPSAFE`, a character device without
-`D_MPSAFE` in its `cdevsw`.  It is released while its holder sleeps
+`D_MPSAFE` in its `cdevsw`, every vnode operation on a file system
+whose mount lacks `IMNT_MPSAFE` (`vop_pre()` in
+`sys/kern/vnode_if.c`; NFS is one).  It is released while its holder sleeps
 and taken again on wakeup (`sleepq_enter()` and `sleepq_block()` in
 `sys/kern/kern_sleepq.c`), so it protects only the stretches between
 sleeps.  New code does its own locking and sets the flags.

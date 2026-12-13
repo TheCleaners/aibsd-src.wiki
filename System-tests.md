@@ -251,12 +251,15 @@ point 5).
   machine is rebooted clean, and the new build is loaded once.
   Several fixes can share one boot when each has passed its own test
   first.
-- **Benchmarks from a tmpfs chroot.**  The NFS client is not MP-safe:
-  every vnode operation on an NFS mount, page faults on pages already
-  resident included, runs under the big kernel lock, so a parallel
-  build on an NFS root measures that lock, not the code under test.
-  Benchmarks on diskless machines copy what they need into a tmpfs
-  and run in a chroot there
+- **Benchmarks from a tmpfs chroot.**  Until the NFS client is
+  MP-safe, the toolchain's path is still under the big kernel lock for
+  lookups: name lookups, attribute and access checks on every exec,
+  and the call into NFS for each page fault all take it.  Read faults
+  on pages already in memory are served without I/O, so a parallel
+  build on an NFS root runs within about 10 % of the same build from
+  tmpfs; the rest is that lock, not the code under test.  Benchmarks
+  on diskless machines copy what they need into a tmpfs and run in a
+  chroot there
   ([Backlog](Backlog#netbsd-core-changes), core change 88).
 
 ## Mixing toolchains
