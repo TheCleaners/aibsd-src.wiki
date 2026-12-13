@@ -367,6 +367,17 @@ which NetBSD glue calls when it detaches the driver (for PCI,
 `linux_pci_dev_destroy()` does it), standing in for the driver core's
 unbind.
 
+**The native ledger is the base (aiBSD, planned).**  NetBSD drivers
+have no counterpart: each writes its detach and its failed-attach
+paths by hand, and autoconf cannot tell what a driver left behind.
+The plan is a resource ledger kept by autoconf on `device_t` for
+native drivers, released newest first on detach and on a failed
+attach, with the compat layer's devres on top of it rather than
+beside it ([Backlog](Backlog#netbsd-core-changes), core change 97).
+A ledger records what is held; what the hardware may do meanwhile is
+the [stable and transient states](Models-of-kernel-protocols#rules-for-writing-one)
+of a device model.
+
 ### Platform devices: a bus for sub-devices
 
 Some devices are not found on a self-describing bus but *created* by

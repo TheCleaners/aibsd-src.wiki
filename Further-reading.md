@@ -98,6 +98,10 @@ pages and source files for its subject; the section 9 manual pages
 
 ## Devices and buses
 
+- Anton Burtsev et al., "Evolving Operating Systems Towards Secure
+  Kernel-Driver Interfaces", HotOS 2023 — heap isolation, single
+  ownership and linearity, so that a crashed driver is cleaned up by
+  freeing what it owns.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 - The USB 2.0 specification (chapters 8, 9 and 11) and the eXtensible
   Host Controller Interface specification 1.2.  [USB](USB).
 - IEEE Std 802.11 (clauses 11 and 12).

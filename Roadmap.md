@@ -1749,7 +1749,19 @@ its own plan page when it starts.
   storage that holds I/O
   through a lost device and replays it (K16, whose hold state the
   structured debugger output shows), failed attaches that clean
-  up so that a reload or rescan can try again, watchdogs.  Then a
+  up so that a reload or rescan can try again, watchdogs.  Clean-up
+  by construction comes from a per-device resource ledger on
+  `device_t`, released newest first on detach and on a failed attach
+  ([Backlog](Backlog#netbsd-core-changes), core change 97).  In order:
+  the ledger (plain C, first); then a restartable driver instance,
+  detached and attached again after a fault; then isolation domains
+  (memory protection keys, MTE, pointer authentication) only once the
+  driver interface is ownership-clean, since heap isolation, single
+  ownership and linearity are what let a crashed driver be cleaned up
+  by freeing what it owns wholesale (Burtsev et al., HotOS 2023,
+  "Evolving Operating Systems Towards Secure Kernel-Driver
+  Interfaces"); the ledger is that idea restricted to resources the
+  kernel owns.  Then a
   structured ddb (machine-readable output, structures printed by
   their CTF types) driven from another machine over netcons, which
   helps crash triage on the test machines and can start earlier.
