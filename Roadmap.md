@@ -490,8 +490,8 @@ The order follows from a few hard dependencies:
   in net80211 for every driver, and firmware from F4's sources where
   the chip offloads SAE.
 - **Recovery** (H1) needs the panic log, CTF for every kernel object
-  (from either compiler),
-  and netcons (done).
+  (from either compiler), a panic that stops the other CPUs first
+  (core change 93), and netcons (done).
 - **The installer assistant** (H3) needs the local engine of H1's
   agent stages, D4's speech path (output and recognition) and the
   storage probing of I1, I3 and I4.
@@ -1578,7 +1578,9 @@ its own plan page when it starts.
   Later stages (a crash kernel in reserved memory that reads the dead
   kernel's memory by type; a statically partitioned supervisor beside
   the system, with an agent that can freeze, inspect and reset) are
-  Phase 4.  Needs the persistent panic log, CTF throughout (T4's
+  Phase 4.  All of them read a machine that must hold still: a panic
+  that stops the other CPUs first, and runs without depending on lock
+  state, is core change 93 in the [Backlog](Backlog#netbsd-core-changes).  Needs the persistent panic log, CTF throughout (T4's
   `libctf`) and K10's records.  K9 adds its inputs and guarantees:
   timing health that names what delayed a clock event, a deadman
   timer, and a CPU reservation that keeps the repair agent running

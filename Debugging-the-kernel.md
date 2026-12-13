@@ -423,6 +423,13 @@ the dump shrinks to a fraction of RAM.  Set `machdep.sparse_dump=0`
 when user memory matters, for example a bug in how the kernel fills
 a process's pages.
 
+A dump is not a snapshot.  After a panic the other CPUs keep running
+until `cpu_reboot()` halts them, which on amd64 happens after
+`dumpsys()` (`cpu_broadcast_halt()` at `haltsys`), so a structure
+another CPU was changing may be caught half-way in the dump.  Stopping
+the other CPUs at the start of the panic, as FreeBSD and Linux do, is
+core change 93 in the [Backlog](Backlog#netbsd-core-changes).
+
 ### Saving it: savecore
 
 At the next boot, `/etc/rc.d/savecore` runs savecore(8) before swap
