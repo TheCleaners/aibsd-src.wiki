@@ -1486,6 +1486,13 @@ its own plan page when it starts.
     to the default policy.
   - queues need not be global: a policy may keep its queues per CPU
     or per NUMA domain (K20, step 2).
+  - a policy can take a contiguity goal: freeing the pages that would
+    restore the runs a failed preferred-size allocation needed
+    ([K6](#phase-4--depth)), woken by that failure and not only by
+    low free memory;
+  - a superpage has one reference bit, so a policy either demotes it
+    to sample its pages (speculative demotion under pressure) or
+    accepts the coarser information.
 
   Native policy modules first; no bytecode runtime is planned.  The
   first candidate is shaped like S3-FIFO (Yang et al., SOSP 2023,
@@ -1883,11 +1890,52 @@ its own plan page when it starts.
 - **C3 Correctly rounded libm** (LLVM libc / CORE-MATH), measured
   against the current one.
 - **C4 Locale data** from current CLDR.
-- **K6 User superpages** (contiguous runs for them come from K14's
-  relocation and contiguous allocation).  On aarch64 the first size is
-  64 KiB (16 pages under the contiguous bit), before 2 MiB: 64 KiB runs
-  are common even on long-running fragmented machines, 2 MiB runs are
-  rare without K14 (c).
+- **K6 User superpages**, transparent to programs.  The design is
+  Navarro, Iyer, Druschel and Cox's (OSDI 2002, "Practical,
+  Transparent Operating System Support for Superpages"), whose
+  implementation is FreeBSD's `vm_reserv.c` (BSD-2-Clause); it is
+  ported onto UVM objects, with its notices, not reinvented.
+  - *Where UVM stands*: no reservations and no interface for
+    allocating large pages.  The x86 pmap uses large pages only for
+    the kernel's own mappings (its image and the direct map), and the
+    paths that enter and remove kernel mappings assert that they
+    never meet one.  K6 is therefore three pieces: a reservation layer
+    in UVM, promotion and demotion in the pmap (FreeBSD's amd64
+    `pmap_promote_pde()` and `pmap_demote_pde()` as the model), and a
+    fault path that consults reservations.
+  - *Reservations*: at fault time a preferred size is chosen from the
+    object.  For an object of fixed size it is the largest aligned
+    size that fits inside the object and overlaps no other
+    reservation; for a growing object (heap, stack) it is also capped
+    at the object's current size.  That extent is taken from the
+    allocator, only the faulted page is mapped, and the rest stays
+    reserved for the object.  When no extent of the wanted size is
+    free, the reservation whose last allocation is oldest is broken
+    up, rather than the request refused.
+  - *Promotion*: only when an aligned extent is fully populated; pages
+    are not filled in to complete one, so a program's footprint does
+    not grow.
+  - *Demotion*, incremental: when a constituent page is evicted, when
+    protection changes on part of the superpage, and for a clean
+    superpage at its first write, with promotion again once every page
+    is dirty, so that one dirty 4 KiB page does not cost a 2 MiB
+    write.
+  - *Population map*: per object, a radix tree with counts of "some"
+    and "full" per level, which answers the fault's lookup, overlap,
+    promotion and preemption.
+  - *Sizes*: on aarch64 the first size is 64 KiB (16 pages under the
+    contiguous bit), before 2 MiB: 64 KiB runs are common even on
+    long-running fragmented machines, 2 MiB runs are rare without K14
+    (c).  FreeBSD's arm64 already nests 64 KiB contiguous-bit runs
+    inside 2 MiB reservations.
+  - *Links*: breaking the oldest reservation is the cheap first answer
+    to fragmentation, before K14's relocation and contiguous
+    allocation ([K14](#phase-3--developer-platform-and-buses)), which
+    supply the runs when it is not enough.  The paper's clustering of
+    wired kernel pages is what K14 (c)'s unmovable blocks do.  K21's
+    interface rules take a contiguity goal from failed preferred-size
+    allocations and say how a policy treats a superpage's single
+    reference bit ([K21](#phase-3--developer-platform-and-buses)).
 - **K7 Wi-Fi 6/7** (802.11ax and 802.11be, on N6's net80211 and
   drivers), **K8 AMX state**, OpenZFS (I3).
 - **N2 Encrypted transport and offload**: kernel TLS from FreeBSD's;

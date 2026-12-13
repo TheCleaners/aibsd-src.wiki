@@ -72,6 +72,10 @@ pages and source files for its subject; the section 9 manual pages
 - Song Jiang, Feng Chen and Xiaodong Zhang, "CLOCK-Pro: An Effective
   Improvement of the CLOCK Replacement", USENIX Annual Technical
   Conference 2005.  [UVM internals](UVM-internals).
+- Juan Navarro, Sitaram Iyer, Peter Druschel and Alan Cox, "Practical,
+  Transparent Operating System Support for Superpages", OSDI 2002 —
+  reservations, promotion and demotion; FreeBSD's `vm_reserv.c`.
+  [Roadmap K6](Roadmap#phase-4--depth).
 - Zhao et al., "Contiguitas: The Pursuit of Physical Memory Contiguity
   in Datacenters", ISCA 2023.
   [Contiguous physical memory](Contiguous-physical-memory).
