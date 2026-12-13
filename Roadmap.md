@@ -251,7 +251,10 @@ handled on one CPU from the receive queue to the socket
 (Affinity-Accept, EuroSys 2012; Fastsocket, ASPLOS 2016).  The spin
 locks that remain are candidates for a verified high-throughput
 kernel lock of the brg-pk kind
-([phase 4](#phase-4--depth), Gwynne et al., 2026).
+([phase 4](#phase-4--depth), Gwynne et al., 2026).  The page daemon
+is part of the same track: more than one reclaim thread, sharded page
+queues and batched shootdowns
+([K20](#phase-3--developer-platform-and-buses)).
 
 **Freeing what lock-free readers may still see.**  Code that drops a
 lock for readers needs to free an object only once no reader can
@@ -1384,6 +1387,46 @@ its own plan page when it starts.
     | Zircon | LZ4 compression of reclaimable anon pages into slots; no swap | (no swap) |
     | Windows (documentation) | a compression store in the memory manager, paged to the page file | page-file encryption option |
 
+- **K18 Pressure accounting.**  The kernel counts the time lost to a
+  shortage of each resource (memory, I/O, CPU) as a share of the
+  non-idle tasks, capped at the number of CPUs: "some" while at least
+  one non-idle task is stalled on it, "full" while all of them are.
+  The figures are kept per process group or container and host-wide,
+  as running averages over 10 s, 1 min and 5 min and as raw totals,
+  read through sysctl and SDT probes.  A memory stall counts only
+  when the shortage is its cause: waiting for the page daemon on an
+  allocation, waiting on a refault (K19), reading back from swap; a
+  first read of a file is I/O, not memory pressure.  Consumers:
+  tuning that adapts to measurements rather than fixed constants;
+  K14 (c)'s boundary moves, from per-region pressure; K14 (e)'s sizing
+  of compressed memory; an out-of-memory policy that acts before the
+  hard kill; and containers, each of which sees its own figures
+  (K14's counter visibility rule).  (Weiner et al., ASPLOS 2022,
+  "TMO: Transparent Memory Offloading in Datacenters".)
+- **K19 Refault detection in UVM.**  When an object's page is evicted,
+  a shadow value holding an eviction counter stays in its slot in the
+  object's page tree; on fault-in, the reuse distance (evictions since
+  then) tells a refault from a first read.  File and anonymous reclaim
+  are then balanced by the refault rate against the swap-in rate, in
+  place of the fixed percentages `vm.anonmin`, `vm.anonmax`,
+  `vm.filemin` and `vm.filemax`; refault counts show in vmstat(1), and
+  K18 counts the waits on them.  A core change comes first: the
+  radix tree that UVM shares with the rest of the system keeps the two
+  low bits of every entry for its tags, so a value entry needs a third
+  bit or a side table, made in the tree itself rather than around it
+  ([Backlog](Backlog#netbsd-core-changes), core change 95).
+- **K20 Page daemon scalability**, part of
+  [retiring the kernel lock](#storage-and-networking-gaps) (measured
+  contention decides the order there too).  Reclaim stays
+  asynchronous: allocating threads wait for the page daemon and never
+  evict pages themselves.  TLB shootdowns are batched per eviction
+  batch instead of per page, with the next batch's scan overlapping
+  the previous batch's flush and I/O.  More than one page-daemon
+  thread (per NUMA node or group of memory segments), with page queues
+  sharded per CPU, accepting a less precise choice of victim for less
+  contention.  Measured on a many-core machine before and after.
+  (Pan et al., SOSP 2025, "Scalable far memory: balancing faults and
+  evictions".)
 - **K16 Storage that survives a momentary loss of its device**, with
   multipath as the general case.  Planned; its first piece, restoring
   a network root's path on the same interface, is in place (point 8).
