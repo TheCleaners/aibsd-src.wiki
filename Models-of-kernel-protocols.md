@@ -637,6 +637,23 @@ does both, `check-sync` and `run-models`
   Adding a process or a rule can make every variant fail for a new,
   shared reason that hides the fault each was kept for; check that
   each still fails, and for its own fault.
+- **Devices: stable and transient states.**  In a model with a
+  device in it, each device state is either *stable* (only software
+  can leave it) or *transient* (the hardware can leave it on its own:
+  a FIFO drains, a command completes, a controller restarts an
+  endpoint).  Hardware-initiated transitions are actions of their own.
+  From a transient state the driver may issue only operations valid
+  in every state the hardware can reach from it, until it
+  re-synchronises by reading status or by a reset.  This is
+  rely/guarantee between driver and device: the driver relies on the
+  device's transitions and guarantees operations valid in all of
+  them.  Each such model keeps a failing variant in which a driver
+  step assumes a transient state persists, such as writing the
+  transmit FIFO because it last saw "not full" (Potyondy et al.,
+  ASPLOS 2026, "Rage Against the State Machine: Type-Stated Hardware
+  Peripherals for Increased Driver Correctness").  Kernels built with
+  `DIAGNOSTIC` are to check the same rules at run time
+  ([Backlog](Backlog#testing), device protocol monitor).
 
 ## Weak memory
 

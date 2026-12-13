@@ -338,6 +338,20 @@ The CTF tools are illumos's, with a BTF-based merge
 
 ## Testing
 
+- **No device protocol monitor**: a datasheet's rules for a device
+  ("register X may be written only while bit Y is clear") live only in
+  driver comments, and nothing checks them.  Planned for `DIAGNOSTIC`
+  kernels: a table of such rules per driver, checked in the driver's
+  `bus_space` write wrappers against a device state refreshed from
+  status reads, with a violation an assertion; the states and rules
+  are those of the driver's model where one exists
+  ([Models of kernel protocols](Models-of-kernel-protocols#rules-for-writing-one),
+  stable and transient states).  Candidate first users: the FIFO rules
+  of com(4) and plcom, the chips attached to the Raspberry Pi's serial
+  lines, and the xhci(4) command ring.  Limits: a rule of the form
+  "valid N ms after X" with no hardware indication cannot be checked
+  from status, and the state space of a complex device grows past
+  what a table can hold (Potyondy et al., ASPLOS 2026).
 - **The 802.11 stack in the booted kernel**: `tests/modules/t_wlan`
   runs the wtap(4) tests as the module `wlan_tester`, with the kernel's
   own locks, soft interrupts and callouts, but needs a kernel with

@@ -1972,10 +1972,14 @@ its own plan page when it starts.
     long-running fragmented machines, 2 MiB runs are rare without K14
     (c).  FreeBSD's arm64 already nests 64 KiB contiguous-bit runs
     inside 2 MiB reservations.  The coalescing daemon's first target
-    runs are 64 KiB aligned (the contiguous bit with a 4 KiB granule;
-    AMD's Zen cores also coalesce small aligned runs of 4 KiB entries
-    in the TLB), then 2 MiB; 32 MiB (16 times 2 MiB under the
-    contiguous bit) and 1 GiB later.
+    runs are 64 KiB aligned, then 2 MiB; 32 MiB (16 times 2 MiB under
+    the contiguous bit) and 1 GiB later.  A 64 KiB aligned run serves
+    both architectures: the contiguous bit with a 4 KiB granule maps
+    it with one TLB entry, and AMD's Zen cores are reported (by
+    published measurement studies) to examine the eight 4 KiB entries
+    in one 64-byte cache line of a page table and cache them as one
+    32 KiB TLB entry when they map an aligned, physically contiguous
+    32 KiB run, so the same run takes two entries there.
   - *Links*: breaking the oldest reservation is the cheap first answer
     to fragmentation, before K14's relocation and contiguous
     allocation ([K14](#phase-3--developer-platform-and-buses)), which

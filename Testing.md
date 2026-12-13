@@ -539,6 +539,9 @@ next to the Makefiles and are easily committed by accident.
   GENERIC and GENERIC64.
 - Rump tests for wait queues and `ww_mutex`.
 - Moving the host harness for rump into the tree.
+- A device protocol monitor in `DIAGNOSTIC` kernels: datasheet rules
+  per driver, checked in its register write wrappers
+  ([Backlog](Backlog#testing)).
 - Sanitizer and schedule-perturbation kernels on the dev VM: KCSAN
   and KASAN kernels running the stress testers and the kernel test
   directories, then watchpoints aimed at pairs of accesses found by
