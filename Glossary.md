@@ -33,6 +33,8 @@ memory](Virtual-memory#uvms-data-structures).
 compat layer's shmem files.  It records the swap slot of each paged-out
 page.
 
+**AST** (N) — asynchronous system trap: work posted for an LWP (a reschedule, a signal) that runs on its way back to user mode, in `userret()`. [Architecture overview](Architecture-overview#12-the-way-out).
+
 **attach args** (N) — the structure a bus passes to a child's match
 and attach functions (`struct pci_attach_args`). [PCI](PCI).
 
@@ -174,6 +176,8 @@ runs hooks on device attach/detach.
 function, located by the ACPI MCFG table; needed for PCI Express
 extended capabilities.
 
+**emulation** (N) — `struct emul`, a process's ABI: its system-call table, signal delivery and errno mapping; NetBSD's own or Linux's. [Architecture overview](Architecture-overview#3-dispatch-the-system-call-table).
+
 **emulation root** (N) — the directory (`/emul/linux`) where a
 binary emulation's own user space lives; a process of that emulation
 looks up absolute paths there first, then from the real root.
@@ -290,6 +294,8 @@ part of it changes.
 WC, UC, UC-.  MTRRs assign types to physical ranges, PAT to individual
 mappings.  Two mappings of one page with different types are
 undefined behaviour.
+
+**MI, MD** (N) — machine-independent and machine-dependent code: the portable bulk of the kernel, and each port's half behind named interfaces (pmap, context switch, trap entry, spl). [Architecture overview](Architecture-overview#machine-independent-and-machine-dependent-code).
 
 **`MKDRM_GPL`** (a) — the build switch for GPL-only DRM code (default
 yes): with `no`, the DRM modules use GPL-free fallbacks and the
@@ -457,11 +463,15 @@ coherently with page tables; after a change, a shootdown interrupts
 the other CPUs so they invalidate (`pmap_tlb_shootdown`,
 `pmap_update`).
 
+**trapframe** (N) — the user registers saved on the LWP's kernel stack at a trap, interrupt or system call; arguments are read from it and results written to it. [Architecture overview](Architecture-overview#2-entry-from-user-mode-to-a-kernel-stack).
+
 **turnstile** (N) — the sleep queue for a held adaptive mutex or
 rwlock; it lends waiters' priority to the owner.  A thread waiting on
 one shows `tstile` in `ps`. [Locks and synchronization](Locks-and-synchronization).
 
 **UBC** (N) — the unified buffer cache: regular-file data cached in the pages of the vnode's UVM object, shared by `read`/`write` and `mmap`. [Block I/O and caches](Block-I-O-and-caches).
+
+**uio** (N) — the description of a transfer between the kernel and a buffer: iovecs, offset, residual count, direction and address space; what `VOP_READ` and `uiomove()` take. [Architecture overview](Architecture-overview#4-descriptors-everything-is-a-file).
 
 **UVM** — NetBSD's virtual memory system (Charles Cranor's design).  See
 [Virtual memory](Virtual-memory).

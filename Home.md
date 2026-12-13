@@ -31,7 +31,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B1. Architecture
 
-1. [Architecture overview](Architecture-overview) [todo] — kernel and
+1. [Architecture overview](Architecture-overview) [written] — kernel and
    user space, traps, the life of one system call from the `syscall`
    instruction to the return to user mode, and where each later
    chapter fits.
