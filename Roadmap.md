@@ -1441,12 +1441,35 @@ its own plan page when it starts.
   asynchronous: allocating threads wait for the page daemon and never
   evict pages themselves.  TLB shootdowns are batched per eviction
   batch instead of per page, with the next batch's scan overlapping
-  the previous batch's flush and I/O.  More than one page-daemon
-  thread (per NUMA node or group of memory segments), with page queues
-  sharded per CPU, accepting a less precise choice of victim for less
-  contention.  Measured on a many-core machine before and after.
-  (Pan et al., SOSP 2025, "Scalable far memory: balancing faults and
-  evictions".)
+  the previous batch's flush and I/O.  Shared lists give way to
+  per-CPU ownership, accepting a less precise choice of victim for
+  less contention (Pan et al., SOSP 2025, "Scalable far memory:
+  balancing faults and evictions").  Measured on a many-core machine
+  before and after.
+  - *Where UVM stands*: one global lock (`uvm_swap_data_lock`) covers
+    all swap data, slot allocation from each device's blist included;
+    one lock covers the CLOCK policy's queues, with per-CPU batches of
+    queued page intents in front of it; one page-daemon thread.
+  - *The swap path*: a swap that is all-to-all -- any core allocates
+    slots, looks up the swap cache and walks a node's page list
+    through shared structures and locks -- scales with neither SSDs
+    nor cores.  Made core-centric (each core owns slot space, swap
+    metadata and swap cache, delegates to the owner when it needs
+    another core's metadata, and keeps its own page lists), it gave
+    up to 3.4 times the throughput and 11.5 times lower mean latency
+    on 128 cores with 8 NVMe SSDs (Ahn et al., FAST 2026,
+    "ScaleSwap").
+  - *Order*, cheapest relief first:
+    1. **Per-CPU swap slot clusters**: slots taken from the blist in
+       clusters and handed out locally, which takes
+       `uvm_swap_data_lock` off the hot path; it helps every machine.
+    2. **Per-CPU or per-NUMA-domain page queues**, which K21's
+       run-time policy interface must allow.
+    3. **A page-daemon thread per domain** (NUMA node or group of
+       memory segments).
+
+    Per-core swap devices are an option for large machines after
+    that, not a step.
 - **K21 Page replacement policies chosen at run time.**  UVM's
   page-daemon policy (`uvm_pdpolicy.h`: enqueue, dequeue, activate,
   deactivate, select a victim, balance the queues, ...) is chosen at
@@ -1461,6 +1484,8 @@ its own plan page when it starts.
   - every page a policy proposes is validated before it is evicted;
   - a policy that proposes too few pages, or invalid ones, falls back
     to the default policy.
+  - queues need not be global: a policy may keep its queues per CPU
+    or per NUMA domain (K20, step 2).
 
   Native policy modules first; no bytecode runtime is planned.  The
   first candidate is shaped like S3-FIFO (Yang et al., SOSP 2023,
