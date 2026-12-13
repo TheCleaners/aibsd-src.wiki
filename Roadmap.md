@@ -1427,6 +1427,32 @@ its own plan page when it starts.
   contention.  Measured on a many-core machine before and after.
   (Pan et al., SOSP 2025, "Scalable far memory: balancing faults and
   evictions".)
+- **K21 Page replacement policies chosen at run time.**  UVM's
+  page-daemon policy (`uvm_pdpolicy.h`: enqueue, dequeue, activate,
+  deactivate, select a victim, balance the queues, ...) is chosen at
+  compile time, CLOCK or CLOCK-Pro (`options PDPOLICY_CLOCKPRO`).  It
+  becomes a run-time ops table that a module can provide; CLOCK stays
+  the default and the fallback, and later each resource container can
+  have a policy of its own.  The interface rules (Zussman, Zarkadas
+  et al., SOSP 2025, "cache_ext", eviction policies per cgroup):
+  - "propose victims" is separate from "page left": a proposed page
+    may be busy, and pages also leave outside eviction (freed,
+    truncated, relocated);
+  - every page a policy proposes is validated before it is evicted;
+  - a policy that proposes too few pages, or invalid ones, falls back
+    to the default policy.
+
+  Native policy modules first; no bytecode runtime is planned.  The
+  first candidate is shaped like S3-FIFO (Yang et al., SOSP 2023,
+  "FIFO Queues Are All You Need for Cache Eviction"): a small
+  probation FIFO for new pages (quick demotion), a main CLOCK (lazy
+  promotion: a hit sets a bit and moves nothing), and as its ghost of
+  evicted pages K19's refault detection, which needs the radix tree's
+  value entries ([Backlog](Backlog#netbsd-core-changes), core change
+  95).  SIEVE (NSDI 2024) is not a candidate: its authors report that
+  it does not resist scans on block workloads.  Policies are judged by
+  K18's and K19's counters on our own workloads, not by published
+  traces.
 - **K16 Storage that survives a momentary loss of its device**, with
   multipath as the general case.  Planned; its first piece, restoring
   a network root's path on the same interface, is in place (point 8).
