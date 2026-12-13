@@ -608,6 +608,29 @@ operations, including `atomic_load_relaxed()` and
 unsynchronized accesses that way is how code tells KCSAN, and the
 reader, that a race is deliberate.
 
+A plain write does not race with a marked read when it is naturally
+aligned and at most a word wide: the reader has declared that it runs
+without the writer's lock, and the hardware does not tear such a
+store, so the many locked writers of a field one lock-free reader
+looks at need no marking (aiBSD; Linux's KCSAN assumes the same by
+default, more widely).  Only a single store qualifies, one that comes
+through the `__tsan_writeN` entry points; a range write of the same
+size from `memcpy` or `memset` does not, since it may be done
+piecewise.  Plain reads, and any two writes, are still
+checked, so two CPUs updating one word without a common lock are still
+reported.  A read marked by mistake would hide a real race, so the
+exception is counted and can be switched off:
+
+```
+sysctl kern.kcsan.plain_write_skips       # conflicts suppressed so far
+sysctl -w kern.kcsan.plain_writes_atomic=0   # strict: report them again
+```
+
+Runs use the default; a strict run, with the same load, comes at the
+close of each core step, and any pair it reports that the default run
+did not is a marked read whose reader is reviewed
+([Backlog](Backlog#testing)).
+
 Three rules keep a KCSAN kernel bootable and its reports real
 (aiBSD):
 

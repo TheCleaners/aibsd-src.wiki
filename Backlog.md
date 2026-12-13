@@ -340,6 +340,25 @@ The CTF tools are illumos's, with a BTF-based merge
 
 ## Testing
 
+- **KCSAN treats a plain word write as atomic against a marked read**:
+  a plain, naturally aligned write of at most a word does not race
+  with a read marked `atomic_load_*()`.  Only a single store qualifies
+  (the `__tsan_writeN` entry points); a range write of the same size
+  from `memcpy` or `memset` does not, because it may be done
+  piecewise.  Linux's KCSAN makes the same
+  assumption by default (`ASSUME_PLAIN_WRITES_ATOMIC`), there more
+  widely.  Plain reads, and any two writes, are still reported, so an
+  unlocked read-modify-write against another CPU's update is still
+  caught.  The cost: a read marked by mistake hides a real race
+  anywhere in the kernel.  So the exception is counted:
+  `kern.kcsan.plain_write_skips` counts the conflicts it suppressed,
+  and `kern.kcsan.plain_writes_atomic=0` gives a strict run that
+  reports them again ([Debugging the kernel](Debugging-the-kernel#kcsan-races-by-sampling)).
+  Revisit: a strict run at each core step's close-out, and a review of
+  the reader for any pair reported only in strict mode; and when the
+  lock annotation checker lands ([Roadmap Q2](Roadmap#phase-4--depth)),
+  which can prove that a reader needs no lock instead of trusting the
+  mark.
 - **No ownership check at the driver boundary**: entry points that
   hand an object over (`if_transmit` takes the mbuf; a block driver's
   strategy routine owns the buf until `biodone()`) rely on convention
