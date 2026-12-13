@@ -102,6 +102,17 @@ pages and source files for its subject; the section 9 manual pages
   Kernel-Driver Interfaces", HotOS 2023 — heap isolation, single
   ownership and linearity, so that a crashed driver is cleaned up by
   freeing what it owns.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Michael M. Swift, Brian N. Bershad and Henry M. Levy, "Improving the
+  Reliability of Commodity Operating Systems", SOSP 2003 — Nooks: an
+  object tracker that records what an extension holds and releases it
+  when the extension faults.  [Devices and drivers](Devices-and-drivers).
+- Michael M. Swift, Muthukaruppan Annamalai, Brian N. Bershad and
+  Henry M. Levy, "Recovering Device Drivers", OSDI 2004 — shadow
+  drivers: the kernel's requests recorded and replayed to a restarted
+  driver.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Lim et al., "Securing Monolithic Kernels using Compartmentalization",
+  arXiv 2404.08716, 2024 — a survey of fault-isolating sandboxes
+  against safeboxes.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 - The USB 2.0 specification (chapters 8, 9 and 11) and the eXtensible
   Host Controller Interface specification 1.2.  [USB](USB).
 - IEEE Std 802.11 (clauses 11 and 12).

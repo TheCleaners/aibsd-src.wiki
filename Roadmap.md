@@ -1753,15 +1753,29 @@ its own plan page when it starts.
   by construction comes from a per-device resource ledger on
   `device_t`, released newest first on detach and on a failed attach
   ([Backlog](Backlog#netbsd-core-changes), core change 97).  In order:
-  the ledger (plain C, first); then a restartable driver instance,
-  detached and attached again after a fault; then isolation domains
-  (memory protection keys, MTE, pointer authentication) only once the
-  driver interface is ownership-clean, since heap isolation, single
+  the ledger (plain C, first), which is the object tracking of Nooks
+  without its isolation (Swift, Bershad and Levy, SOSP 2003,
+  "Improving the Reliability of Commodity Operating Systems"); then a
+  restartable driver instance, detached and attached again after a
+  fault, after shadow drivers, which record the kernel's requests to
+  a driver and replay them to the restarted instance so its clients
+  carry on (Swift, Annamalai, Bershad and Levy, OSDI 2004,
+  "Recovering Device Drivers"); then isolation domains (memory
+  protection keys, MTE, pointer authentication) only once the driver
+  interface is ownership-clean, since heap isolation, single
   ownership and linearity are what let a crashed driver be cleaned up
   by freeing what it owns wholesale (Burtsev et al., HotOS 2023,
   "Evolving Operating Systems Towards Secure Kernel-Driver
   Interfaces"); the ledger is that idea restricted to resources the
-  kernel owns.  Then a
+  kernel owns.  Isolation domains contain faults; they are not a
+  security boundary while the driver can still reach the page tables
+  or program DMA, so per-device IOMMU domains (K2) belong to the same
+  step.  The hardware offers 16 domains (memory protection keys, ARM
+  memory domains, MTE colours), fewer than a desktop has drivers, so
+  the step needs domains multiplexed or drivers grouped by trust,
+  decided when it starts (Lim et al., 2024, "Securing Monolithic
+  Kernels using Compartmentalization", arXiv 2404.08716, surveys the
+  designs).  Then a
   structured ddb (machine-readable output, structures printed by
   their CTF types) driven from another machine over netcons, which
   helps crash triage on the test machines and can start earlier.
