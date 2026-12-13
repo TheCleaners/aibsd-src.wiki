@@ -104,8 +104,7 @@ Who changes it:
 
 - **up** when an LWP is created (`kern_lwp.c:lwp_create`, which counts
   the new LWP before it first runs); when a stopped or suspended LWP
-  is set running again (`kern_synch.c:setrunnable`, from `LSSTOP` or
-  `LSSUSPENDED`); when a stopped sleeper goes back to its sleep
+  is set running again; when a stopped sleeper goes back to its sleep
   (`kern_lwp.c:lwp_unstop`, `kern_sig.c:proc_unstop`, and
   `kern_sig.c:sigpost` for a continue signal);
 - **down** when an LWP stops itself (`kern_sig.c:sigswitch_unlock_and_switch_away`),
@@ -125,7 +124,8 @@ itself, completes the stop.  A core dump waits the same way until it
 is the last LWP running (`kern_sig.c:sigexit`), and
 `sys_lwp.c:sys__lwp_suspend` refuses with `EDEADLK` to suspend the
 caller when it is the only LWP running, since nothing would be left to
-resume it.
+resume it; it also returns `EDEADLK` when the caller is itself exiting
+or dumping core.
 
 ### `proc_lock`, `p_lock` and `p_lwpcv`
 
@@ -165,17 +165,16 @@ condition in a loop:
 
 - `kern_lwp.c:lwp_wait` (`_lwp_wait(2)`, and exit collecting its
   LWPs) waits for an LWP to become a zombie it may collect;
-- `sys_lwp.c:sys__lwp_suspend` waits until the target LWP has
-  suspended itself, exited, or no longer has a suspension pending;
+- `sys_lwp.c:sys__lwp_suspend` waits for the outcome of a
+  suspension it asked for;
 - `kern_sig.c:sigexit` waits until the other LWPs have stopped before
   a core dump;
 - `kern_lwp.c:lwp_drainrefs` waits until nobody holds a reference to
   an exiting LWP.
 
-The places that change one of those conditions broadcast on it:
-`lwp_exit()` as the LWP becomes a zombie, `lwp_delref()` when the
-last reference goes, `lwp_userret()` when an LWP suspends itself, and
-`lwp_wait()` when it gives up.  A broadcast condition variable shared
+Code that changes one of those conditions broadcasts on it;
+`lwp_exit()`, for one, wakes waiters on `p_lwpcv` as the LWP becomes
+a zombie.  A broadcast condition variable shared
 by several conditions costs some spurious wakeups and needs no
 bookkeeping of who waits for what.
 
@@ -239,9 +238,9 @@ live on a CPU.
 | `LSSLEEP` → `LSSTOP` | `kern_sig.c:proc_stop_lwps`, interruptible sleepers only | `p_lock`, LWP lock; `p_nrlwps--` |
 | `LSONPROC` → `LSSTOP` | `kern_sig.c:sigswitch_unlock_and_switch_away` | `p_lock`, LWP lock; `p_nrlwps--` |
 | `LSSTOP` → `LSSLEEP` | `kern_lwp.c:lwp_unstop`, `kern_sig.c:proc_unstop`, `kern_sig.c:sigpost` | `p_lock`, LWP lock; `p_nrlwps++` |
-| `LSSTOP` → `LSRUN` | `kern_synch.c:setrunnable` | `p_lock`, LWP lock; `p_nrlwps++` |
+| `LSSTOP` → `LSRUN` | `kern_synch.c:setrunnable` | `p_lock`, LWP lock |
 | `LSONPROC` → `LSSUSPENDED` | `kern_lwp.c:lwp_userret`, on `LW_WSUSPEND` | `p_lock`, LWP lock; `p_nrlwps--` |
-| `LSSUSPENDED` → `LSRUN` | `kern_lwp.c:lwp_continue` → `setrunnable` | `p_lock`, LWP lock; `p_nrlwps++` |
+| `LSSUSPENDED` → `LSRUN` | `kern_lwp.c:lwp_continue` → `setrunnable` | `p_lock`, LWP lock |
 | `LSONPROC` → `LSZOMB` | `kern_lwp.c:lwp_exit` | `p_lock`, LWP lock; `p_nrlwps--` |
 
 Two transitions are made only by the LWP itself, on its way back to
@@ -404,10 +403,6 @@ higher one: the level drops only when the CPU holds no spin mutex.
   and cannot sleep at all, so it may take only spin mutexes, at or
   above its IPL.
 
-Releasing an adaptive mutex while holding a spin mutex is allowed:
-releasing never sleeps.  `kern_condvar.c:cv_enter` does exactly that:
-it releases the caller's mutex while holding the sleep-queue lock.
-
 ### Owned by a CPU, released by another thread
 
 Since a spin mutex belongs to a CPU, not to an LWP, it may be taken by
@@ -531,9 +526,9 @@ lwp_unlock_to(struct lwp *l, kmutex_t *mtx)
 caller releases it later, often after more work under both.
 `lwp_unlock_to()` repoints and releases the old lock at once.  In
 both, the caller normally already holds the *new* lock too, so the
-LWP stays covered throughout: `setrunnable()` takes the target CPU's
-`spc_mutex` with `spc_lock(ci)` before `lwp_setlock(l, spc_mutex)`,
-and a sleeper takes the sleep-queue lock with `sleeptab_lookup()`
+LWP stays covered throughout: `sleepq_remove()` takes the target
+CPU's `spc_mutex` with `spc_lock(ci)` before `lwp_setlock(l,
+spc->spc_mutex)`, and a sleeper takes the sleep-queue lock with `sleeptab_lookup()`
 before `lwp_unlock_to(l, mp)`.  Where the caller does not hold the new
 lock (`sleepq_remove()` moving an LWP back to `spc_lwplock`), it makes
 no further change to the LWP after the move.
@@ -699,12 +694,12 @@ typedef struct syncobj {
 | `cv_syncobj` | `kern_condvar.c` | condition variables |
 | `mutex_syncobj`, `rw_syncobj` | `kern_mutex.c`, `kern_rwlock.c` | turnstiles; `sobj_owner` returns the lock's owner |
 | `lwp_park_syncobj` | `sys_lwp.c` | `_lwp_park(2)`, under pthread mutexes and condvars |
-| `select_syncobj` | `sys_select.c` | `select`, `poll` |
+| `select_sobj` | `sys_select.c` | `select`, `poll` |
 | `callout_syncobj` | `kern_timeout.c` | waiting in `callout_halt()` |
 | `sched_syncobj` | `kern_synch.c` | an LWP that sleeps on nothing: set on every wakeup; its `sobj_unsleep` panics |
 
 Which `sobj_unsleep` runs is how generic code (signal delivery, the
-timeout callout, `setrunnable()`) takes an LWP off a queue it knows
+timeout callout) takes an LWP off a queue it knows
 nothing about: `lwp_unsleep(l, unlock)` calls
 `(*l->l_syncobj->sobj_unsleep)(l, unlock)`.
 
@@ -851,68 +846,8 @@ says so), and goes on to the next LWP on the queue.
 
 ### `setrunnable()`
 
-`kern_synch.c:setrunnable` is the general "set this LWP going",
-called with `p_lock` and the LWP's lock held; it returns with the LWP
-unlocked.  It asserts that the LWP is not on a run queue
-(`l_mutex != spc_mutex`), is not an idle LWP, and is not held by a
-debugger (`LW_DBGSUSPEND`).  Then, by state:
-
-| `l_stat` on entry | What it does first |
-|---|---|
-| `LSSTOP` | `p_nrlwps++`; if the process is traced and the debugger left a signal, `signotify()` |
-| `LSSUSPENDED` | asserts the lock is `spc_lwplock`; clears `LW_WSUSPEND`; `p_nrlwps++` |
-| `LSSLEEP` | asserts `l_wchan != NULL` |
-| `LSIDL` | asserts the lock is `spc_lwplock` |
-| anything else | panics |
-
-and then, for all of them:
-
-```c
-	/*
-	 * If the LWP was sleeping, start it again.
-	 */
-	if (l->l_wchan != NULL) {
-		l->l_stat = LSSLEEP;
-		/* lwp_unsleep() will release the lock. */
-		lwp_unsleep(l, true);
-		return;
-	}
-
-	/*
-	 * If the LWP is still on the CPU, mark it as LSONPROC.  It may be
-	 * about to call mi_switch(), in which case it will yield.
-	 */
-	if ((l->l_pflag & LP_RUNNING) != 0) {
-		l->l_stat = LSONPROC;
-		l->l_slptime = 0;
-		lwp_unlock(l);
-		return;
-	}
-
-	/*
-	 * Look for a CPU to run.
-	 * Set the LWP runnable.
-	 */
-	ci = sched_takecpu(l);
-	l->l_cpu = ci;
-	spc_lock(ci);
-	oldlock = lwp_setlock(l, l->l_cpu->ci_schedstate.spc_mutex);
-	sched_setrunnable(l);
-	l->l_stat = LSRUN;
-	l->l_slptime = 0;
-	sched_enqueue(l);
-	sched_resched_lwp(l, true);
-	/* SPC & LWP now unlocked. */
-	mutex_spin_exit(oldlock);
-```
-
-So `setrunnable()` on an LWP that still has a wait channel (a
-sleeper, or a stopped sleeper) is an unsleep through its sync object,
-not a wakeup: the LWP leaves its queue and finds a signal or a stop
-request when it returns from `sleepq_block()`.  An LWP without one
-goes straight to a run queue.  Signal delivery, `_lwp_suspend(2)` of
-an interruptible sleeper, `lwp_continue()`, `lwp_unstop()` and
-`lwp_start()` all end here.
+`kern_synch.c:setrunnable` makes a stopped, suspended or sleeping LWP
+runnable and puts it on a run queue via `sched_setrunnable()`.
 
 ### Onto a run queue
 
@@ -985,10 +920,8 @@ scheduler's spin locks:
 ```
 
 A thread that holds a sleep-queue lock may take a turnstile chain
-lock, an `spc_lwplock` or an `spc_mutex`, never the reverse.  The
-paths above follow it: a waker holding a sleep-queue lock takes the
-target CPU's `spc_mutex` (`sleepq_remove()`); `mi_switch()` takes
-`spc_mutex` while holding the LWP's lock, whatever it is.  When two
+lock, an `spc_lwplock` or an `spc_mutex`.  The comment states the
+order; nothing checks it at run time (core change 94).  When two
 CPUs' run-queue locks are needed, they are taken in the order of the
 CPUs' `cpu_info` addresses (`sys/sys/lwp.h:spc_dlock`).
 

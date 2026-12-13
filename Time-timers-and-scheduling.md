@@ -439,9 +439,8 @@ the LWP's priority beats what it runs.
 An LWP's lock moves with its state: while it runs, `l_mutex` is its
 CPU's `spc_lwplock`; on a run queue, the CPU's `spc_mutex`; asleep,
 the sleep queue's lock.  `lwp_lock()` follows the pointer, so one
-call locks the LWP wherever it is.  The sleep table, sync objects,
-`setrunnable()` and the lock order among these locks are taken apart
-in [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues).
+call locks the LWP wherever it is.  The sleep table, sync objects
+and the lock order among these locks are taken apart in [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues).
 
 ### The kernel's waiting functions
 
