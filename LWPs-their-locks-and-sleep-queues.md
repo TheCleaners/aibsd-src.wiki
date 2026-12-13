@@ -465,6 +465,22 @@ Each CPU has its two locks in `struct schedstate_percpu`
 (`sys/sys/sched.h`), allocated by `kern_runq.c:sched_cpuattach`.  A
 new LWP starts on its CPU's `spc_lwplock` (`kern_lwp.c:lwp_ctor`).
 
+Most of `struct schedstate_percpu` belongs to its CPU, with two kinds
+of exception.  `spc_flags` is written by its CPU, but another CPU
+clears `SPCF_IDLE` in it (`sched_enqueue()`, holding the target's
+`spc_mutex`), so every write of `spc_flags` is an atomic or/and
+(`atomic_or_uint()`, `atomic_and_uint()`); a plain read-modify-write
+by the owner could undo the other CPU's clear, or the reverse.  The
+clears in `sched_enqueue()` and `mi_switch()` test the bit first, so
+the common path takes no locked instruction.  And some fields are
+read by other CPUs without a lock by design, when a CPU is picked for
+an LWP (`sched_takecpu()`, `sched_bestcpu()`) or for stealing work:
+`spc_count`, `spc_curpriority`, `spc_maxpriority`, and the `LW_IDLE`
+bit of the LWP in `ci_onproc`.  These reads are
+`atomic_load_relaxed()`: a stale value only makes a choice less good,
+and the marking tells KCSAN, and the reader, that the race is meant
+(aiBSD).
+
 ### Locking an LWP: follow, take, check
 
 ```c

@@ -113,6 +113,14 @@ per-CPU stack through the TSS's interrupt stack table
   none claims it, it prints `NMI ... going to debugger` and enters
   ddb.  That makes an NMI the way into a CPU stuck in a loop with
   interrupts off ([A hang with no panic](#a-hang-with-no-panic)).
+  An NMI delivered to every CPU at once (from a hypervisor, a
+  management controller or a watchdog) sends all of them into
+  `kdb_trap()`.  One CPU owns ddb; the others wait in `ddb_suspend()`
+  and return through their own trap frames when the owner continues.
+  `ddb_suspend()` stops waiting once no CPU owns ddb, so a ddb IPI
+  that a CPU takes late, after the session has ended, does not pause
+  it for good.  Only the owner prints `NMI ... going to debugger`
+  (aiBSD).
 
 The debug exception (single-step and hardware watchpoints) and the
 IPI with which ddb stops the other CPUs (`lapic.c`) have IST stacks
@@ -799,6 +807,13 @@ match the guest only when the kernel is not relocated at boot: amd64
 `GENERIC` is linked at a fixed address, while `GENERIC_KASLR` is
 placed at random by the prekern.  QEMU's monitor command `nmi` sends
 the guest an NMI, which enters ddb.
+
+A serial console on a QEMU `pty` character device needs a reader that
+keeps the pty's slave side open: while no process holds it open, QEMU
+drops the input meant for the guest.  The reader must also read
+(`cat /dev/pts/N > /dev/null`, or a terminal program): a process that
+holds the slave open without reading lets the pty fill, and the guest's
+console output then stalls.
 
 ### Real hardware
 
