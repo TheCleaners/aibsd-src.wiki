@@ -747,6 +747,11 @@ Planned unless marked done, ranked by benefit against effort:
 10. **Turnstiles and priority inheritance**, with K9 (TLA+); open.
 11. **Module link sets**: a build-time check over built objects, not a
     model.
+12. **Page exchange** in K14's relocation layer: two pages and their
+    two owners locked by physical address, against a second exchange
+    that crosses the first and against faults that map the pages
+    again (TLA+), before any code
+    ([Roadmap K14](Roadmap#phase-3--developer-platform-and-buses)).
 
 Deliberately not modelled: the whole pmap, the fault path, FFS
 allocation, scheduler fairness -- a model small enough to check would

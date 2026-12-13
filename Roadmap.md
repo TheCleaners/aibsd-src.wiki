@@ -1256,8 +1256,22 @@ its own plan page when it starts.
     reclaim it; wired, busy and loaned pages are refused.  Only on
     ports that declare `PMAP_PAGE_PROTECT_SYNC` (x86 and aarch64)
     ([Backlog](Backlog#netbsd-core-changes)).  The base for the rest of
-    K14, for K10's page retirement and for K6's superpages.  **Step
-    0**, before any code:
+    K14, for K10's page retirement and for K6's superpages.
+    - **Page exchange**, planned beside the move: two in-use pages
+      trade frames.  Both pages and both owners are locked in a fixed
+      order (by physical address), both pages unmapped, their contents
+      swapped in place (no temporary frame, so nothing is allocated
+      and nothing reclaimed under memory pressure), owner and offset
+      swapped, and faults map them again.  It is the only way to build
+      a run through frames that are in use, which K6's coalescing
+      daemon needs ([K6](#phase-4--depth)).  The two-owner locking gets
+      a TLA+ model before any code: two exchanges that cross must not
+      deadlock
+      ([Models of kernel protocols](Models-of-kernel-protocols#modelling-plan)).
+      Anon with anon and anon with file first; file with file is not
+      planned.
+
+    **Step 0**, before any code:
     - the survey completed with illumos's `page_relocate` and its
       kernel cage (CDDL: a design reference, no code) and with
       DragonFly's contiguous allocation;
@@ -1314,7 +1328,10 @@ its own plan page when it starts.
       must fall back into movable memory takes an already mixed
       block first, and claims a new block only if that block is
       wholly free (Panwar et al., ASPLOS 2018, "Making Huge Pages
-      Actually Useful").
+      Actually Useful").  The same block states record which
+      movable blocks K6's coalescing daemon holds for an anchor
+      (coalesced) and which are still open to new anchors
+      (uncoalesced): one structure, not two ([K6](#phase-4--depth)).
     - *Regions*: two regions with a movable boundary.  A kernel
       thread moves the boundary, woken when either region's free
       memory falls below its low watermark (the page daemon's
@@ -1923,11 +1940,42 @@ its own plan page when it starts.
   - *Population map*: per object, a radix tree with counts of "some"
     and "full" per level, which answers the fault's lookup, overlap,
     promotion and preemption.
+  - *Repair after the fact*: reservations give contiguity at
+    allocation time and degrade with uptime, so a background
+    coalescing daemon restores runs (Yan, Lustig, Nellans and
+    Bhattacharjee, ISCA 2019, "Translation Ranger: Operating System
+    Support for Contiguity-Aware TLBs"; there runs about 40 times
+    larger than Linux's default, 120 GB covered by at most 128 runs,
+    under 2% overhead with no contiguity-aware TLB to gain from it).
+    The rules:
+    - each mapping region has an anchor, a pair of virtual page and
+      physical frame, aligned to the largest page size not above the
+      region's size; regions under 2 MiB are ignored;
+    - the daemon moves the region's pages into place around the
+      anchor: to a free target frame by moving the page, to an in-use
+      one by exchanging the two (K14's exchange primitive);
+    - physical memory is either coalesced (held by an anchor) or
+      uncoalesced, so regions do not fight over frames: a new anchor
+      goes first-fit into uncoalesced space, and when a growing
+      region comes to overlap another, the smaller one moves.  This
+      is not a second structure: coalesced and uncoalesced are states
+      of K14 (c)'s 2 MiB blocks
+      ([K14](#phase-3--developer-platform-and-buses));
+    - an unmovable kernel page is skipped for good, and no new anchor
+      is placed after one; a busy page (I/O, DMA, writeback) is
+      retried in the next round;
+    - a shared or copy-on-write-shared range is coalesced once, by
+      the anchor of its first mapping;
+    - the rate is tunable, and the daemon runs on idle cycles.
   - *Sizes*: on aarch64 the first size is 64 KiB (16 pages under the
     contiguous bit), before 2 MiB: 64 KiB runs are common even on
     long-running fragmented machines, 2 MiB runs are rare without K14
     (c).  FreeBSD's arm64 already nests 64 KiB contiguous-bit runs
-    inside 2 MiB reservations.
+    inside 2 MiB reservations.  The coalescing daemon's first target
+    runs are 64 KiB aligned (the contiguous bit with a 4 KiB granule;
+    AMD's Zen cores also coalesce small aligned runs of 4 KiB entries
+    in the TLB), then 2 MiB; 32 MiB (16 times 2 MiB under the
+    contiguous bit) and 1 GiB later.
   - *Links*: breaking the oldest reservation is the cheap first answer
     to fragmentation, before K14's relocation and contiguous
     allocation ([K14](#phase-3--developer-platform-and-buses)), which
