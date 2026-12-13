@@ -114,6 +114,11 @@ pages and source files for its subject; the section 9 manual pages
   Safe Operating System", OSDI 2020 — fault isolation by language
   safety: the conditions for a domain to fail cleanly, and the cost of
   crossing and restarting.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Bhat, van der Kouwe, Bos and Giuffrida, "FIRestarter: Practical
+  Software Crash Recovery with Targeted Library-level Fault Injection",
+  DSN 2021 — recovery through a program's own error paths, and fault
+  injection to make those paths trustworthy.
+  [Testing](Testing#every-failed-attach-once-planned-aibsd).
 - Huang et al., "SoK: Understanding the Attack Surface in Device Driver
   Isolation Frameworks", arXiv 2412.16754, 2024 — what crosses the
   boundary: shared fields, unchecked driver writes, unbalanced

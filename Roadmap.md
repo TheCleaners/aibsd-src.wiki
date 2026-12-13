@@ -1755,7 +1755,10 @@ its own plan page when it starts.
   ([Backlog](Backlog#netbsd-core-changes), core change 97).  In order:
   the ledger (plain C, first), which is the object tracking of Nooks
   without its isolation (Swift, Bershad and Levy, SOSP 2003,
-  "Improving the Reliability of Commodity Operating Systems"); then a
+  "Improving the Reliability of Commodity Operating Systems"), with
+  every failed-attach path driven once by fault injection at its
+  wrappers ([Testing](Testing#every-failed-attach-once-planned-aibsd),
+  core change 98); then a
   restartable driver instance, detached and attached again after a
   fault, after shadow drivers, which record the kernel's requests to
   a driver and replay them to the restarted instance so its clients

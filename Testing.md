@@ -331,6 +331,29 @@ The tests build against the DRM uapi
 headers in `dist/include/uapi` (with `-D__user=` and two stand-in
 Linux headers in `tests/dev/drm/uapi`), not libdrm.
 
+### Every failed attach, once (planned, aiBSD)
+
+A driver's failed-attach paths are its least-run code: each runs only
+when one particular acquisition fails.  With the per-device resource
+ledger (core change 97) and fault injection at its acquisition
+wrappers (core change 98), a campaign drives each of them
+mechanically:
+
+1. For one device, fail its N-th resource acquisition during attach,
+   for N = 1, 2, ... until attach succeeds.
+2. After each failed attach, the device's ledger must be empty:
+   nothing leaked.
+3. A plain attach must then succeed.
+
+Recovery that reuses a program's existing error paths is only as good
+as those paths, and they are the least-run code, so a fault-injection
+campaign that drives each of them is what makes them trustworthy
+(Bhat, van der Kouwe, Bos and Giuffrida, DSN 2021, "FIRestarter").
+Rollback machinery (transactional memory, undo logs) does not carry
+over to drivers, whose state includes DMA and the device's own; for
+them restart takes its place: release through the ledger, attach
+again ([Roadmap H1](Roadmap#phase-3--developer-platform-and-buses)).
+
 ## Rump pitfalls
 
 Things that are true of a rump kernel and not of the real one; each
