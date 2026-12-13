@@ -88,8 +88,17 @@ would wait for itself; asserted), nor before the reclaimer has started
 there could not act as a barrier against concurrent callers).  A rump
 kernel without threads has no grace periods at all,
 `pserialize_perform()` included, and does not start the reclaimer.
-`vmstat -e` counts the batches, the callbacks and the largest batch
-(group `pserialize`).
+`vmstat -e` counts the batches and the callbacks (group
+`pserialize`).  Each batch's size goes to the SDT probe
+`sdt:kernel:pserialize:defer-batch` (`arg0`: the callbacks in the
+batch), whose distribution dtrace(1) gives:
+
+```
+dtrace -n 'sdt:kernel:pserialize:defer-batch { @ = quantize(arg0); }'
+```
+
+A maximum hides the tail, and the distribution of batch sizes is what
+a back-pressure decision needs.
 
 Two models check the protocol
 ([Models of kernel protocols](Models-of-kernel-protocols)):

@@ -426,6 +426,19 @@ can make a test fail or hang:
   (batches run without their grace period, through a `DIAGNOSTIC`-only
   hook), and the test requires both to be caught
   (`tests/modules/t_pszdefer`).
+- **Drive an API from every calling context it documents.**  A stress
+  test of an interface that may be called from several contexts calls
+  it from each of them, counts the calls per context, and fails a run
+  that missed one: a context the scheduling never reached is not
+  tested, however long the run (`psz_tester` defers from thread
+  context, from inside a read section and from a softint, and reports
+  `ctx=thread/section/softint`).
+- **A sysctl handler that runs for seconds drops the sysctl tree
+  lock.**  A sysctl write holds the tree lock as writer, so a long
+  handler stalls every sysctl on the system.  It releases the lock
+  around the long part with `sysctl_unlock()` and takes it back with
+  `sysctl_relock()`, as the buffer cache's sysctl in `vfs_bio.c` does,
+  and refuses a second run while one is going (`EBUSY`).
 - **Make sure the threads overlap.**  A writer that finishes in 13 ms
   while readers sleep a 10 ms tick tests little; let writers run until
   every reader has done a minimum number of passes (with a cap).
