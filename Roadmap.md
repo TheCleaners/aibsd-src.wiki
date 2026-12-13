@@ -1775,7 +1775,14 @@ its own plan page when it starts.
   the step needs domains multiplexed or drivers grouped by trust,
   decided when it starts (Lim et al., 2024, "Securing Monolithic
   Kernels using Compartmentalization", arXiv 2404.08716, surveys the
-  designs).
+  designs).  Containing a buggy driver's faults is the first goal; a boundary
+  against a malicious driver also needs the kernel side to treat
+  everything the driver writes into shared objects as untrusted
+  input, copied in and then checked, with check and use atomic, which
+  no existing isolation framework enforces, and with 46 to about 2000
+  fields shared per driver only glue generated from a declared
+  interface scales (Huang et al., 2024, "SoK: Understanding the Attack
+  Surface in Device Driver Isolation Frameworks", arXiv 2412.16754).
 
   **A driver instance has failed cleanly** when (a) every thread inside
   it is unwound to the driver's entry point and its caller gets an

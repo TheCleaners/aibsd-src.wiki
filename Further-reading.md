@@ -114,6 +114,10 @@ pages and source files for its subject; the section 9 manual pages
   Safe Operating System", OSDI 2020 — fault isolation by language
   safety: the conditions for a domain to fail cleanly, and the cost of
   crossing and restarting.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
+- Huang et al., "SoK: Understanding the Attack Surface in Device Driver
+  Isolation Frameworks", arXiv 2412.16754, 2024 — what crosses the
+  boundary: shared fields, unchecked driver writes, unbalanced
+  resources and lock state.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
 - Lim et al., "Securing Monolithic Kernels using Compartmentalization",
   arXiv 2404.08716, 2024 — a survey of fault-isolating sandboxes
   against safeboxes.  [Roadmap H1](Roadmap#phase-3--developer-platform-and-buses).
