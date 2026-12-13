@@ -21,7 +21,11 @@ The check before pushing is a fully automated run.  A script builds
 the distribution, the test kernel and a live image.  The image's
 `rc.local` runs the requested test directories when a trigger file
 exists.  It prints the results between marker lines on the serial
-console and powers the machine off.  The script writes the image over
+console and powers the machine off.  The image is built with
+`MKKYUA=yes`, and kyua runs the test programs in parallel
+([Testing](Testing#running-tests-kyua-and-atf-run)); every case that
+fails is then run again alone, so a failure that shows only beside
+other tests is told apart from one that fails by itself.  The script writes the image over
 the disk of a **dedicated, disposable** VM and boots it.  It then cuts
 the results out of the serial log.  It refuses any VM that is not
 marked disposable, so a VM used for interactive work is never wiped.
@@ -55,8 +59,9 @@ built from the tree, with sshd and a root key.  After that:
 - **Modules** go to `/stand/<machine>/<osrelease>/modules/<name>/`,
   over the old ones; keep the old file next to it if it may be needed.
 - **Test programs and libraries** are copied with `scp` and run over
-  `ssh`.  `atf-run | atf-report` runs a whole directory (the image has
-  no kyua), and `./t_prog case` runs one case.  The results come back
+  `ssh`.  `kyua test` (on an image built with `MKKYUA=yes`) or
+  `atf-run | atf-report` runs a whole directory, and `./t_prog case`
+  runs one case.  The results come back
   as text on the host, so a script can check them without anyone
   watching a console.
 

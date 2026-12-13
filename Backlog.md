@@ -413,6 +413,27 @@ The CTF tools are illumos's, with a BTF-based merge
 - **Leak checks** for driver load/unload cycles: pool counters
   (`vmstat -m`) are too noisy with per-CPU caches; a kernel with
   allocation tracking would give a definite answer.
+- **kyua's own test suite** is not built: `external/bsd/kyua` builds
+  the program, its manual pages, configuration and data files, but
+  none of kyua's tests ([Testing](Testing#running-tests-kyua-and-atf-run)).
+  Revisit when kyua is next updated.
+- **`t_popcount` with a timeout of an hour**: its long cases set
+  `timeout` to 3600 instead of 0, because kyua 0.15 takes 0 as zero
+  seconds, not as "no limit" as atf-run does.  Revert to 0 once kyua
+  treats 0 as unlimited; revisit when kyua is next updated.
+- **`t_poll:pollclosedself_*` flake**: NetBSD PR kern/57659, close(2)
+  of a descriptor does not wake a poll(2) on it in another thread.
+  The cases expect the hang (they end on `SIGALRM`), so they fail
+  when the closing thread wins the race, which parallel runs make
+  likelier.  The fix is in the kernel: close wakes the pollers of the
+  descriptor it closes.  Revisit when that lands; the cases then
+  expect a wakeup.
+- **`t_ptrace_wait4:x86_cve_2018_8897` failed once in a parallel run**:
+  the child got `SIGSEGV` before its first stop; it did not recur in
+  800 runs, alone or 16 at a time.  The child's `mmap` of the fixed
+  page at `0x5000` is not checked, so a failed mapping shows only as
+  the fault that follows.  Watch for it in CI; checking the `mmap` is
+  the first step if it recurs.
 
 ## Graphics userland
 

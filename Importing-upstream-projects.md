@@ -476,6 +476,18 @@ Makefile, named `<directory>_<name>`, that `#include`s the upstream
 file by its path from the source root.  A `.s` source cannot be
 wrapped (it is not preprocessed), which the emitter reports.
 
+**Sources in subdirectories.**  `SRCS` may name a file in a
+subdirectory of the source directory (`SRCS+= main.cpp cli/main.cpp`,
+as kyua's Makefile does).  Its object keeps the path
+(`cli/main.o`): `bsd.prog.mk` and `bsd.lib.mk` create the object
+directory's subdirectories while reading the Makefile (when the object
+directory is not the source directory), the compile rules name the
+object with `-o ${.TARGET}`, and `bsd.dep.mk` passes `-MT cli/main.o`
+to mkdep so that each object's dependencies stay its own.  Per-file
+flags are still looked up by the file's base name
+(`COPTS.${.IMPSRC:T}`), so `COPTS.main.cpp` applies to both sources
+above.
+
 **Quoting.**  Some upstream flags hold shell syntax:
 `-DTABLE="/usr/share/x"` must reach the compiler with its quotes.  make
 passes a variable's text to the shell after expanding it, so the
