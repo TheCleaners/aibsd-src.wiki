@@ -711,7 +711,10 @@ Where it is done:
 - **aarch64**: `_pmap_enter` before it stores the entry, and
   `_pmap_remove`, `pmap_page_remove` and `pmap_remove_all` after the
   TLB entries are gone (`uncached_syncs` among the pmap's event
-  counters).
+  counters).  The `PMAP_MI` configuration, which uses the shared
+  `uvm/pmap` pmap below, provides that pmap's hooks, cleaning through
+  the direct map (counted as "uncached RAM cleaned"), so both aarch64
+  pmaps clean.
 - **The shared `uvm/pmap` pmap** (riscv, and the ports built on it):
   two machine-dependent hooks, `pmap_md_pte_uncached_ram_p(pte)` (does
   this entry map RAM other than write-back?) and
@@ -749,7 +752,12 @@ any other write-back mapping of the page.  A write through one makes
 a dirty line that nothing cleans before it is written back.  Nothing
 checks this yet ([Backlog](Backlog#netbsd-core-changes), core change
 99).  `tests/modules/t_uncached` checks both directions on real caches
-([Testing](Testing#ram-through-uncached-mappings)).
+([Testing](Testing#ram-through-uncached-mappings)).  On an aarch64
+board it shows both aarch64 pmaps' cleans to matter: a kernel without
+them fails every case, with them all pass.  The `PMAP_MI` run is also
+the shared `uvm/pmap` call sites, which riscv uses, working on real
+caches; riscv's own cache instructions are not yet shown on hardware
+([Backlog](Backlog#netbsd-core-changes), core change 105).
 
 Older arm32 MMUs do not clean, and their `pmap_enter` ignores the
 cache modes, so a managed page is never mapped uncached on request

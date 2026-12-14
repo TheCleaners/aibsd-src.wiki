@@ -386,7 +386,7 @@ modules are loaded into, promises (`modmap_tester`):
 Each check fails on a variant built to break it: a tester that never
 frees the memory reads the pattern back and reports it, and one that
 checks `kernel_map` instead of `module_map` reports a reach far beyond
-a call's.
+a call's; both variants were shown failing on an aarch64 board.
 
 ## Rump pitfalls
 
