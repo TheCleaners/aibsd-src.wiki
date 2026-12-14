@@ -43,7 +43,10 @@ also builds the test kernel configuration a second time with clang
 (`HAVE_LLVM=yes`), CTF included; that step is build-only -- the image
 still boots the GCC kernel -- so a clang compile or CTF-conversion
 break is caught before a push, a clang-only run-time fault is not
-([Backlog](Backlog#testing)).
+([Backlog](Backlog#testing)).  The build includes X (the xsrc tree
+with `build.sh -x`): the destination directory's `METALOG` carries the
+X entries, and the set-list check (`checkflist`) needs them.  A build
+with `MKLLVM=yes` is part of the run as well.
 
 ## The dev VM: install once, then copy
 

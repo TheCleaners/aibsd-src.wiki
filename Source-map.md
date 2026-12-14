@@ -169,7 +169,7 @@ marked **(gotcha)** caused a bug or a wasted hour.
   `MKSTRIPSYM`, else `-X`), `PIE_CFLAGS`; `bsd.lib.mk` adds
   `PIE_CFLAGS` to every library object with `MKPIE`.
 - **`share/mk/bsd.own.mk`, `HAVE_LIBGCC_EH`** — `no` with LLVM, on
-  earm, x86_64 and i386: libc carries the unwinder, LLVM's libunwind
+  earm, x86_64, i386 and aarch64: libc carries the unwinder, LLVM's libunwind
   where `external/apache2/llvm/libunwind/<arch>.mk` exists
   (`lib/libc/unwind/Makefile.inc`, chosen in `lib/libc/Makefile` per
   library architecture), `sys/lib/libunwind` elsewhere.

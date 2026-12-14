@@ -32,7 +32,16 @@ argument and environment strings: where the program's headers are
 (`AT_BASE`), the program's entry (`AT_ENTRY`), the page size, the real
 and effective user and group IDs (the effective ones from the file's
 set-ID bits), the hardware capability words and, for an absolute path,
-the program's name (`AT_SUN_EXECNAME`).  The vector itself and its
+the program's name (`AT_SUN_EXECNAME`).  The program is recorded by
+its own path, with symbolic links resolved: after the lookup
+`check_exec` takes the executable's path from the name cache, as
+`fexecve` does, so `p_path`, `KERN_PROC_PATHNAME`, `/proc/self/exe`
+and `AT_SUN_EXECNAME` name the real file, and `$ORIGIN` expands to its
+directory, not the directory of a link it was run through (aiBSD).
+The command name stays the name the program was run by; emulated
+processes keep the path as given; and when the name cache cannot give
+the path, the given one stays, counted by the "exec real path
+unresolved" event counter.  The vector itself and its
 CPU-feature entries have their own chapter:
 [The auxiliary vector](The-auxiliary-vector-and-CPU-features).
 

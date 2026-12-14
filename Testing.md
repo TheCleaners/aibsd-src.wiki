@@ -496,6 +496,13 @@ can make a test fail or hang:
   around the long part with `sysctl_unlock()` and takes it back with
   `sysctl_relock()`, as the buffer cache's sysctl in `vfs_bio.c` does,
   and refuses a second run while one is going (`EBUSY`).
+- **Wait for a state, never sleep for a time.**  A test that needs
+  another thread to be at a certain point waits until it is there,
+  not for a time that usually suffices: sleeps end at their time now,
+  not at the next tick, so a "short sleep" may be no wait at all under
+  load.  `t_poll` closes the polled descriptor only once the polling
+  LWP is asleep with wait message `poll`, read through `KERN_LWP`
+  (`l_stat`, `l_wmesg`), with a cap of a few seconds.
 - **Make sure the threads overlap.**  A writer that finishes in 13 ms
   while readers sleep a 10 ms tick tests little; let writers run until
   every reader has done a minimum number of passes (with a cap).

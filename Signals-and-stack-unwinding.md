@@ -335,8 +335,8 @@ carry state that another's `_Unwind_Resume` does not know.
 
 Where it lives depends on `HAVE_LIBGCC_EH` (`share/mk/bsd.own.mk`).
 With `yes`, GCC's `libgcc_s` and `libgcc_eh` carry it.  With `no`,
-libc carries it, for both compilers' programs.  On x86_64 and i386,
-`HAVE_LIBGCC_EH` is `no`, and libc compiles in **LLVM's libunwind**
+libc carries it, for both compilers' programs.  On x86_64, i386 and
+aarch64, `HAVE_LIBGCC_EH` is `no`, and libc compiles in **LLVM's libunwind**
 (`lib/libc/unwind/Makefile.inc`):
 
 - the source list is `external/apache2/llvm/libunwind/<arch>.mk`,
@@ -347,8 +347,11 @@ libc carries it, for both compilers' programs.  On x86_64 and i386,
 - the unwinders for other targets are left out (ARM EHABI, Windows
   SEH, setjmp/longjmp unwinding, WebAssembly);
 - the interfaces libunwind exports (`_Unwind_*`, `unw_*`,
-  `__register_frame*`) become libc's; everything else is compiled
-  hidden;
+  `__register_frame*`) become libc's, and so do its four dynamic
+  registration functions, `__unw_add_dynamic_fde`,
+  `__unw_remove_dynamic_fde` and the `_eh_frame_section` pair, given
+  default visibility by `lib/libc/unwind/unwind_exports.h` (aiBSD);
+  everything else is compiled hidden;
 - clang's driver links no `libgcc` on NetBSD, and expects exactly this.
 
 On the other architectures without `libgcc_eh`, libc compiles NetBSD's
@@ -362,6 +365,22 @@ its own (`LIBCXXABI_USE_LLVM_UNWINDER=OFF`), `libexecinfo`'s
 the sanitizer runtimes call it too.  [C++ runtime
 libraries](Cxx-runtime-libraries#three-layers) explains how the
 unwinder sits under the C++ ABI library and libc++.
+
+**Code compiled at run time.**  A JIT's code has no `.eh_frame` in
+any loaded object, so its unwind tables must be registered with the
+unwinder, or an exception thrown through it ends the program.  Two
+conventions exist for `__register_frame`: LLVM's libunwind takes one
+FDE per call, libgcc a whole `.eh_frame` section.  libc's
+`__register_frame` follows LLVM's.  LLVM's ORC JIT (clang-repl, any
+ORC user) chooses at configure time: if `__unw_add_dynamic_fde` is
+found, it registers its tables one FDE at a time, otherwise it assumes
+libgcc and passes the section.  Because libc exports that function,
+LLVM's target configuration sets `HAVE_UNW_ADD_DYNAMIC_FDE`, and
+exceptions thrown in JIT-compiled code unwind
+(`tests/lib/libc/misc/t_unwind_dynamic` registers and removes an FDE
+and a section and looks them up with `_Unwind_Find_FDE`).  A
+third-party JIT that passes a whole section to `__register_frame` is
+not served ([Backlog](Backlog#netbsd-core-changes), core change 112).
 
 ## C++ exceptions
 

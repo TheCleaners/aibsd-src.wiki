@@ -478,9 +478,17 @@ time clocks stay on ticks.  The pthread waits (`_lwp_park`),
   fires the timer -- queueing it for `ptimer_intr`, a `SOFTINT_CLOCK`
   soft interrupt that posts the signal, or waking the `timerfd` --
   then computes the next value from the precise time and counts
-  overruns.  `ITIMER_VIRTUAL` and `ITIMER_PROF` count CPU time and are
-  decremented by `ptimer_tick()` from each hardclock, so their
-  resolution is the tick.
+  overruns.  `ITIMER_VIRTUAL` and `ITIMER_PROF`, and the
+  `CLOCK_VIRTUAL` and `CLOCK_PROF` timers, count CPU time and are
+  charged a tick at a time by `ptimer_tick()` from each hardclock, so
+  their resolution is the tick.  Their interval may still be shorter
+  than a tick (down to the floor below): `itimer_decr()` counts each
+  further expiration within the tick as an overrun, as a real timer's
+  callout does, and reloads the timer with what is left of the
+  interval.  So a CPU-time timer delivers at most one signal per tick,
+  and `timer_getoverrun(2)` reports the rest, capped at
+  `DELAYTIMER_MAX` (32) ([Backlog](Backlog#netbsd-core-changes), core
+  change 113).
 - **kqueue's `EVFILT_TIMER`** (`kern_event.c`): a time callout per
   knote; each expiry is computed from the previous one plus the period
   (`filt_timerexpire()`), so a periodic timer does not drift, and
