@@ -819,9 +819,13 @@ modules and gives probes that need no rebuild:
   the return instruction in the function, in bytes, and `arg1` the
   value returned, on every port, aarch64 included.  At a return that
   is a tail call (a branch out of the function), `arg1` is the
-  callee's first argument, not a value returned.  On aarch64 a
-  function whose prologue is not a pre-indexed `stp` has no probes
-  ([Backlog](Backlog#netbsd-core-changes), core change 102);
+  callee's first argument, not a value returned.  On aarch64 fbt
+  finds a function's entry at its first frame instruction, either
+  `stp x29, x30, [sp, #-N]!` or `sub sp, sp, #N` (the form of frames
+  too big for the `stp`'s offset), and `dtrace_invop_start()` emulates
+  either one; a return probe sits on each `ret` and on each forward
+  branch that leaves the function, found by its target, counted in
+  instructions;
 - **sdt**, statically defined probes placed in the source with
   `SDT_PROBE_DEFINE` (locks in `sys/kern/kern_lock.c`, softints in
   `kern_softint.c`, every kmem cache in `subr_kmem.c`, and
