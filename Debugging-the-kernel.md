@@ -821,11 +821,16 @@ modules and gives probes that need no rebuild:
   is a tail call (a branch out of the function), `arg1` is the
   callee's first argument, not a value returned.  On aarch64 fbt
   finds a function's entry at its first frame instruction, either
-  `stp x29, x30, [sp, #-N]!` or `sub sp, sp, #N` (the form of frames
-  too big for the `stp`'s offset), and `dtrace_invop_start()` emulates
-  either one; a return probe sits on each `ret` and on each forward
-  branch that leaves the function, found by its target, counted in
-  instructions;
+  `stp x29, x30, [sp, #-N]!` or, for frames too big for the `stp`'s
+  offset, `sub sp, sp, #N` -- the latter only when
+  `stp x29, x30, [sp, #M]` followed at once by `add x29, sp, #M` comes
+  within 16 instructions after it, the frame record of a C function
+  (the kernel is built with frame pointers).  `dtrace_invop_start()`
+  emulates either one.  The exception vectors and trap paths (names
+  starting with `el0` or `el1`) and `cpu_switchto` get no probes,
+  which `t_dtrace:fbt_unsafe` checks.  A return probe sits on each
+  `ret` and on each forward branch that leaves the function, found by
+  its target, counted in instructions;
 - **sdt**, statically defined probes placed in the source with
   `SDT_PROBE_DEFINE` (locks in `sys/kern/kern_lock.c`, softints in
   `kern_softint.c`, every kmem cache in `subr_kmem.c`, and
