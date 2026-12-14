@@ -2648,10 +2648,12 @@ groundwork with.
   [input and seats](Plan-input-and-seats#design)).
 - Whether D-Bus and the Wayland stack live in base or in pkgsrc, and
   likewise for Flang, MLIR and GCC's other front ends.
-- Which optional parts of C23 come in, and when: Annex K
-  (bounds-checking interfaces), decimal floating point, and the
-  functions on the interchange and extended floating types; all stay
-  out for now ([T2](Plan-Toolchain-and-C-library#open-questions)).
+- Which optional parts of C23 come in, and when: decimal floating
+  point and the functions on the interchange and extended floating
+  types stay out for now
+  ([T2](Plan-Toolchain-and-C-library#open-questions)); Annex K is
+  deferred past T2 ([Backlog](Backlog#netbsd-core-changes), core
+  change 117).
 - How far to follow upstream LLVM and GCC: each point release of the
   current series is followed (LLVM 23.x); open is when to move to the
   next major (on its first release, or on its first point release),

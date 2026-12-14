@@ -26,8 +26,9 @@ first-class.  Rust in user space is allowed.
 The baseline is what **both** GCC 16 or later and LLVM 23 or later
 implement.  Nothing new is written for the older compilers.
 
-- **Kernel C** is `-std=c23` once the switch to LLVM 23 and GCC 16
-  lands: `typeof`, `constexpr`, `auto`, `nullptr`, standard attributes.
+- **Kernel C** is C23 (`CSTD=gnu23`, the GNU dialect, as for
+  userland) once the switch to LLVM 23 and GCC 16 lands
+  ([Plan Toolchain and C library](Plan-Toolchain-and-C-library#c23-in-base)): `typeof`, `constexpr`, `auto`, `nullptr`, standard attributes.
   The `cleanup` attribute gives lock guards in plain C, as Linux's
   `guard()` does.
 - **Kernel C++**, if the experiment below is adopted, is `-std=c++23`

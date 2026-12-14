@@ -106,6 +106,23 @@ only when `MKLLVM` or `MKLLVMRT` is on.  `MKLLVMRT`'s default follows
 `build.sh -x` build then builds it first.  Pass `-x`, `PRESET=desktop`
 or `-V MKLLVMRT=yes` to the tools build that should include it.
 
+## The C standard, and one ABI for both compilers
+
+`CSTD` sets the C standard of base's own code, kernel and userland:
+`bsd.own.mk` defaults it to `gnu11`, and `bsd.sys.mk` and
+`sys/conf/Makefile.kern.inc` pass it as `-std=${CSTD}`.  A build of
+base as C23 is `-V CSTD=gnu23`.  Imports built from generated
+Makefiles (LLVM, Mesa) keep the standard their upstream asks for.  What
+still breaks under C23, and the plan to fix it, is in
+[Plan Toolchain and C library](Plan-Toolchain-and-C-library#c23-in-base).
+
+Base builds with GCC or clang, so its headers must describe the same
+ABI under both.  Where the compilers' predefined macros disagree, the
+system's choice wins: `int_fast8_t` and `int_fast16_t` are `int` on
+amd64, i386, aarch64, armv7 and riscv64 under either compiler
+(`sys/common_int_fast.h`;
+[why](Plan-Toolchain-and-C-library#one-abi-whichever-compiler-builds)).
+
 ## Known noise
 
 `ld: bootx64.efi.so.tmp: error: PHDR segment not covered by LOAD
