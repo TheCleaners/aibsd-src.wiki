@@ -756,7 +756,17 @@ checks this yet ([Backlog](Backlog#netbsd-core-changes), core change
 board it shows both aarch64 pmaps' cleans to matter: a kernel without
 them fails every case, with them all pass.  The `PMAP_MI` run is also
 the shared `uvm/pmap` call sites, which riscv uses, working on real
-caches; riscv's own cache instructions are not yet shown on hardware
+caches.  The arm32 clean is shown the same way, with an ARMv7 kernel
+on a Cortex-A72 board in AArch32 mode: with the clean every case
+passes and the "uncached RAM pages cleaned" counter rises; with
+`l2pte_uncached_ram_p()` forced to false every case fails in both
+directions -- the uncached mapping reads stale RAM instead of what was
+stored through the cacheable view before it was entered, and the
+cacheable view reads stale lines instead of what was stored through
+the uncached mapping after it was removed.  That run exercises the
+direct-map path only.  Not yet shown on hardware: arm32's `cdst`
+window and outer-cache platforms, ARMv5 and older, and riscv's cache
+instructions and Svpbmt
 ([Backlog](Backlog#netbsd-core-changes), core change 105).
 
 Older arm32 MMUs do not clean, and their `pmap_enter` ignores the
