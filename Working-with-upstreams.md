@@ -57,9 +57,13 @@ Imported code (`dist/` directories) is kept pristine where possible.
 How an import is made, and how its build files are generated from
 upstream's build system, is in
 [Importing upstream projects](Importing-upstream-projects).
-Where it must change, the change is made in place and written as the
-code it would be upstream, so NetBSD or the original project could take
-it unchanged:
+Projects imported with `tools/import` (Linux DRM, LLVM and
+compiler-rt, Mesa) never change `dist/`: their local changes are glue
+outside it
+([Importing upstream projects](Importing-upstream-projects#local-changes-glue-outside-dist)).
+In the other imports, a change that must be made is made in place.
+Either way it is written as the code it would be upstream, so NetBSD
+or the original project could take it unchanged:
 
 - **No labels.**  Comments say what the code does and why, never who
   changed it: no `aiBSD:` tags (NetBSD does not label its own code
@@ -69,11 +73,12 @@ it unchanged:
   unconditional, not hidden behind an `#ifdef`.
 - **One commit per change**, its message saying what and why.
 
-Which changes are local is recorded outside the code:
-`git log -- <dir>/dist` lists them, and the import's `README.aibsd`
-names the import's version and summarizes what differs and why.  To
-see the whole difference, diff `dist/` against the imported commit the
-README names.
+Which changes are local is recorded outside the code: the import's
+`README.aibsd` names the import's version and summarizes what differs
+and why.  For an import changed in place, `git log -- <dir>/dist`
+lists the changes, and a diff of `dist/` against the imported commit
+the README names shows them whole; for a `tools/import` project the
+glue files are the whole difference.
 
 A local change to imported code that depends on an interface only this
 tree has (a libc function, an auxiliary vector entry) stays local until

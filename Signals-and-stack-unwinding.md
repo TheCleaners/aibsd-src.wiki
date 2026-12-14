@@ -368,19 +368,32 @@ unwinder sits under the C++ ABI library and libc++.
 
 **Code compiled at run time.**  A JIT's code has no `.eh_frame` in
 any loaded object, so its unwind tables must be registered with the
-unwinder, or an exception thrown through it ends the program.  Two
-conventions exist for `__register_frame`: LLVM's libunwind takes one
-FDE per call, libgcc a whole `.eh_frame` section.  libc's
-`__register_frame` follows LLVM's.  LLVM's ORC JIT (clang-repl, any
-ORC user) chooses at configure time: if `__unw_add_dynamic_fde` is
-found, it registers its tables one FDE at a time, otherwise it assumes
-libgcc and passes the section.  Because libc exports that function,
-LLVM's target configuration sets `HAVE_UNW_ADD_DYNAMIC_FDE`, and
-exceptions thrown in JIT-compiled code unwind
-(`tests/lib/libc/misc/t_unwind_dynamic` registers and removes an FDE
-and a section and looks them up with `_Unwind_Find_FDE`).  A
-third-party JIT that passes a whole section to `__register_frame` is
-not served ([Backlog](Backlog#netbsd-core-changes), core change 112).
+unwinder, or an exception thrown through it ends the program.
+`__register_frame` has two conventions: one FDE per call (macOS, and
+LLVM's JIT), or a whole `.eh_frame` section ending in a zero length
+word (libgcc's, which JITs written for Linux use).  Both of libc's
+unwinders take both (aiBSD), and the first record says which was
+passed: a section starts with a CIE, whose CIE id is 0, or is empty,
+while an FDE's CIE pointer is never 0.  For LLVM's libunwind this is
+glue in libc, outside the pristine sources: `unwind_exports.h` renames
+upstream's `__unw_add_dynamic_fde` to a hidden function, and libc's
+exported one (`lib/libc/unwind/unwind_register.c`) hands a section to
+`__unw_add_dynamic_eh_frame_section` and one FDE to upstream's.
+Both key the registration on the address passed, so
+`__deregister_frame` removes either unchanged.  NetBSD's older
+unwinder (`sys/lib/libunwind`) walks a section's FDEs itself.
+FreeBSD's local libunwind change instead always walks from the
+address given, so a caller registering one FDE at a time registers
+quadratically many entries.
+
+LLVM's ORC JIT (clang-repl, any ORC user) chooses its convention at
+configure time: if `__unw_add_dynamic_fde` is found, it registers its
+tables one FDE at a time, otherwise it assumes libgcc and passes the
+section.  Because libc exports that function, LLVM's target
+configuration sets `HAVE_UNW_ADD_DYNAMIC_FDE`, and exceptions thrown
+in JIT-compiled code unwind.  `tests/lib/libc/misc/t_unwind_dynamic`
+registers and removes an FDE and a section, through
+`__register_frame` too, and looks them up with `_Unwind_Find_FDE`.
 
 ## C++ exceptions
 

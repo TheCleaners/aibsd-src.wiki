@@ -65,11 +65,38 @@ the file describes how to read the project's build (for DRM, the
 
 `dist/` is byte-identical to the tag `import.conf` names.  Every file
 is upstream's blob, so its git object id is upstream's.  Nothing local
-goes there.  What NetBSD needs is done, in order of preference, in
-compatibility code, in glue outside `dist/`, or in a *replacement*: a
-file outside `dist/` that the build lists in place of the upstream one,
-with a comment saying why.  A replacement that only needs to adjust
-around the upstream file `#include`s it and is called a wrapper.
+goes there ([below](#local-changes-glue-outside-dist)).
+
+### Local changes: glue outside `dist/`
+
+Every project imported this way (Linux DRM, LLVM and compiler-rt,
+Mesa) keeps its local changes out of `dist/`.  What the system needs
+is done, in order of preference:
+
+1. **In compatibility code** beneath upstream's, which upstream's code
+   calls as it would call its own system's (for DRM, the
+   [Linux compatibility layer](Linux-compatibility-layer)).
+2. **In glue**: files of the tree's own outside `dist/`, wired into the
+   build by its hand-written part.  For the generated library builds
+   that is the `Makefile.inc` beside the generated Makefiles, which
+   adds glue sources to a generated library or puts a `-D` on one
+   upstream file so that a call it makes reaches a glue function.
+   compiler-rt's `__libc_thr_*` interceptors and its static-asan
+   destructor, Mesa's `compat/gallivm_libm.cpp` and libc's
+   `unwind_register.c` around LLVM's libunwind are glue.
+3. **In a replacement**, as a last resort: a file outside `dist/` that
+   the build lists in place of the upstream one, with a comment saying
+   why.  A copy goes stale silently: the next import changes the
+   original, the copy keeps the old code, and nothing reports it.  A
+   replacement that only needs to adjust around the upstream file
+   `#include`s it, so it follows each import, and is called a wrapper.
+
+The rule is what keeps an import cheap: merges of the vendor branch
+stay free of conflicts, because `dist/` holds no local edits for them
+to meet; `vendor verify` passes, so any difference it reports is a
+mistake; and the diff between two vendor tags is upstream's change
+alone.  The import's `README.aibsd` lists its glue and why each piece
+exists.
 
 ### The vendor branch
 

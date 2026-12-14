@@ -325,24 +325,35 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    which find the wrapper's link directory where clang expects its
    own tree; the installed `/usr/lib/llvm-23/bin/clang` gives the
    right paths.  lld: 3,191 pass, 8 fail, all artefacts of the
-   harness.  compiler-rt: 2,146 pass, 110 fail, 4 time out, 1,455 are
+   harness.  compiler-rt: 2,148 pass, 108 fail, 4 time out, 1,455 are
    unsupported.  The core gaps compiler-rt exposed, fixed:
    `pthread_create` accepted a stack size near `SIZE_MAX` (stack and
    guard, rounded up to pages, summed to zero, and `mmap` of zero
    bytes with `MAP_ANON` succeeds, so the thread started on a stack
    nobody had mapped for it) and now fails with `EINVAL`; the
-   sanitizers intercept `__libc_thr_join` and `__libc_thr_detach`,
-   the names `<pthread.h>` turns `pthread_join` and `pthread_detach`
-   into, so tsan sees joins (its failures 118 to 24: every joined
-   thread had been reported as leaked) and asan and lsan see thread
-   exits; and asan linked statically keeps the main thread registered
-   through `exit()`.  There it holds per-thread state in a C++
-   `thread_local` object, whose destructor `exit()` runs before the
-   atexit handlers, so lsan's exit-time check had already lost the
-   main thread's stack and TLS as roots and reported what only they
-   reached as leaked (libFuzzer's failures 64 to 22).  compiler-rt's
-   `dist/` is the pristine import with local changes as commits on
-   top, listed in `sys/external/bsd/compiler_rt/README.aibsd`.  Open:
+   sanitizers intercept `__libc_thr_create`, `__libc_thr_join` and
+   `__libc_thr_detach`, the names `<pthread.h>` gives
+   `pthread_create`, `pthread_join` and `pthread_detach`, so tsan sees
+   joins (its failures 118 to 24: every joined thread had been
+   reported as leaked) and asan and lsan see thread exits; and asan
+   linked statically keeps the main thread registered through
+   `exit()`.  There it holds per-thread state in a C++ `thread_local`
+   object, whose destructor `exit()` runs before the atexit handlers,
+   so lsan's exit-time check had already lost the main thread's stack
+   and TLS as roots and reported what only they reached as leaked
+   (libFuzzer's failures 64 to 22).  Both fixes are glue in
+   `external/bsd/compiler_rt`, outside the pristine `dist/`
+   ([Importing upstream projects](Importing-upstream-projects#local-changes-glue-outside-dist)),
+   added to the generated runtime builds by the hand-written
+   `x86_64/Makefile.inc` and each compiled with the flags of the
+   upstream file it extends: `libc_thr_interceptors.cpp` forwards the
+   three `__libc_thr_*` names to the runtime's own `pthread_*`
+   interceptors; `asan_static_tsd.cpp` is static asan's TSD
+   destructor, hooked in by compiling `asan_rtl.cpp` with
+   `-DPlatformTSDDtor=NetBSDStaticTSDDtor`, and keeps the main thread
+   registered, as a pthread key would (`exit()` runs no TSD
+   destructors).  `sys/external/bsd/compiler_rt/README.aibsd` lists
+   them.  Open:
    the remaining failures ([Backlog](Backlog#testing)), static ubsan
    programs, which hang at start, and GCC's libsanitizer, which has
    the same `__libc_thr_*` gap ([Backlog](Backlog#build-tooling)),
@@ -352,15 +363,20 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    correctly.  gallivm compiles shaders with MCJIT, and where LLVM
    lowers an intrinsic to a library call (`sinf` and `cosf` for the
    16-bit floats of mediump GLSL, `floorf` and its kin without
-   SSE4.1), MCJIT looked the function up among the process's global
-   symbols.  libm need not be there: a program that does not use it
-   has it only as a dependency of libgallium, which glvnd loads with
-   `RTLD_LOCAL`, and the shader called a null pointer.  gallivm's
-   memory manager now resolves these functions to the ones libgallium
-   is linked with before it looks in the process (a local change in
-   xsrc's Mesa); `tests/lib/mesa/t_llvmpipe` draws with mediump `sin`
-   and `cos` from a program without libm, on EGL's surfaceless
-   platform.
+   SSE4.1), MCJIT's lookup ends in LLVM's process symbol search, which
+   uses the `dlopen(NULL)` handle.  libm need not be visible there: a
+   program that does not use it has it only as a dependency of
+   libgallium, which glvnd loads with `RTLD_LOCAL`, and the shader
+   then calls a null pointer.  xsrc's
+   `external/mit/mesa/compat/gallivm_libm.cpp`, glue built into
+   libgallium by each architecture's `Makefile.inc`, registers the
+   libm functions shaders may call with that search
+   (`sys::DynamicLibrary::AddSymbol`) when libgallium is loaded;
+   registered symbols are looked at first.
+   `tests/lib/mesa/t_llvmpipe` draws with mediump `sin` and `cos` from
+   a program without libm, on EGL's surfaceless platform; on current
+   x86_64 hardware its shaders no longer reach a libm call, so it
+   lacks a failing variant ([Backlog](Backlog#testing)).
    Built for x86_64 and i386 from one merged tree (`MKLLVM` and
    `MKLLVMRT` behave the same on both); its set entries are in the
    machine-independent lists.  Mesa 21.3 and 19 no longer use LLVM
