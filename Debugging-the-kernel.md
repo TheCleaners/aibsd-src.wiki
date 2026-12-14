@@ -816,8 +816,12 @@ modules and gives probes that need no rebuild:
 
 - **fbt**, function boundary tracing: a probe on every kernel
   function's entry and return.  At `:return`, `arg0` is the offset of
-  the return instruction in the function and `arg1` the value
-  returned, on every port, aarch64 included;
+  the return instruction in the function, in bytes, and `arg1` the
+  value returned, on every port, aarch64 included.  At a return that
+  is a tail call (a branch out of the function), `arg1` is the
+  callee's first argument, not a value returned.  On aarch64 a
+  function whose prologue is not a pre-indexed `stp` has no probes
+  ([Backlog](Backlog#netbsd-core-changes), core change 102);
 - **sdt**, statically defined probes placed in the source with
   `SDT_PROBE_DEFINE` (locks in `sys/kern/kern_lock.c`, softints in
   `kern_softint.c`, every kmem cache in `subr_kmem.c`, and
