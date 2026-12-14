@@ -265,6 +265,21 @@ table, which the boot loader hands over).  Three rules follow.
   the `ldr` (`R_AARCH64_LD64_GOT_LO12_NC`) becomes an `add` of its low
   twelve bits.  A symbol that did not resolve cannot be relaxed (it
   would need a GOT entry holding zero) and fails the load.
+- **Calls must reach the kernel.**  On riscv64 module code calls the
+  kernel through `auipc`+`jalr` pairs (`R_RISCV_CALL`), which reach
+  +-2 GiB, so modules are not allocated from `kernel_map`, which spans
+  far more.  `module_map` is a 512 MiB window at the start of the
+  kernel's virtual address space, set up by `cpu_startup` before
+  `kernel_map`, inside the root page-table entry that maps the kernel:
+  every pmap copies that entry when it is created, so page tables made
+  later for modules are seen in every address space, and a
+  compile-time and a boot-time check keep the window inside it.
+  Faults in the window are resolved against `module_map`, so a stale
+  access to an unloaded module's memory is an error, not a fresh zero
+  page.  `kobj_reloc` refuses a `R_RISCV_CALL`, `R_RISCV_CALL_PLT` or
+  `R_RISCV_PCREL_HI20` offset outside the `auipc` reach (with the
+  `+0x800` rounding of the high and low pair) instead of patching in a
+  wrapped value (aiBSD).
 - **CTF is made per object.**  Each object is converted
   (`COMPILE_CTFCONVERT` in `sys/conf/Makefile.kern.inc`) and the
   results merged over the linked kernel (`SYSTEM_CTFMERGE`) or module

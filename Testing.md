@@ -354,6 +354,22 @@ over to drivers, whose state includes DMA and the device's own; for
 them restart takes its place: release through the ledger, attach
 again ([Roadmap H1](Roadmap#phase-3--developer-platform-and-buses)).
 
+### RAM through uncached mappings
+
+`tests/modules/t_uncached` loads the `uncached_tester` module and
+runs one case per way of mapping a fresh page uncached:
+`pmap_kenter_pa` and `pmap_enter`, each non-cacheable and
+write-combining, and `pmap_page_protect` of a write-combining mapping.
+Each case checks both directions, reported on its own: data written
+through a cacheable view before the uncached mapping is read back
+through it, and data written through the uncached mapping is read back
+through the cacheable view after the mapping is removed, with stale
+lines loaded in that view beforehand.  It needs root and skips when
+the module cannot be loaded.  On an aarch64 board with the pmap's
+clean disabled every case fails in both directions
+([Memory and DMA](Memory-and-DMA#uncached-mappings-of-ram-aibsd)).
+Under emulation the caches are coherent, so it cannot fail there.
+
 ## Rump pitfalls
 
 Things that are true of a rump kernel and not of the real one; each

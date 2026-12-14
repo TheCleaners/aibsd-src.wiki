@@ -115,14 +115,16 @@ loader's choice, `SegmentsZeroed` for the caller's segment storage,
 `SyncAtMap` for `(attrs & DMA_ATTR_SKIP_CPU_SYNC) == 0`); a second
 configuration checks the old loader with a caller that zeroes its
 segments.  Where the pmap cleans a page when it enters an uncached
-mapping of it (`CleanAtEnter`, the aarch64 pmap), the program may
-write at any time once its mapping is entered; where it does not (arm32,
-riscv), `FreshPage_mapfirst.cfg` keeps the requirement that the
-program writes only after the buffer was mapped for the device
+mapping of it (`CleanAtEnter`: aarch64, arm32 with ARMv6/v7 MMUs,
+riscv), the program may write at any time once its mapping is
+entered; where it does not (older arm32 MMUs),
+`FreshPage_mapfirst.cfg` keeps the requirement that the program
+writes only after the buffer was mapped for the device
 (`WriteAfterMap`).  Assumed, not checked: while the page is mapped
-uncached, no cacheable alias of it is written.  `MANIFEST` ties it to
-both raw loaders, arm's and riscv's, and to the aarch64 pmap's
-clean.  It is written in TLA+ directly: there is one thread, and
+uncached, no cacheable alias of it is written.  The clean after an
+uncached entry is removed is not a step of the model; `t_uncached`
+checks it on hardware.  `MANIFEST` ties it to both raw loaders, arm's
+and riscv's, and to each pmap's clean.  It is written in TLA+ directly: there is one thread, and
 the cache.
 
 **What SysctlNode shows.**  Threads each add a child to one parent,

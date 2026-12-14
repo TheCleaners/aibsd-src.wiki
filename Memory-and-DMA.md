@@ -684,24 +684,62 @@ whatever the device reads next from those lines.
 `tests/models/dma/FreshPage.tla` models it
 ([Models of kernel protocols](Models-of-kernel-protocols)).
 
-### Mixed cacheability on aarch64 (aiBSD)
+### Uncached mappings of RAM (aiBSD)
 
 A page of RAM mapped non-cacheable, write-combining or as device
-memory (`PMAP_NOCACHE`, `PMAP_WRITE_COMBINE`, `PMAP_DEV`) keeps a
-write-back alias in the direct map.  The aarch64 pmap keeps the two
-from fighting:
+memory (`PMAP_NOCACHE`, `PMAP_WRITE_COMBINE`, `PMAP_DEV`) is reached
+around the caches, while the direct map, or any cacheable mapping,
+still reaches it through them.  Dirty lines from before the uncached
+mapping could be written back over data stored through it, and lines
+left after it could hide that data from cached reads.  The rule, the
+same on aarch64, arm32 with ARMv6/v7 MMUs (`ARM_MMU_EXTENDED`) and
+riscv:
 
-- it cleans and invalidates the page to the point of coherency before
-  it stores an entry that maps it other than write-back
-  (`_pmap_enter`), so no dirty line of the zero-fill is left to be
-  written back later;
-- it cleans the page again when such an entry is removed, after the
-  entry's TLB entries are gone (`_pmap_remove`, `pmap_page_remove`,
-  `pmap_remove_all`), so that cached reads after it, the page daemon's
-  among them, find no stale lines loaded meanwhile;
+- the page is cleaned and invalidated to the point of coherency
+  before its uncached entry is stored, so no dirty line of the
+  zero-fill is left to be written back later;
+- it is cleaned again once a removed uncached entry has no TLB entry
+  left, so that cached reads after it, the page daemon's among them,
+  find no stale lines loaded meanwhile;
 - a remap goes break, invalidate, clean, make: the old entry is
   cleared, its TLB entries invalidated, the page cleaned, the new
-  entry stored.
+  entry stored;
+- a page that stays uncached across a change of entry needs nothing.
+
+Where it is done:
+
+- **aarch64**: `_pmap_enter` before it stores the entry, and
+  `_pmap_remove`, `pmap_page_remove` and `pmap_remove_all` after the
+  TLB entries are gone (`uncached_syncs` among the pmap's event
+  counters).
+- **The shared `uvm/pmap` pmap** (riscv, and the ports built on it):
+  two machine-dependent hooks, `pmap_md_pte_uncached_ram_p(pte)` (does
+  this entry map RAM other than write-back?) and
+  `pmap_md_sync_uncached_ram(pa)` (clean and invalidate the page),
+  no-ops by default, called from `pmap_enter`, `pmap_kenter_pa` and the
+  removal paths.  `pmap_enter` breaks the entry and invalidates the TLB
+  whenever the same page changes cacheability, in either direction.
+- **arm32 with ARMv6/v7 MMUs**: `l2pte_uncached_ram_p` and
+  `pmap_sync_uncached_ram` clean through the direct map, or, where the
+  page is not direct-mapped, through the per-CPU `cdst` window, the
+  outer cache included; `pmap_enter`, `pmap_remove`,
+  `pmap_page_remove`, `pmap_kenter_pa` and `pmap_kremove` call them
+  around uncached entries.  `pmap_enter` honours the machine-independent
+  cache modes (`PMAP_NOCACHE`, `PMAP_NOCACHE_OVR`,
+  `PMAP_WRITE_COMBINE`) for managed pages.  These modes are an
+  enumeration, not a set of bits: they are decoded with a `switch` on
+  `flags & PMAP_CACHE_MASK`, never by testing single bits.
+- **riscv**: the cache operations come from the hart's ISA extensions,
+  read from the device tree (`riscv,isa-extensions`, else the older
+  `riscv,isa` string), which every hart must carry.  Zicbom provides
+  `cpu_dcache_wb_range`, `cpu_dcache_inv_range` and
+  `cpu_dcache_wbinv_range` with the `cbo` instructions and the device
+  tree's block size, and with them `bus_dma` does real cache
+  maintenance.  Svpbmt maps `PMAP_NOCACHE` and `PMAP_WRITE_COMBINE`
+  requests non-cacheable (NC) and `PMAP_DEV` as I/O, but RAM is mapped
+  non-cacheable only when cache-block operations exist to clean it;
+  without them it stays cacheable.  The boot line of `cpu0` reports the
+  memory types and cache operations in use.
 
 With that, a program may write a buffer through its uncached mapping
 before the buffer is mapped for a device, or when it never is (vgem's
@@ -710,16 +748,17 @@ cacheable alias of it may be written** -- neither the direct map nor
 any other write-back mapping of the page.  A write through one makes
 a dirty line that nothing cleans before it is written back.  Nothing
 checks this yet ([Backlog](Backlog#netbsd-core-changes), core change
-99).  The pmap counts these cleans (`uncached_syncs` among its event
-counters).
+99).  `tests/modules/t_uncached` checks both directions on real caches
+([Testing](Testing#ram-through-uncached-mappings)).
 
-The arm32 and riscv pmaps do not clean.  There, **the program writes
-only after the buffer was mapped for the device** -- the order of a
-driver that takes a buffer's table once at creation and keeps it for
-the buffer's lifetime.  A driver that maps for the device lazily,
-after the program has written, is outside it: the sync at that point
-would write the cached zeros over the program's data
-([Backlog](Backlog#netbsd-core-changes), core change 100).
+Older arm32 MMUs do not clean, and their `pmap_enter` ignores the
+cache modes, so a managed page is never mapped uncached on request
+there.  Where a pmap does not clean, **the program writes only after
+the buffer was mapped for the device** -- the order of a driver that
+takes a buffer's table once at creation and keeps it for the buffer's
+lifetime; a driver that maps for the device lazily, after the program
+has written, would have the sync write the cached zeros over the
+program's data.
 
 **How to tell.**  A device that reads wrong memory only for freshly
 created buffers, at random, while long-lived buffers work, points at
