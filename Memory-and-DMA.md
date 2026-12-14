@@ -680,20 +680,46 @@ and drops those cache lines.  If that sync is skipped:
    writes them back -- over the new data.
 
 The damage is random in place and delayed in time, and lands in
-whatever the device reads next from those lines.  Nothing else cleans
-the cache on the way: the aarch64 pmap does not clean it when it
-enters an uncached mapping of a managed page, so the DMA sync is the
-only place this happens.  `tests/models/dma/FreshPage.tla` models it
+whatever the device reads next from those lines.
+`tests/models/dma/FreshPage.tla` models it
 ([Models of kernel protocols](Models-of-kernel-protocols)).
 
-The model, and the drivers it fits, assume that **the program writes
+### Mixed cacheability on aarch64 (aiBSD)
+
+A page of RAM mapped non-cacheable, write-combining or as device
+memory (`PMAP_NOCACHE`, `PMAP_WRITE_COMBINE`, `PMAP_DEV`) keeps a
+write-back alias in the direct map.  The aarch64 pmap keeps the two
+from fighting:
+
+- it cleans and invalidates the page to the point of coherency before
+  it stores an entry that maps it other than write-back
+  (`_pmap_enter`), so no dirty line of the zero-fill is left to be
+  written back later;
+- it cleans the page again when such an entry is removed, after the
+  entry's TLB entries are gone (`_pmap_remove`, `pmap_page_remove`,
+  `pmap_remove_all`), so that cached reads after it, the page daemon's
+  among them, find no stale lines loaded meanwhile;
+- a remap goes break, invalidate, clean, make: the old entry is
+  cleared, its TLB entries invalidated, the page cleaned, the new
+  entry stored.
+
+With that, a program may write a buffer through its uncached mapping
+before the buffer is mapped for a device, or when it never is (vgem's
+buffers).  The precondition: **while a page is mapped uncached, no
+cacheable alias of it may be written** -- neither the direct map nor
+any other write-back mapping of the page.  A write through one makes
+a dirty line that nothing cleans before it is written back.  Nothing
+checks this yet ([Backlog](Backlog#netbsd-core-changes), core change
+99).  The pmap counts these cleans (`uncached_syncs` among its event
+counters).
+
+The arm32 and riscv pmaps do not clean.  There, **the program writes
 only after the buffer was mapped for the device** -- the order of a
 driver that takes a buffer's table once at creation and keeps it for
 the buffer's lifetime.  A driver that maps for the device lazily,
 after the program has written, is outside it: the sync at that point
-would write the cached zeros over the program's data, so the cache
-must be cleaned before the uncached mapping is entered
-([Backlog](Backlog#netbsd-core-changes)).
+would write the cached zeros over the program's data
+([Backlog](Backlog#netbsd-core-changes), core change 100).
 
 **How to tell.**  A device that reads wrong memory only for freshly
 created buffers, at random, while long-lived buffers work, points at

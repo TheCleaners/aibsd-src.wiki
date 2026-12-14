@@ -114,9 +114,15 @@ name the code expressions they stand for (`TrustCallerFlag` for the
 loader's choice, `SegmentsZeroed` for the caller's segment storage,
 `SyncAtMap` for `(attrs & DMA_ATTR_SKIP_CPU_SYNC) == 0`); a second
 configuration checks the old loader with a caller that zeroes its
-segments.  It assumes the program writes only after the buffer was
-mapped for the device.  `MANIFEST` ties it to both raw loaders, arm's
-and riscv's.  It is written in TLA+ directly: there is one thread, and
+segments.  Where the pmap cleans a page when it enters an uncached
+mapping of it (`CleanAtEnter`, the aarch64 pmap), the program may
+write at any time once its mapping is entered; where it does not (arm32,
+riscv), `FreshPage_mapfirst.cfg` keeps the requirement that the
+program writes only after the buffer was mapped for the device
+(`WriteAfterMap`).  Assumed, not checked: while the page is mapped
+uncached, no cacheable alias of it is written.  `MANIFEST` ties it to
+both raw loaders, arm's and riscv's, and to the aarch64 pmap's
+clean.  It is written in TLA+ directly: there is one thread, and
 the cache.
 
 **What SysctlNode shows.**  Threads each add a child to one parent,

@@ -815,8 +815,9 @@ With `options KDTRACE_HOOKS` (in `GENERIC`), dtrace(1) loads its
 modules and gives probes that need no rebuild:
 
 - **fbt**, function boundary tracing: a probe on every kernel
-  function's entry and return.  At `:return`, `arg1` is the return
-  value;
+  function's entry and return.  At `:return`, `arg0` is the offset of
+  the return instruction in the function and `arg1` the value
+  returned, on every port, aarch64 included;
 - **sdt**, statically defined probes placed in the source with
   `SDT_PROBE_DEFINE` (locks in `sys/kern/kern_lock.c`, softints in
   `kern_softint.c`, every kmem cache in `subr_kmem.c`, and
