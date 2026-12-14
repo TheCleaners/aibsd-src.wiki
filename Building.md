@@ -370,4 +370,5 @@ hardware.
 
 - [Plan kernel languages](Plan-kernel-languages) — T8: C23, a C++23 subset and the Rust policy for kernel code.
 - [Plan LLVM 23](Plan-LLVM-23) — T1: LLVM 23 imported pristine, with build files generated from CMake.
+- [Plan Toolchain and C library](Plan-Toolchain-and-C-library) — T2: libc's C23 and POSIX 2024 additions, then GCC 16, binutils and gdb imported pristine, and base's C moved to C23.
 - [Plan Toolchain detected functions](Plan-Toolchain-detected-functions) — C2a: what LLVM's and GCC's configure probes find in libc.

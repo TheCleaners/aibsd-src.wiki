@@ -54,10 +54,10 @@ updated as milestones land.
 
 | Area | State |
 |---|---|
-| GNU toolchain | GCC 14.4 (16.x current), binutils 2.46, gdb 17.1: maintained, partly mechanized (`mknative-gcc`) |
-| LLVM | 23 on trunk (T1): imported pristine, built from generated Makefiles (one tree merged for x86_64 and i386); clang, lld, `libLLVM.so`, libunwind in libc, libc++ on libc++abi, the sanitizers, under `/usr/lib/llvm-23`.  Open: the target suites; no lldb yet |
+| GNU toolchain | GCC 14.4 (16.x current), binutils 2.46, gdb 17.1: maintained, partly mechanized (`mknative-gcc`), NetBSD's changes made in place; GCC 16.2, binutils 2.47 and gdb 18.1 imported pristine replace them in [T2](Plan-Toolchain-and-C-library) |
+| LLVM | 23 on trunk (T1): imported pristine, built from generated Makefiles (one tree merged for x86_64 and i386); clang, lld, `libLLVM.so`, libunwind in libc, libc++ on libc++abi, the sanitizers, under `/usr/lib/llvm-23`.  clang's, lld's and compiler-rt's suites run on the target; compiler-rt's remaining failures are classified in T2; no lldb yet |
 | Userland imports | current (OpenSSL 3, OpenSSH 10, SQLite, xz, zstd, libarchive, unbound, ACPICA) |
-| libc | robust and process-shared mutexes, condition variables, rwlocks and barriers on futexes, and the POSIX 2024 clock waits (C1); `uselocale` (C2a); still missing C23 headers and functions and several common Linux names (C2) |
+| libc | robust and process-shared mutexes, condition variables, rwlocks and barriers on futexes, and the POSIX 2024 clock waits (C1); `uselocale` (C2a); still missing about 150 C23 libm functions, `<stdbit.h>` and `<stdckdint.h>`, C23's other additions, POSIX 2024's (`setresuid`, `_Fork`, `sig2str`, `posix_getdents`, `O_CLOFORK`, ...) and several common Linux names; `_POSIX_VERSION` 200112L.  Closed in lockstep with GCC 16 ([T2](Plan-Toolchain-and-C-library)) |
 | libm | mostly under 1 ulp, several 1–3 ulp; x87 `acos` loses up to 2^18 ulp near 1 (reported) |
 | Locale data | old; differs from what current software expects |
 | Kernel: CPU | AVX-512, SMAP, x2APIC, microcode; not AMX, CET, PKU (memory protection keys), LA57, hybrid cores |
@@ -414,8 +414,10 @@ The order follows from a few hard dependencies:
 - Mesa's **LLVM drivers** (radeonsi, RADV, llvmpipe) need a current
   LLVM; its **virtio drivers** (virgl for GL, venus for Vulkan) need no
   LLVM.  So Mesa starts on virtio-gpu, in a VM, while LLVM is updated.
-- A current **LLVM's runtimes** need the **libc** gaps closed: the futex
-  foundation, clock-selectable waits, C23 additions.
+- The compilers' **runtime libraries** need the **libc** gaps closed
+  before they are configured: the futex foundation and clock-selectable
+  waits (C1, for LLVM 23), then C23's and POSIX 2024's additions, which
+  is why T2 changes libc and the compilers in lockstep.
 - **Wayland** needs **evdev** in the kernel (for libinput), a **seat
   manager**, **D-Bus**, and udev-style **device events** in user space.
 - **USB4 and Thunderbolt** need an **IOMMU** for DMA isolation; so does
@@ -544,7 +546,9 @@ its own plan page when it starts.
   **Conformance**: musl's libc-test (MIT) and the Open POSIX Test
   Suite (GPL, run as an external tool, not imported) against libc and
   libpthread in the VM; their failures, classified, are the measured
-  gap list for C1 and C2.  Both stop at POSIX 2008, so POSIX 2024 is
+  gap list for C1 and T2's library additions, and the run is T2's
+  gate: no version macro moves before it passes
+  ([plan](Plan-Toolchain-and-C-library)).  Both stop at POSIX 2008, so POSIX 2024 is
   measured by our own: a header check for the 2024 headers in
   libc-test's style (offered back to libc-test), and ATF tests per new
   function from the standard's text, with FreeBSD's tests where the
@@ -562,23 +566,8 @@ its own plan page when it starts.
   Kbuild, CMake and meson, one make emitter) with a component model —
   components, dependencies, presets — used by every large import
   ([plan](Plan-Import-machinery)).
-- **C2 Library additions** (the rest; it continues alongside T1 and
-  T2), plain C that any compiler builds: C23
-  (`strfrom*`, `free_sized`, missing libm functions from FreeBSD's
-  libm; LLVM libc's correctly rounded math comes with T1), POSIX 2024
-  (`posix_getdents`, `sig2str`, `secure_getenv`, `uselocale`,
-  `getlocalename_l`), common Linux names as thin wrappers (`getauxval`,
-  `explicit_bzero`, `close_range`, `gettid`, `sched_getcpu`,
-  `copy_file_range`, `malloc_usable_size`, `getopt_long_only`, which
-  FreeBSD and OpenBSD have and kmscube needs); `_POSIX_VERSION` raised
-  only as far as the conformance suites and the 2024 checks pass.  The
-  `acos` fix.
-
 ### Phase 1 — Toolchain and graphics in parallel
 
-- **C23 headers on compiler built-ins** (`<stdbit.h>`,
-  `<stdckdint.h>`): with T1 and T2, written once for GCC 16 and clang
-  23.  Nothing is written for the old compilers.
 - **T1 LLVM 23**, first in this phase (it replaces LLVM 13), needs C1
   and F1: generated glue; clang, lld, LLVM binutils,
   compiler-rt (one builtins library for both compilers), libunwind,
@@ -588,13 +577,31 @@ its own plan page when it starts.
   DTrace reads its types; i386 and aarch64 are not booted yet
   ([Backlog core change 32](Backlog#netbsd-core-changes))
   ([plan](Plan-LLVM-23)).
-- **T2 GCC 16**, as first-class as LLVM and alongside it: import
-  mechanized like the others, with the wider component set (libatomic,
-  libgccjit, OpenMP offload).  GCC 15 made C23 the default and GCC 16
-  C++20, so the work starts by making base's own code C23-clean: a
-  `-std=gnu23` build with the GCC 14 in the tree only finds the
-  fallout, the fixes are to base's code (and go upstream), and nothing
-  is written for GCC 14 itself.
+- **T2 Toolchain and C library, in lockstep**
+  ([plan](Plan-Toolchain-and-C-library)); the ids C2 (library
+  additions) and T2 (GCC 16) both name it, and it holds the C23
+  headers on compiler built-ins, T6's GCC side, the C23 move of base's
+  own C and what is left of T1 (classifying compiler-rt's remaining
+  failures).  The compilers' runtime libraries configure themselves by
+  probing libc, and a failed probe silently weakens them, so libc,
+  libm and the headers come first and land continuously, each addition
+  with tests: C23's missing functions (about 150 in libm, from LLVM
+  libc's correctly rounded implementations; `<stdbit.h>` and
+  `<stdckdint.h>` on the built-ins, written once for GCC 16 and clang
+  23), POSIX 2024's, and the common Linux names, from gap lists
+  generated from the specification texts against what libc exports.
+  Then GCC 16.2, binutils 2.47 and gdb 18.1, imported pristine like
+  the others (their NetBSD-local changes sorted into upstream, glue or
+  offers; the autoconf reader comes with them, proven on binutils
+  first), are configured once against that libc, and LLVM's runtime
+  configuration is regenerated, so libstdc++ and libc++ see the same
+  libc.  GCC installs under `/usr/lib/gcc-16` and registers with
+  alternatives(8); C, C++ and Fortran first.  Version macros
+  (`_POSIX_VERSION`, C23's header macros) move last, only as far as
+  F2's conformance run passes: that run is this item's gate.  Then
+  one switch: base's C to C23 (one `CSTD` setting for kernel and
+  userland; imported code keeps its upstream's standard), GCC 16 as
+  base's GCC, the old GCC, binutils and gdb trees removed.
 - **F3 Build system**, measured on T1's generated LLVM Makefiles
   against ninja on the same tree, then fixed in make and `bsd.*.mk`
   rather than around them in generated Makefiles (base may differ from
@@ -626,15 +633,16 @@ its own plan page when it starts.
   previous release's LLVM shared libraries stay in a compatibility set
   for a release or two.  Which compiler builds base stays `build.sh
   -c`'s choice, apart from all this.  The LLVM side starts in T1
-  (versioned install, registration); the tool and the GCC side with
-  T2.
+  (versioned install, registration); the GCC side is part of T2
+  ([plan](Plan-Toolchain-and-C-library)), and the tool comes with
+  whichever needs it first.
 - **T8 Kernel languages** ([plan](Plan-kernel-languages)): the
   standards baseline is what both GCC 16 and LLVM 23 implement, so the
   experiment needs a clang-built kernel with CTF first, its C++ type
   information riding on CTF.  That gate is met on amd64: the kernel
   builds with clang including CTF, and DTrace reads it
   ([Backlog](Backlog#netbsd-core-changes) core change 32).  Kernel
-  C moves to C23 with the switch to those compilers (`typeof`,
+  C moves to C23 with base's switch in T2 (`typeof`,
   `constexpr`, `nullptr`, the `cleanup` attribute for lock guards).
   Kernel C++ is an experiment first: C++23 minus a ban list
   (exceptions and RTTI except under rules of their own, modules,
@@ -1102,7 +1110,7 @@ its own plan page when it starts.
   Electron needs a Chromium port.
 - **T7 Language runtimes**: each major runtime built from source on
   aiBSD and its own test suite run, the failures sorted into gaps of
-  the core (fixed in the core, as C2 and T1 do), of the runtime's
+  the core (fixed in the core, as T1 and T2 do), of the runtime's
   NetBSD port (offered upstream) and of packaging.  Python, Node.js,
   Rust and Go first, as the most used and the ones T3's editors need;
   then Julia, which has no current pkgsrc package: it builds on its
@@ -2640,6 +2648,10 @@ groundwork with.
   [input and seats](Plan-input-and-seats#design)).
 - Whether D-Bus and the Wayland stack live in base or in pkgsrc, and
   likewise for Flang, MLIR and GCC's other front ends.
+- Which optional parts of C23 come in, and when: Annex K
+  (bounds-checking interfaces), decimal floating point, and the
+  functions on the interchange and extended floating types; all stay
+  out for now ([T2](Plan-Toolchain-and-C-library#open-questions)).
 - How far to follow upstream LLVM and GCC: each point release of the
   current series is followed (LLVM 23.x); open is when to move to the
   next major (on its first release, or on its first point release),

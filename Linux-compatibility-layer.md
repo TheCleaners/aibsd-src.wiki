@@ -126,6 +126,13 @@ one declaration line each comment documents), never code.  Check the
 SPDX tag first: MIT and dual-licensed files (most of DRM) and
 BSD-licensed code may be read normally.
 
+The GNU toolchain is the other side of the same boundary.  GCC,
+binutils and gdb are read and changed directly for work that stays
+GPL: their import, the glue around them, fixes offered upstream.
+BSD-licensed code (libc, the C startup files, the dynamic linker,
+libunwind) stays independent of them and is not derived from them
+([Plan Toolchain and C library](Plan-Toolchain-and-C-library#gpl-components)).
+
 ## Prior art: FreeBSD's LinuxKPI
 
 FreeBSD solves the same problem in `sys/compat/linuxkpi`, under

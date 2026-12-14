@@ -12,6 +12,7 @@ the chapter it will change.
 | [Futex foundation](Plan-Futex-foundation) | C1 | [Threads, processes and tasks](Threads-processes-and-tasks), [Atomic operations in userland](Atomic-operations-in-userland) |
 | [What the toolchains detect](Plan-Toolchain-detected-functions) | C2a | [Building](Building) |
 | [LLVM 23](Plan-LLVM-23) | T1 | [Building](Building) |
+| [Toolchain and C library, in lockstep](Plan-Toolchain-and-C-library) | T2 (with C2, T6's GCC side) | [Building](Building) |
 | [Kernel languages](Plan-kernel-languages) | T8 | [Building](Building) |
 | [Mesa 26](Plan-Mesa-26) | G1 | [The DRM integration](DRM-integration) |
 | [Files, mmap, memory and attach](Plan-files-mmap-memory-and-attach) | DRM bring-up | [The DRM integration](DRM-integration), [Memory and DMA](Memory-and-DMA) |

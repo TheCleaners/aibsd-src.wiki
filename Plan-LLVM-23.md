@@ -13,10 +13,12 @@ written by hand.
 
 **Status.**  LLVM 23 is on trunk: clang, lld, `libLLVM.so`, the
 runtimes and libc++ replace LLVM 13, installed under `/usr/lib/llvm-23`
-with `llvm-config`, the CMake packages and alternatives(8).  What
-remains continues on trunk: the clang, lld and sanitizer suites run on
-the target, and the steps that depend on Mesa 26 (the X server,
-retiring Mesa 21.3; [Plan-Mesa-26](Plan-Mesa-26)).  Further LLVM work
+with `llvm-config`, the CMake packages and alternatives(8).  The
+target suites have run (step 4); classifying compiler-rt's remaining
+failures continues in T2
+([Plan Toolchain and C library](Plan-Toolchain-and-C-library)), with
+the steps that depend on Mesa 26 (the X server, retiring Mesa 21.3;
+[Plan-Mesa-26](Plan-Mesa-26)) on trunk.  Further LLVM work
 is done on topic branches named `llvm-<topic>`, merged into trunk when
 done.
 
@@ -410,5 +412,8 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
 - Profiling (PGO, AutoFDO, BOLT: T4) and hardening (CFI, SafeStack,
   Scudo, GWP-ASan: T5).
 - C23 headers on compiler built-ins (`<stdbit.h>`, `<stdckdint.h>`),
-  written once for clang 23 and GCC 16, alongside T1 and T2.
+  written once for clang 23 and GCC 16, the classification of
+  compiler-rt's remaining failures, and the regeneration of the
+  runtime configuration against libc's additions: T2
+  ([Plan Toolchain and C library](Plan-Toolchain-and-C-library)).
 

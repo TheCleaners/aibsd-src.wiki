@@ -19,7 +19,8 @@ the compilers.
 - **GCC 16** (releases/gcc-16): libstdc++ and libgomp are configured
   natively on NetBSD, since a NetBSD build takes its settings from a
   native configure (the cross path is a short fixed list).  libatomic's
-  configure needs GCC 16 itself and is measured with T2.
+  configure needs GCC 16 itself and is measured with
+  [T2](Plan-Toolchain-and-C-library).
 
 The noise is left out: probes for other systems (Windows, IRIX,
 Solaris, Linux-only headers), documentation tools, and probes whose
@@ -35,7 +36,7 @@ answer is right for NetBSD (`dlsym` lives in libc, not `-ldl`).
 | `secure_getenv` | libstdc++, libgomp | falls back to plain `getenv` in set-id programs | `secure_getenv()` (POSIX 2024) |
 | `fwrite_unlocked` | libstdc++ | `std::print` and stream output take the lock per call | `fwrite_unlocked()` and its family, as FreeBSD has them |
 | `getauxval` / `elf_aux_info`, `<sys/auxv.h>`, `AT_HWCAP`/`AT_HWCAP2` | compiler-rt | aarch64: no LSE atomics detection, function multiversioning unimplemented, SME ABI routines not built | done: the kernel passes `AT_HWCAP`/`AT_HWCAP2` (x86 and aarch64); `elf_aux_info()` and `getauxval()` read them; see [The auxiliary vector](The-auxiliary-vector-and-CPU-features) |
-| `_XOPEN_VERSION` | libstdc++ (`realpath` probe) | `std::filesystem::canonical` without `realpath` | belongs to the version raise in C2: defined only as far as the conformance suites pass |
+| `_XOPEN_VERSION` | libstdc++ (`realpath` probe) | `std::filesystem::canonical` without `realpath` | belongs to the version raise in [T2](Plan-Toolchain-and-C-library#why-lockstep-and-the-order-inside-it): defined only as far as the conformance suites pass |
 
 Positive results worth keeping: the C1 clock waits
 (`pthread_cond_clockwait`, `pthread_mutex_clocklock`),
