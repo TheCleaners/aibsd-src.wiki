@@ -272,6 +272,37 @@ point 5).
   chroot there
   ([Backlog](Backlog#netbsd-core-changes), core change 88).
 
+## Testing a cross toolchain
+
+A toolchain built on another system is tested with its own upstream
+suites as cross compilers are: lit runs on the build host, and a
+remote-execution wrapper runs each tool and test program it starts on
+an aiBSD test machine that sees the same paths through a shared tree,
+so the command lines lit composes work unchanged.  The wrapper keeps
+three rules:
+
+- **Signals cross by name, not by number.**  The numbers differ
+  between systems (`SIGBUS` is 10 on NetBSD and 7 on Linux;
+  `SIGUSR1` and `SIGUSR2` are 30 and 31 against 10 and 12).  A signal
+  sent to the local side is forwarded as the remote signal of the
+  same name, and a remote program that dies by a signal makes the
+  local side die by the signal of that name, which is what lit's
+  checks (`not --crash`, exit statuses) look for.
+- **A remote watchdog ends each program shortly after lit's
+  timeout.**  lit kills a test that runs too long with `SIGKILL`,
+  which the local side cannot forward, and ssh's connection sharing
+  keeps the session's pipes open, so without the watchdog the remote
+  program runs on unseen.
+- **The test machine's clock is synchronised by NTP.**  Files are
+  written on one side and compared by modification time on the other:
+  a clang-scan-deps test of module validation decides by timestamps
+  whether a module is out of date.
+
+A failure that depends on the wrapper itself, such as a tool finding
+the wrapper's directory where it expects its own tree, is an artefact
+of the harness; the installed tool settles it
+([LLVM 23 plan](Plan-LLVM-23) step 4).
+
 ## Mixing toolchains
 
 A test machine running a kernel or modules from the other compiler

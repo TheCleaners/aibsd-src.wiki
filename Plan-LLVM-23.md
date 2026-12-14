@@ -267,8 +267,7 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    `-asan-force-dynamic-shadow`: 1 to 5 % faster than the fixed
    offset, against 1.5x to 2.9x for asan itself); msan's layout is compiled
    into the program and keeps ASLR off.  Open: CFI needs LTO, which
-   clang's NetBSD driver refuses (step 4); tsan reports a joined
-   thread as leaked; tsan wraps a shared object's atexit handlers in
+   clang's NetBSD driver refuses (step 4); tsan wraps a shared object's atexit handlers in
    its own function, so they still run at exit, not at dlclose; GCC's
    `-static-libasan` and `-static-libtsan` link no sanitizer runtime
    at all (its driver's specs, GCC 16's import); the 32-bit runtimes come with i386's
@@ -315,7 +314,53 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    one release keeps finding it by its versioned name and tree, the
    previous release's shared libraries stay in a compatibility set for
    a release or two, and pkgsrc can install other versions beside it.
-   Proof as in step 3, and lld's and clang's suites in the VM.
+   Proof as in step 3, and upstream's suites with the target clang
+   and lld.  *Done:* 23.1.7.  lit runs on the build host; every tool
+   and test program it starts runs on an aiBSD test machine through a
+   remote-execution wrapper, which sees the same paths through a
+   shared tree
+   ([Testing a cross toolchain](System-tests#testing-a-cross-toolchain)).
+   clang: 23,049 tests pass, 657 fail, most of them HLSL and DirectX
+   code generation tests and driver tests of the installed layout,
+   which find the wrapper's link directory where clang expects its
+   own tree; the installed `/usr/lib/llvm-23/bin/clang` gives the
+   right paths.  lld: 3,191 pass, 8 fail, all artefacts of the
+   harness.  compiler-rt: 2,146 pass, 110 fail, 4 time out, 1,455 are
+   unsupported.  The core gaps compiler-rt exposed, fixed:
+   `pthread_create` accepted a stack size near `SIZE_MAX` (stack and
+   guard, rounded up to pages, summed to zero, and `mmap` of zero
+   bytes with `MAP_ANON` succeeds, so the thread started on a stack
+   nobody had mapped for it) and now fails with `EINVAL`; the
+   sanitizers intercept `__libc_thr_join` and `__libc_thr_detach`,
+   the names `<pthread.h>` turns `pthread_join` and `pthread_detach`
+   into, so tsan sees joins (its failures 118 to 24: every joined
+   thread had been reported as leaked) and asan and lsan see thread
+   exits; and asan linked statically keeps the main thread registered
+   through `exit()`.  There it holds per-thread state in a C++
+   `thread_local` object, whose destructor `exit()` runs before the
+   atexit handlers, so lsan's exit-time check had already lost the
+   main thread's stack and TLS as roots and reported what only they
+   reached as leaked (libFuzzer's failures 64 to 22).  compiler-rt's
+   `dist/` is the pristine import with local changes as commits on
+   top, listed in `sys/external/bsd/compiler_rt/README.aibsd`.  Open:
+   the remaining failures ([Backlog](Backlog#testing)), static ubsan
+   programs, which hang at start, and GCC's libsanitizer, which has
+   the same `__libc_thr_*` gap ([Backlog](Backlog#build-tooling)),
+   and the zero-length mapping
+   ([core change 114](Backlog#netbsd-core-changes)).
+   Mesa 26 builds against `llvm-config` 23.1.7, and llvmpipe renders
+   correctly.  gallivm compiles shaders with MCJIT, and where LLVM
+   lowers an intrinsic to a library call (`sinf` and `cosf` for the
+   16-bit floats of mediump GLSL, `floorf` and its kin without
+   SSE4.1), MCJIT looked the function up among the process's global
+   symbols.  libm need not be there: a program that does not use it
+   has it only as a dependency of libgallium, which glvnd loads with
+   `RTLD_LOCAL`, and the shader called a null pointer.  gallivm's
+   memory manager now resolves these functions to the ones libgallium
+   is linked with before it looks in the process (a local change in
+   xsrc's Mesa); `tests/lib/mesa/t_llvmpipe` draws with mediump `sin`
+   and `cos` from a program without libm, on EGL's surfaceless
+   platform.
    Built for x86_64 and i386 from one merged tree (`MKLLVM` and
    `MKLLVMRT` behave the same on both); its set entries are in the
    machine-independent lists.  Mesa 21.3 and 19 no longer use LLVM
@@ -339,7 +384,7 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    before or better; LLVM 13 is removed (old directories, `tools/llvm*`,
    set-list entries made obsolete), and the netboot systems get the
    new toolchain with the new libc.  *Merged into trunk*; the target
-   suites (clang, lld, the sanitizers) continue there.
+   suites (clang, lld, compiler-rt) ran there (step 4).
 
 ## Not in T1
 

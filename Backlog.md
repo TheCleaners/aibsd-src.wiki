@@ -127,6 +127,9 @@ Numbered as in the [plan](Plan-files-mmap-memory-and-attach#core-changes-planned
 | 111 | arm32 MMUs older than ARMv6 ignore the machine-independent cache modes in `pmap_enter` and do no clean around uncached mappings ([Memory and DMA](Memory-and-DMA#uncached-mappings-of-ram-aibsd)) | a managed page is never mapped uncached on request there, so buffers meant to be write-combining are cached | GPU or DRM work on those MMUs |
 | 112 | libc's `__register_frame` takes a single FDE, LLVM's libunwind convention ([Signals and stack unwinding](Signals-and-stack-unwinding#the-unwinder)); it could also recognise a whole `.eh_frame` section, as libgcc-compatible unwinders do, or the convention could be documented | a third-party JIT that registers its code the libgcc way, a whole section per call, gets no unwind information, and an exception thrown through its code ends the program; LLVM's ORC registers one FDE at a time and is served | third-party JIT ports (LuaJIT, V8, Mono) arrive |
 | 113 | CPU-time timers charged at context switch: `ITIMER_VIRTUAL`, `ITIMER_PROF`, `CLOCK_VIRTUAL` and `CLOCK_PROF` are charged a tick at a time by `ptimer_tick()` ([Time, timers and scheduling](Time-timers-and-scheduling#user-timers)) | a CPU-time timer delivers at most one signal per tick and reports the rest as overruns; CPU time spent between ticks is charged to whoever runs at the tick | K9's tick on demand ([Roadmap K9](Roadmap#phase-1--toolchain-and-graphics-in-parallel)) |
+| 114 | `mmap` of length 0 with `MAP_ANON` fails with `EINVAL`, as POSIX requires, for programs built since ld.elf_so stopped making such mappings: exec keeps the OS-version note in `struct proc` (the exec package reads it as `ep_osversion` and drops it), and the check is gated on it, as FreeBSD gates its own (`P_OSREL_MAP_ANON`) | `sys_mmap` refuses length 0 only for file mappings; a zero-length anonymous mapping succeeds, so a size computation that wraps to zero goes unnoticed (`pthread_create` did, [LLVM 23 plan](Plan-LLVM-23) step 4) |  |
+| 115 | libm's `roundeven` and `roundevenf` (C23) | programs and test suites that use them do not link |  |
+| 116 | One SIGIO for a socket whose peer closes: the close now posts two, `POLL_OUT` then `POLL_IN`, which merge into one only if both are pending before delivery; Linux sends one with `POLL_HUP` for a closed `AF_LOCAL` peer.  The semantics are decided together with the open upstream work on SIGIO (PR kern/60782) | the `si_code` a program sees depends on timing: under load `t_sigio`'s closed-socket cases fail about 1 and 6 runs in 300 | PR kern/60782 is settled upstream |
 | 84 | Periodic timers rearmed at the pace their owner takes the expiries: a timer whose expiries are not read or acknowledged is not rearmed until they are, as Linux does for a POSIX timer whose signal is still queued | a periodic timer's interval is floored at `kern.timer_min_ns` (10 µs) instead, because a timer runs at its time now rather than at the next tick, and nothing else bounds how often its callout runs; a program that asks for a shorter interval gets the floor | a program needs intervals below the floor, or the slack policy ([plan](Plan-high-resolution-timers-and-realtime#design), layer 3) lands |
 
 ## CLOCK-Pro page replacement (experimental)
@@ -346,6 +349,8 @@ The CTF tools are illumos's, with a BTF-based merge
 | binutils and gdb without zstd | the tools build configures them `--with-zstd=no` (`tools/binutils/Makefile`, `tools/gdb/Makefile`), and the target `libbfd`'s `config.h` leaves `HAVE_ZSTD` undefined (`external/gpl3/binutils`, `external/gpl3/gdb`), although `tools/libzstd` and `external/bsd/zstd` are in the tree: `objdump`, `readelf`, `ld` and gdb cannot read or write zstd-compressed debug sections (`ELFCOMPRESS_ZSTD`, `--compress-debug-sections=zstd`) | link both against the in-tree zstd; revisit with the toolchain work ([Roadmap](Roadmap) T1/T2) |
 | `bootaa64.efi` does not link with binutils 2.46 | gnu-efi's `elf_aarch64_efi.lds` has no `PHDRS` command and places `.text` at address 0, so the program headers `ld` writes lie outside every loaded segment ("PHDR segment not covered by LOAD segment"; [The boot loader](The-boot-loader#link-scripts-an-elf-that-never-boots-as-elf)) | a link script that lists only loaded segments (gnu-efi's newer scripts, or a local copy beside `dist/`); revisit with the evbarm builds |
 | LLVM host tools, all or nothing | `tools/llvm` builds the whole generated host build (`external/apache2/llvm/host`: clang, lld, every target, the LLVM tools) whenever `MKLLVM` or `MKLLVMRT` is set, and with `EXTERNAL_TOOLCHAIN`; the LLVM 13 tools built only the tblgen programs for `MKLLVMRT`-only builds (Mesa's LLVM, no clang) and for external toolchains, so those builds now spend far longer and more disk in the tools stage ([LLVM 23 plan](Plan-LLVM-23) step 2) | build only what the build needs: the tblgen programs (and the libraries they link) when clang is not wanted, the full set with `MKLLVM`; the generated tree's `SUBDIR` levels allow a target list per case |
+| ubsan in static programs | a static program built with `-fsanitize=undefined` hangs at start: sanitizer_common looks up libc's functions with `dlsym`, which finds nothing in a static program, and the message reporting that failure deadlocks on the runtime's own lock.  An upstream compiler-rt bug | the runtime makes the system calls it needs directly in static programs, as it does on Linux and FreeBSD; the fix belongs upstream; revisit with the next compiler-rt import |
+| GCC's libsanitizer misses libc's thread names | `<pthread.h>` turns `pthread_join` and `pthread_detach` into `__libc_thr_join` and `__libc_thr_detach`; compiler-rt's sanitizers intercept those names ([LLVM 23 plan](Plan-LLVM-23) step 4), GCC's libsanitizer does not, so GCC's tsan reports joined threads as leaked and its asan and lsan lose thread exits | the same interceptors in GCC's libsanitizer; revisit at the GCC 16 import |
 
 ## Testing
 
@@ -521,6 +526,16 @@ The CTF tools are illumos's, with a BTF-based merge
   page at `0x5000` is not checked, so a failed mapping shows only as
   the fault that follows.  Watch for it in CI; checking the `mmap` is
   the first step if it recurs.
+- **compiler-rt's remaining failures are not classified**: of its
+  suites with the target clang ([LLVM 23 plan](Plan-LLVM-23) step 4),
+  110 tests fail (tsan 24, MSan 23, libFuzzer 22, asan 13, lsan 12,
+  profile 8, and others) and 4 time out.  Each is to be traced to a
+  core gap, a runtime bug or a test assumption, as libc++'s were.
+  Revisit before T1 is declared done.
+- **`t_ping:ping_of_death` times out under load**, about 2 runs in
+  30; the test is upstream's, unchanged.  The suspicion, not
+  confirmed: fragments lost on the shared rump bus.  Watch for it in
+  CI; confirming where the fragments go is the first step.
 
 ## Graphics userland
 
