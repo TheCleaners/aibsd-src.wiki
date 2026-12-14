@@ -763,10 +763,9 @@ passes and the "uncached RAM pages cleaned" counter rises; with
 directions -- the uncached mapping reads stale RAM instead of what was
 stored through the cacheable view before it was entered, and the
 cacheable view reads stale lines instead of what was stored through
-the uncached mapping after it was removed.  That run exercises the
-direct-map path only.  Not yet shown on hardware: arm32's `cdst`
-window and outer-cache platforms, ARMv5 and older, and riscv's cache
-instructions and Svpbmt
+the uncached mapping after it was removed.  Not yet shown on
+hardware: arm32 platforms with an outer cache controller, ARMv5 and
+older, and riscv's cache instructions and Svpbmt
 ([Backlog](Backlog#netbsd-core-changes), core change 105).
 
 Older arm32 MMUs do not clean, and their `pmap_enter` ignores the
