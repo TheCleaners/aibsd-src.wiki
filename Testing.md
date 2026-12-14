@@ -370,6 +370,24 @@ clean disabled every case fails in both directions
 ([Memory and DMA](Memory-and-DMA#uncached-mappings-of-ram-aibsd)).
 Under emulation the caches are coherent, so it cannot fail there.
 
+### The module window
+
+`tests/modules/t_modmap` checks what `module_map`, the address range
+modules are loaded into, promises (`modmap_tester`):
+
+- `stale_access`: memory allocated from `module_map`, written and
+  freed, is read back with `kcopy`; the read must fail with `EFAULT`
+  and leave nothing mapped, as a stale access to an unloaded module
+  must;
+- `window_reach`: all of `module_map` lies within direct-call reach of
+  kernel text (+-128 MiB on aarch64, +-2 GiB on riscv64 and x86_64),
+  so no load depends on where in the map it lands.
+
+Each check fails on a variant built to break it: a tester that never
+frees the memory reads the pattern back and reports it, and one that
+checks `kernel_map` instead of `module_map` reports a reach far beyond
+a call's.
+
 ## Rump pitfalls
 
 Things that are true of a rump kernel and not of the real one; each

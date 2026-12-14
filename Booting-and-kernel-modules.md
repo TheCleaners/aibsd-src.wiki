@@ -274,9 +274,12 @@ table, which the boot loader hands over).  Three rules follow.
   every pmap copies that entry when it is created, so page tables made
   later for modules are seen in every address space, and a
   compile-time and a boot-time check keep the window inside it.
-  Faults in the window are resolved against `module_map`, so a stale
-  access to an unloaded module's memory is an error, not a fresh zero
-  page.  `kobj_reloc` refuses a `R_RISCV_CALL`, `R_RISCV_CALL_PLT` or
+  A stale access to an unloaded module's memory faults: resolved
+  against `kernel_map`, the fault meets the entry `uvm_km_bootstrap`
+  reserves for the kernel image, which has neither object nor amap, so
+  `uvm_fault` fails it with `EFAULT`, on every port with such a window
+  (`tests/modules/t_modmap` checks this and the window's reach).
+  `kobj_reloc` refuses a `R_RISCV_CALL`, `R_RISCV_CALL_PLT` or
   `R_RISCV_PCREL_HI20` offset outside the `auipc` reach (with the
   `+0x800` rounding of the high and low pair) instead of patching in a
   wrapped value (aiBSD).
