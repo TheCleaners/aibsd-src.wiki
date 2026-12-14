@@ -588,25 +588,31 @@ the access is no longer poisoned.
 ### KCSAN: races by sampling
 
 A data race is two CPUs touching the same memory at the same time, at
-least one of them writing, and not both atomically.  KCSAN
+least one of them writing, and not both marked.  KCSAN
 (`sys/kern/subr_csan.c`) catches races by sampling.  Every
 instrumented access first compares itself against one *watch cell*
 per CPU.  One access in 1024 on each CPU (`KCSAN_NACCESSES`) is
 published in that CPU's cell, and the CPU then pauses for 10
 microseconds (`KCSAN_DELAY`).  If another CPU touches an overlapping
-address during the pause, and either access is a non-atomic write,
-`kcsan_report()` prints both sides:
+address during the pause, and the two accesses race, `kcsan_report()`
+prints both sides with a stack:
 
 ```
 CSan: Racy Access [Cpu1 Write Addr=0x... Size=4 PC=0x...<foo_intr>] [Cpu0 Read Addr=0x... Size=4 PC=0x...<foo_poll>]
 ```
 
 Since it samples, a race shows up only when it happens often enough.
-Run the workload for a while.  Accesses made through the atomic
-operations, including `atomic_load_relaxed()` and
-`atomic_store_relaxed()`, count as atomic.  Marking intended
-unsynchronized accesses that way is how code tells KCSAN, and the
-reader, that a race is deliberate.
+Run the workload for a while.
+
+**The race rule.**  Two accesses to one location, at least one of them
+a write, race unless both are marked.  Accesses made through the
+atomic operations, including `atomic_load_relaxed()` and
+`atomic_store_relaxed()`, are marked.  So a plain read against an
+atomic write is a race too: the compiler may tear, merge or re-load
+the plain read, and the reader must be marked, with
+`atomic_load_relaxed()` or stronger.  Marking intended unsynchronized
+accesses is how code tells KCSAN, and the reader, that a race is
+deliberate.  One exception is counted (aiBSD):
 
 A plain write does not race with a marked read when it is naturally
 aligned and at most a word wide: the reader has declared that it runs
@@ -619,7 +625,8 @@ size from `memcpy` or `memset` does not, since it may be done
 piecewise.  Plain reads, and any two writes, are still
 checked, so two CPUs updating one word without a common lock are still
 reported.  A read marked by mistake would hide a real race, so the
-exception is counted and can be switched off:
+exception is counted and can be switched off (`plain_writes_atomic`
+is 1 by default, 0 for strict):
 
 ```
 sysctl kern.kcsan.plain_write_skips       # conflicts suppressed so far
@@ -630,6 +637,52 @@ Runs use the default; a strict run, with the same load, comes at the
 close of each core step, and any pair it reports that the default run
 did not is a marked read whose reader is reviewed
 ([Backlog](Backlog#testing)).
+
+**Reports** (aiBSD).  Each pair of PCs is reported in full once, with
+its stack; after that its hits are counted, with a one-line
+`CSan: Racy Access again: ... N times` note at 2, 4, 8, ... hits.
+
+```
+sysctl -w kern.kcsan.dump_pairs=1   # list every pair with its count
+sysctl kern.kcsan.reports kern.kcsan.report_repeats kern.kcsan.unstable_cells
+sysctl -w kern.kcsan.report_once=0  # print every hit, record no pairs
+```
+
+The key that tells pairs apart keeps the low 32 bits of each PC, which
+name a PC only in the top 2 GB of the address space, where amd64 keeps
+kernel and module text; a PC outside that range is reported every
+time.  Another CPU's watch cell is copied word by word until two copies
+agree, since an interrupt during the copy can join the fields of two
+watches; a cell that does not settle within four tries is skipped and
+counted in `unstable_cells`, and an empty or half-set cell is skipped.
+
+**Failing variants** (aiBSD).  `sysctl -w kern.kcsan.selftest=1` checks
+the race decision on fixed pairs of accesses, each in both orders,
+against the verdict for the current mode.  It then checks the detector
+end to end through the real entry points, with a test watch (an
+atomic write to a private variable that every access scans while the
+test runs): a plain read and a plain store must hit it, a marked read
+and a read of the next word must not.  Hits on the test watch are
+counted, not printed, so the print path is not covered.
+`tests/kernel/t_kcsan` runs the self-test in both modes and skips on a
+kernel without KCSAN.
+
+**Marking a lock-free read.**  Fields read without their lock while
+other CPUs change them atomically are read through macros that mark
+the load (aiBSD):
+
+- lock words: `MTX_WORD()` in `kern_mutex.c`, `RW_WORD()` in
+  `kern_rwlock.c`, and `RW_OWNER()`, `RW_COUNT()`, `RW_FLAGS()` in
+  `<sys/rwlock.h>`;
+- scheduler flags: `SPC_FLAGS()` in `<sys/sched.h>`, and reads of
+  `ci_want_resched`;
+- kcpuset: `KC_LOAD()` for queries and for the source set of every
+  operation, since other CPUs set and clear their own bits atomically.
+
+Reads at a lock's initialisation and destruction stay plain on
+purpose: nobody else may touch a lock being destroyed, so a plain read
+there lets KCSAN report a lock that is still used while it is
+destroyed.
 
 Three rules keep a KCSAN kernel bootable and its reports real
 (aiBSD):

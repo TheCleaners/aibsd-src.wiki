@@ -476,8 +476,9 @@ the common path takes no locked instruction.  And some fields are
 read by other CPUs without a lock by design, when a CPU is picked for
 an LWP (`sched_takecpu()`, `sched_bestcpu()`) or for stealing work:
 `spc_count`, `spc_curpriority`, `spc_maxpriority`, and the `LW_IDLE`
-bit of the LWP in `ci_onproc`.  These reads are
-`atomic_load_relaxed()`: a stale value only makes a choice less good,
+bit of the LWP in `ci_onproc`; also `spc_flags` itself and
+`ci_want_resched`.  These reads are `atomic_load_relaxed()`, for
+`spc_flags` through `SPC_FLAGS()`: a stale value only makes a choice less good,
 and the marking tells KCSAN, and the reader, that the race is meant
 (aiBSD).
 

@@ -340,7 +340,14 @@ The CTF tools are illumos's, with a BTF-based merge
 
 ## Testing
 
-- **KCSAN treats a plain word write as atomic against a marked read**:
+- **KCSAN's coverage is partial**: the sampling race detector
+  ([Debugging the kernel](Debugging-the-kernel#kcsan-races-by-sampling))
+  runs on amd64 only.  Its load mix so far is pipes, file-tree walks,
+  process churn and CPU hogs; it has not yet run under NFS, network or
+  disk load, with amdgpu, or in strict mode.  Revisit when those loads
+  are added to its runs.
+- **KCSAN treats a plain word write as atomic against a marked read**
+  (counted exception, `kern.kcsan.plain_writes_atomic`, 1 by default):
   a plain, naturally aligned write of at most a word does not race
   with a read marked `atomic_load_*()`.  Only a single store qualifies
   (the `__tsan_writeN` entry points); a range write of the same size
@@ -354,9 +361,9 @@ The CTF tools are illumos's, with a BTF-based merge
   `kern.kcsan.plain_write_skips` counts the conflicts it suppressed,
   and `kern.kcsan.plain_writes_atomic=0` gives a strict run that
   reports them again ([Debugging the kernel](Debugging-the-kernel#kcsan-races-by-sampling)).
-  Revisit: a strict run at each core step's close-out, and a review of
-  the reader for any pair reported only in strict mode; and when the
-  lock annotation checker lands ([Roadmap Q2](Roadmap#phase-4--depth)),
+  Revisit when a strict-mode run is clean: a strict run at each core
+  step's close-out, and a review of the reader for any pair reported
+  only in strict mode; and when the lock annotation checker lands ([Roadmap Q2](Roadmap#phase-4--depth)),
   which can prove that a reader needs no lock instead of trusting the
   mark.
 - **No ownership check at the driver boundary**: entry points that
