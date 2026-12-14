@@ -386,10 +386,11 @@ workqueue_destroy(sc->sc_reset_wq);
 
 ## Walking the CPUs
 
-`CPU_INFO_FOREACH(cii, ci)` visits every CPU, but what `ci` holds when
-the loop ends is up to the port: on the ARM ports it is not NULL.  So
-`ci != NULL` after the loop does not say that a CPU was found; keep a
-separate result.
+`CPU_INFO_FOREACH(cii, ci)` visits every CPU, but what `ci` holds
+after a loop that ran to the end is up to the port, as `<sys/cpu.h>`
+states: NULL on x86, the last CPU on the ARM ports, one past the last
+on hppa.  So `ci != NULL` after the loop does not say that a CPU was
+found; a search keeps the CPU it found in a separate variable.
 
 ## `callout_halt` and its interlock
 
