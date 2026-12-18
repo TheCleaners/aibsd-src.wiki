@@ -182,6 +182,31 @@ only).  The project's plans are kept apart, under [Project](#project).
 4. [C++ runtime libraries](Cxx-runtime-libraries) [written]
 5. [32-bit libraries on amd64](32-bit-libraries-on-amd64) [written]
 
+Floating point and bits in libc and libm, the numerical craft:
+
+6. [Floating-point formats](Floating-point-formats) [written] —
+   binary16 to binary128 and the x87 format, ulps, hex floats.
+7. [Rounding modes and exceptions](Rounding-modes-and-exceptions)
+   [written] — the four modes, the five flags, tininess, Annex F,
+   correct rounding.
+8. [Error-free transformations](Error-free-transformations) [written]
+   — Fast2Sum, TwoSum, the exact product, double-word arithmetic.
+9. [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)
+   [written] — the x87 on i386, the narrowing operations.
+10. [Directed rounding in composite functions](Directed-rounding-in-composite-functions)
+    [written] — evaluating in round-to-nearest, the range ends.
+11. [Splitting and scaling tricks](Splitting-and-scaling-tricks)
+    [written] — exact scaling, parity, Newton steps, exactness tests.
+12. [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)
+    [written] — contraction, excess precision, `volatile`,
+    `-frounding-math`.
+13. [Software binary128](Software-binary128) [partial] — the helper
+    ABI, honouring the environment, which runtime a process gets.
+14. [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)
+    [written] — `<stdbit.h>`, `nextup`, `totalorder`, payloads.
+15. [Testing numerical code](Testing-numerical-code) [written] — ulp
+    tables, every mode, markers, failing variants.
+
 ## D. Linux drivers on aiBSD
 
 1. [The Linux compatibility layer](Linux-compatibility-layer)

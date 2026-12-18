@@ -57,6 +57,16 @@
 - [Dynamic linker](The-dynamic-linker)
 - [C++ runtimes](Cxx-runtime-libraries)
 - [32-bit libraries](32-bit-libraries-on-amd64)
+- [FP formats](Floating-point-formats)
+- [Rounding and flags](Rounding-modes-and-exceptions)
+- [Error-free transformations](Error-free-transformations)
+- [Double rounding](Double-rounding-and-round-to-odd)
+- [Directed rounding](Directed-rounding-in-composite-functions)
+- [Splitting and scaling](Splitting-and-scaling-tricks)
+- [Compiler hazards](Compiler-hazards-in-numerical-code)
+- [Software binary128](Software-binary128)
+- [Bit operations](Bit-operations-in-libc-and-libm)
+- [Testing numerics](Testing-numerical-code)
 
 **D. Linux drivers on aiBSD**
 - [Compat layer](Linux-compatibility-layer)

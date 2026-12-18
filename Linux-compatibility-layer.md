@@ -1,4 +1,4 @@
-*Part D, chapter 1 (Linux drivers on aiBSD) · previous: [32-bit libraries on amd64](32-bit-libraries-on-amd64) · [contents](Home) · next: [The DRM integration](DRM-integration)*
+*Part D, chapter 1 (Linux drivers on aiBSD) · previous: [Testing numerical code](Testing-numerical-code) · [contents](Home) · next: [The DRM integration](DRM-integration)*
 
 # The Linux compatibility layer
 

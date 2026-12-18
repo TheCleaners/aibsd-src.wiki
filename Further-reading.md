@@ -163,6 +163,30 @@ pages and source files for its subject; the section 9 manual pages
   instruction-set manuals for GCN and RDNA (GPUOpen).
   [GPU drivers](GPU-drivers-lessons-from-amdgpu).
 
+## Floating point and numerics
+
+- Jean-Michel Muller et al., *Handbook of Floating-Point Arithmetic*,
+  2nd ed., Birkhäuser 2018 — formats, rounding, error-free
+  transformations, double-word arithmetic, software implementation.
+  [Rounding modes and exceptions](Rounding-modes-and-exceptions) and
+  the chapters after it.
+- T. J. Dekker, "A floating-point technique for extending the available
+  precision", *Numerische Mathematik* 18 (1971) — Fast2Sum and the
+  exact product.  [Error-free transformations](Error-free-transformations).
+- Donald E. Knuth, *The Art of Computer Programming*, vol. 2, section
+  4.2.2 — TwoSum.  [Error-free transformations](Error-free-transformations).
+- Sylvie Boldo and Guillaume Melquiond, "Emulation of FMA and correctly
+  rounded sums: proved algorithms using rounding to odd", *IEEE
+  Transactions on Computers* 57(4), 2008.
+  [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd).
+- John R. Hauser, Berkeley SoftFloat and TestFloat, release 3.
+  [Software binary128](Software-binary128).
+- Alexei Sibidanov, Paul Zimmermann and Stéphane Glondu, "The CORE-MATH
+  Project", ARITH 2022 — correctly rounded functions and their worst
+  cases.  [Testing numerical code](Testing-numerical-code).
+- ISO/IEC 9899:2024 (C23), Annex F, and IEEE 754-2019.
+  [Rounding modes and exceptions](Rounding-modes-and-exceptions).
+
 ## Verification and models
 
 - Gwynne et al., "brg-pk: A Practical Verified High-Throughput Kernel

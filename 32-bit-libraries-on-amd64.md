@@ -1,4 +1,4 @@
-*Part C, chapter 5 (Userland foundations) · previous: [C++ runtime libraries](Cxx-runtime-libraries) · [contents](Home) · next: [The Linux compatibility layer](Linux-compatibility-layer)*
+*Part C, chapter 5 (Userland foundations) · previous: [C++ runtime libraries](Cxx-runtime-libraries) · [contents](Home) · next: [Floating-point formats](Floating-point-formats)*
 
 # 32-bit libraries on amd64
 
