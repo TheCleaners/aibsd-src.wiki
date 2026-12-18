@@ -62,14 +62,13 @@ compiler-rt has one (aarch64, arm, i386, riscv), and a generic one that
 reports round-to-nearest elsewhere.
 
 How far an implementation goes is a property to check, not to assume.
-compiler-rt's binary128 addition and subtraction use both helpers;
-its multiplication and division round to nearest whatever the mode and
-raise no flags, and no helper raises "underflow" or "overflow".  On
-the ports whose `long double` comes from these helpers, libm's
-directed-mode results and flags are only as good as that.  [todo:
-SoftFloat-based helpers in libc that honour the mode and raise every
-flag, as the reference implementation; describe the mechanism and its
-tests once on trunk.]
+compiler-rt's binary128 addition and subtraction use both helpers; its
+multiplication, division and narrowing conversions round to nearest
+whatever the mode, and no helper raises anything but "inexact".  libm's
+directed-mode results and flags on such a port can be no better than
+that.  That is why libc builds its binary128 helpers on aarch64 and
+x86_64 from SoftFloat instead ([below](#libcs-helpers-on-softfloat));
+the other binary128 ports keep compiler-rt's.
 
 ## SoftFloat as the reference
 
@@ -91,6 +90,88 @@ SoftFloat over generated cases designed to hit rounding boundaries in
 every mode, and is the usual way to qualify a floating-point unit or
 library.
 
+## libc's helpers on SoftFloat
+
+SoftFloat is imported pristine in `external/bsd/softfloat3` (BSD-3-Clause,
+[the import rule](Importing-upstream-projects#local-changes-glue-outside-dist)),
+and everything libc needs around it is glue in `lib/libc/softfloat3`:
+
+- **`tf.c`** defines the helpers under their libgcc names
+  (`__addtf3`, the comparisons, the conversions) as thin wrappers.
+  Each wrapper has the same shape:
+
+  ```c
+  tf_t
+  __multf3(tf_t a, tf_t b)
+  {
+  	float128_t r;
+
+  	enter();            /* SoftFloat's mode := the FPU's; flags := 0 */
+  	r = f128_mul(F(a), F(b));
+  	leave();            /* raise what SoftFloat collected, in the FPU */
+  	return T(r);
+  }
+  ```
+
+  `enter()` reads the dynamic mode from the FPU and sets SoftFloat's
+  mode from it: on aarch64 through compiler-rt's `__fe_getround()`
+  (FPCR), on x86_64 from the rounding-control bits (13 and 14) of
+  MXCSR, as libgcc does.  x86_64 has two rounding-mode registers, the
+  x87 control word and the SSE unit's MXCSR; `fesetround()` sets both,
+  but a program may set MXCSR alone, and MXCSR is the one the scalar
+  arithmetic around a `__float128` operation follows, so it is the one
+  the helper must read.  `leave()` raises the flags SoftFloat collected **with real
+  floating-point operations**: 0/0 for "invalid", 1/0 for
+  "divide-by-zero", `FLT_MAX * FLT_MAX` for "overflow",
+  `FLT_MIN * FLT_MIN` for "underflow", 1/3 for "inexact", each on
+  `volatile` operands.  Setting the status bits directly would be
+  cheaper, but an operation raises the flag the way the hardware
+  does, so an enabled trap fires at the operation that caused it, as
+  it would for a hardware add.  The common case, no flag at all, is one
+  test and no call.
+- **`platform.h`** is SoftFloat's per-platform header: byte order from
+  the compiler, the compilers' built-ins for leading zeros and 128-bit
+  products, and SoftFloat's rounding mode and flags as `__thread`
+  variables in the **initial-exec** TLS model.  SoftFloat keeps its
+  mode and flags in globals; per thread they must be, since another
+  thread's operation must not change them, and initial-exec costs no
+  call to find them, which libc, always loaded at start-up, may use.
+- **`sf_names.h`**, included before every SoftFloat source and
+  `tf.c` (`-include`), renames every external name SoftFloat defines to
+  a reserved `__libc_sf_` one, so that libc's copy cannot collide with
+  a program's own SoftFloat, in the static libc as well (the shared
+  libc also builds it hidden).  Most names are renamed by macros.
+  Three are SoftFloat's **hooks**, which a platform may replace by
+  defining a macro of the same name; defining one would drop
+  SoftFloat's declaration and definition along with it.  Those three
+  are renamed with `asm` labels on a first declaration, which the later
+  declaration and the definition inherit.
+- **`Makefile.inc`** lists the SoftFloat sources libc needs and picks
+  the **specialization**, SoftFloat's per-architecture choices for the
+  open points of IEEE 754: `ARM-VFPv2` on aarch64 (tininess before
+  rounding, Arm's default NaN), `8086-SSE` on x86_64 (tininess after
+  rounding, x86's), so the software behaves like the port's hardware.
+
+On top of SoftFloat, `tf.c` writes what SoftFloat lacks:
+
+- **128-bit integer conversions.**  To binary128, a 128-bit integer is
+  hi × 2^64 + lo; both halves convert exactly (64 bits fit in 113),
+  the multiplication by 2^64 is exact, and the one rounding happens in
+  the final addition, in the caller's mode.  From binary128, the
+  significand's bits are shifted into place by the exponent, with
+  "inexact" when a fraction is dropped and "invalid" (and the
+  architecture's out-of-range value) when the result does not fit.
+- **binary128 to bfloat16** on x86_64, by way of binary32 rounded to
+  odd ([Rounding to odd](Double-rounding-and-round-to-odd#rounding-to-odd)).
+
+Verification ran Hauser's TestFloat against the helpers in all four
+modes on both ports, and an exact reference for the conversions
+SoftFloat does not have.  `tests/lib/libm/t_binary128.c` keeps the
+essentials in the tree: results in every mode, each flag raised by the
+operations that must raise it and by no other, and the conversions;
+against compiler-rt's helpers it fails 24 checks on aarch64 and 29 on
+x86_64.
+
 ## Which runtime a process gets
 
 The helper names are global symbols, and several libraries may define
@@ -103,24 +184,33 @@ binds to is decided by symbol resolution, not by which is better:
   by the executable's own code.
 - For calls resolved at run time, ld.elf_so searches the executable
   first, then its needed libraries in breadth-first load order
-  ([The dynamic linker](The-dynamic-linker)).  A program whose
-  `DT_NEEDED` list names `libgcc_s` before `libc` gets libgcc's
-  helpers; one linked by clang without libgcc gets libc's.
+  ([The dynamic linker](The-dynamic-linker)).  A GCC-built program
+  links against `libgcc_s` and records **versioned** references to its
+  helpers (version names such as `GCC_3.0`), so it binds to
+  libgcc's; a clang-built one links no libgcc and binds to libc's.
 - Shared libraries resolve their own calls the same way, through the
   global search order, so a library's binary128 arithmetic follows the
   program it is loaded into, unless it was linked with `-Bsymbolic` or
   carries its own hidden copy.
 
 So two programs, or the program and a library in one process, can do
-long double arithmetic with different rounding and flag behaviour.
-The fix is not to prefer one name over another but to make every
-provider honour the environment, and to test the helpers through the
-public entry points a program actually reaches.
+long double arithmetic through different implementations.  The fix is
+not to prefer one name over another but to make every provider honour
+the environment, and to test the helpers through the public entry
+points a program actually reaches.  libgcc's soft-fp already follows
+the mode and raises the flags; with libc's helpers on SoftFloat, both
+providers do.  What still differs is a point IEEE 754 leaves open: the
+**default NaN** an invalid operation produces.  libgcc's has an
+all-ones payload; SoftFloat's Arm specialization gives Arm's default
+NaN, `0x7fff8000...0` (quiet bit only).  Code must not depend on a
+NaN's payload unless it made the NaN itself.
 
 ## Source pointers
 
-`lib/libc/compiler_rt/Makefile.inc` (which helpers libc carries, per
-port); `sys/external/bsd/compiler_rt/dist/compiler-rt/lib/builtins/`
+`lib/libc/softfloat3/` (`tf.c`, `platform.h`, `sf_names.h`,
+`Makefile.inc`); `external/bsd/softfloat3`;
+`tests/lib/libm/t_binary128.c`; `lib/libc/compiler_rt/Makefile.inc`
+(which helpers libc carries, per port); `sys/external/bsd/compiler_rt/dist/compiler-rt/lib/builtins/`
 (`addtf3.c`, `fp_add_impl.inc`, `fp_mul_impl.inc`, `fp_div_impl.inc`,
 `fp_mode.c` and `aarch64/fp_mode.c`); `lib/libm/src/e_sqrtl.c`,
 `lib/libm/src/s_fmal.c`; `lib/libm/ld128/`.

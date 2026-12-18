@@ -159,16 +159,53 @@ On i386 the double operations run in the x87 at 64 bits and are stored
 to double, so they are rounded twice, both times toward zero, which is
 the same as once.
 
-The same technique serves conversions that go through an
-intermediate format, such as binary128 to bfloat16 by way of a wider
-format.  [todo: libc's software conversion of that kind, its path
-and its tests, once on trunk.]
+### A two-step conversion: binary128 to bfloat16
+
+The same technique serves conversions that go through an intermediate
+format.  libc's `__trunctfbf2` (x86_64, `lib/libc/softfloat3/tf.c`)
+converts binary128 to bfloat16 in two steps on SoftFloat
+([Software binary128](Software-binary128#libcs-helpers-on-softfloat)):
+to binary32 **rounding to odd**, then to bfloat16 in the caller's
+mode.  binary32 keeps 16 more significand bits than bfloat16, well over
+the two the theorem needs, and the two formats share their exponent
+range.
+
+```c
+enter();                                /* caller's mode, flags cleared */
+mode = softfloat_roundingMode;
+softfloat_roundingMode = softfloat_round_odd;
+s = f128_to_f32(F(a));                  /* binary128 -> binary32, to odd */
+softfloat_exceptionFlags &= ~softfloat_flag_underflow;
+softfloat_roundingMode = mode;
+r = f32_to_bf16(s);                     /* binary32 -> bfloat16, the real rounding */
+leave();                                /* raise the flags in the FPU */
+```
+
+The line that clears "underflow" is the subtle part.  Near 2^-126, the
+smallest normal number of both formats, the binary32 intermediate can
+be **subnormal** and inexact, so the first step reports underflow.
+But the final bfloat16 result may round up to 2^-126 itself, and on
+x86_64, which detects tininess **after** rounding, a result that rounds
+to the smallest normal is not tiny: the exact operation would raise no
+underflow.  The first step's flag is therefore wrong for the whole
+conversion and is dropped; the second step decides.  It can decide
+correctly because rounding to odd keeps at least 22 significant bits of
+the value there, more than the 8 bits of bfloat16's significand plus
+the two that decide rounding, so the second step sees the same
+tininess as the exact value would and raises underflow itself when
+due.  The rule generalizes: in a two-step operation, the intermediate
+step's inexact and underflow flags describe the intermediate, and only
+the final step's describe the result.  The fault this prevents shows
+only at a handful of arguments, and only against an exact reference
+that computes the expected flags from the exact value, which is how the
+conversion was tested.
 
 ## Source pointers
 
 `lib/libm/src/x87_pc53.h`; `lib/libm/arch/i387/libm_dispatch.c`,
 `x86_dispatch.h`, `e_sqrtl.S`; `lib/libm/src/s_c23pow.c` (`EXACT`);
 `lib/libm/src/s_narrow.c`; `lib/libm/src/fpbits.h`;
+`lib/libc/softfloat3/tf.c` (`__trunctfbf2`); `tests/lib/libm/t_binary128.c`;
 `tests/lib/libm/t_narrow.c` with `narrow_cases.h` and
 `gen_narrow_cases.py` (exact results at, above and below the narrow
 midpoints); `tests/lib/libm/t_x87_tiers.c` (the three i386 builds agree,

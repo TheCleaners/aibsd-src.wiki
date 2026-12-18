@@ -110,8 +110,10 @@ assumption it is legal to:
 - drop an operation whose result is unused, though it raises a flag.
 
 `-frounding-math` tells the compiler the mode is dynamic: no folding of
-inexact results, no motion across environment calls.  libm builds with
-it.  ISO C's `#pragma STDC FENV_ACCESS ON` is the standard way to say
+inexact results, no motion across environment calls.  libm and its
+tests build with it, with both compilers: without it clang moves a call
+such as `sqrtl(x)` out of a loop that switches the mode on every
+iteration, and every mode gets the round-to-nearest result.  ISO C's `#pragma STDC FENV_ACCESS ON` is the standard way to say
 the same for a block; clang honours it, GCC ignores it and needs the
 flag.  Even with the flag, compilers do not model the flags as side
 effects reliably, so the `__noinline` worker and the `volatile` store

@@ -200,7 +200,7 @@ Floating point and bits in libc and libm, the numerical craft:
 12. [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)
     [written] — contraction, excess precision, `volatile`,
     `-frounding-math`.
-13. [Software binary128](Software-binary128) [partial] — the helper
+13. [Software binary128](Software-binary128) [written] — the helper
     ABI, honouring the environment, which runtime a process gets.
 14. [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)
     [written] — `<stdbit.h>`, `nextup`, `totalorder`, payloads.
