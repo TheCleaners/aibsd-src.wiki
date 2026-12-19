@@ -85,6 +85,82 @@ around it in `localtime.c`.  This tree drops the refusal
 cases: a shared table keeps the descriptor and its flag, a copied one
 closes it in the child only.
 
+### Advisory locks and their owners
+
+A vnode carries one list of advisory locks (`v_lockf`), kept by the
+lock manager in `sys/kern/vfs_lockf.c`.  Every lock is a byte range
+with a type (shared or exclusive) and an **owner**: an id
+(`lf_id`) and a kind (`lf_flags`).  Locks of the same owner merge,
+split and replace each other; locks of different owners conflict.  Who
+the owner is decides everything else, chiefly when a lock goes away.
+Three kinds exist:
+
+| Interface | Kind | Owner id | Range | Released by |
+|---|---|---|---|---|
+| `fcntl(F_SETLK)`, `F_SETLKW`, `F_GETLK`, `lockf(3)` | `F_POSIX` | the process | bytes | the process closing **any** descriptor of the file, or exiting |
+| `flock(2)` | `F_FLOCK` | the open file (`struct file`) | whole file | `LOCK_UN`, or the last close of the open file |
+| `fcntl(F_OFD_SETLK)`, `F_OFD_SETLKW`, `F_OFD_GETLK` | `F_OFD` | the open file (`struct file`) | bytes | `F_UNLCK`, or the last close of the open file |
+
+The process-owned kind is the historical POSIX record lock, and its
+release rule is its well-known defect: a library that opens and closes
+a file the program has locked drops the program's locks, and threads of
+one process cannot exclude each other since they are one owner.  Locks
+owned by the **open file description** (POSIX.1-2024) fix both: the
+owner is what `open(2)` returns, so descriptors made by `dup(2)` or
+inherited across `fork(2)` share the locks, two `open(2)` calls of
+the same file are two owners even in one process, and closing some
+other descriptor of the file changes nothing.
+
+`fcntl` (`sys/kern/sys_descrip.c`) turns the `F_OFD_*` commands into
+their process-owned counterparts with a different id and kind, and
+marks the file `FHASOFDLOCK`.  At the last close, `closef()`
+(`sys/kern/kern_descrip.c`) releases the file's OFD locks if the flag
+is set, and its `flock(2)` lock if `FHASLOCK` is: two flags, because
+`flock(LOCK_UN)` clears `FHASLOCK` while byte-range locks may remain.
+For process-owned locks the process carries `PK_ADVLOCK` instead, and
+every close of a descriptor by such a process unlocks the file.
+
+A `flock(2)` lock and the OFD locks of one open file have the same id,
+so the lock manager compares owners by id **and** kind
+(`lf_sameowner()`): they stay separate owners and conflict like any
+others, as a process's `flock(2)` and `fcntl` locks already do.
+
+Two details follow from the owner not being a process:
+
+- `F_GETLK` and `F_OFD_GETLK` describe the blocking lock, including its
+  owner's pid in `l_pid`; for a lock owned by an open file that is -1,
+  as a file may be shared by several processes.  On input, the
+  `F_OFD_*` commands require `l_pid` to be 0 and fail with `EINVAL`
+  otherwise, as POSIX lists a nonzero value among invalid lock data.
+- Deadlock detection (`EDEADLK` from `F_SETLKW`) follows the chain of
+  waits from the blocking lock's owning process to the lock that
+  process sleeps on.  It runs only when both locks are process-owned:
+  an open file has no single waiter to follow, so for OFD locks, as for
+  `flock(2)`, a cycle blocks until a signal interrupts a waiter.
+
+`tests/kernel/t_ofdlock.c` covers the owner rules: separate owners for
+separate opens, sharing across `dup` and `fork`, what a close of one
+descriptor leaves in place, `F_OFD_GETLK` and `l_pid`, a waiting
+`F_OFD_SETLKW`, and invalid arguments.
+
+### The SIGIO owner
+
+A file that delivers `SIGIO` or `SIGURG` (a socket, a terminal, a pipe
+with `O_ASYNC`) has an **owner**, the process or process group that
+receives them.  The file op keeps it, and `fcntl(F_SETOWN)` and
+`F_GETOWN` reach it through the `FIOSETOWN` and `FIOGETOWN` ioctls, with
+the historical encoding: a positive number is a process, a negative
+one a process group.  That encoding collides with the error return,
+since `F_GETOWN` returning a process group of id 1 looks like -1.
+
+POSIX.1-2024's `F_SETOWN_EX` and `F_GETOWN_EX` pass a
+`struct f_owner_ex` instead: a `type`, `F_OWNER_PID` or
+`F_OWNER_PGRP`, and a positive `pid`.  They are a different spelling
+of the same state: `fcntl` converts the structure to the signed
+encoding and calls the same ioctls, so the two interfaces always agree.
+An unknown type or a negative id fails with `EINVAL`.  The
+`owner_ex` case in `tests/kernel/t_fcntl.c` checks both directions.
+
 ### Device nodes and the cdevsw
 
 A device node (`/dev/dri/card0`) is a file whose vnode carries a

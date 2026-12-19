@@ -604,6 +604,37 @@ the quantum is used.  Nothing bounds how late an RR or FIFO thread is
 woken beyond preemption itself; the deadline class is
 [planned](Plan-high-resolution-timers-and-realtime#design).
 
+### Policies from user threads
+
+A thread's **policy** and **priority** are what sched(3) and
+`pthread_setschedparam` set (`sys/kern/sys_sched.c`); libpthread
+claims `_POSIX_THREAD_PRIORITY_SCHEDULING`, and its interfaces hold
+together as follows:
+
+- **`SCHED_OTHER` has no settable priority.**  Its priority is the
+  time-sharing one the scheduler computes, so the range
+  `sched_get_priority_min` and `_max` report for it is 0 alone, and
+  `sched_getparam` reports 0 for such a thread.  Reading a thread's
+  parameters and setting them back is then a no-op that succeeds.  The
+  kernel also takes -1 (`PRI_NONE`), the range's former value, from
+  existing binaries.
+- **Explicit scheduling is applied or fails.**  `pthread_create` with
+  `PTHREAD_EXPLICIT_SCHED` starts the new LWP suspended, sets the
+  attribute's policy and priority (`SCHED_OTHER` if the attribute
+  carries none), and only then lets it run.  If the policy cannot be
+  set (`EPERM` for an unprivileged caller asking for a real-time class),
+  `pthread_create` returns that error and the LWP, already made,
+  exits without running the start routine.
+- **System contention scope only.**  Every thread is a kernel LWP that
+  competes with all others on the machine, so the scope attribute
+  reports `PTHREAD_SCOPE_SYSTEM` and refuses `PTHREAD_SCOPE_PROCESS`
+  with `ENOTSUP`.
+
+`tests/lib/libpthread/t_schedparam.c` checks the round trip, the
+scope, explicit and inherited policies, `EPERM` for an unprivileged
+explicit `SCHED_FIFO`, and that a higher-priority FIFO thread preempts
+its creator on one CPU.
+
 ### Preemption
 
 When an LWP becomes runnable on a CPU with a higher priority than

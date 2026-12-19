@@ -104,30 +104,120 @@ a **new call at a new number** and moving the old one to compat:
 That is why `select` is `__select50`, `stat` is `__stat50`, and so on:
 each suffix is a version step, and every older step stays reachable.
 
+An old symbol must behave like the current function in every respect,
+not only in its arguments, so it is written **on top of the current
+libc function**, never as its own system call.  The reason is that
+other libraries interpose on the current names: libpthread replaces
+`sigsuspend`, `sigtimedwait`, `read` and the other blocking calls with
+wrappers that make them **cancellation points**.  An old entry that
+traps into the kernel directly skips the wrapper, and a thread blocked
+in it cannot be cancelled.  So the old `sigtimedwait` (with the
+pre-5.0 `struct timespec50`) converts its timeout and calls the
+current `sigtimedwait`, and the old `sigsuspend` (with a 32-bit
+signal mask) is one C function, `lib/libc/compat/sys/compat_sigsuspend.c`,
+that widens the mask as the kernel's own compat code does and calls the
+current one; it replaces an assembly stub per port that made the old
+system call.  `tests/lib/libpthread/t_compat_cancel.c` cancels threads
+blocked in the old entry points.
+
 ## sysconf and pathconf names
 
 `sysconf(_SC_TIMEOUTS)` passes a number, defined in `<sys/unistd.h>`.
 The `_SC_*` and `_PC_*` constants are as much ABI as system call
 numbers: a program compiled with value 96 sends 96 to whatever libc it
-runs with.  They too are allocated densely, the next free value for a
+runs with.  NetBSD allocates them densely, the next free value for a
 new name.  A libc that does not know a name returns -1 with `EINVAL`,
 which a program must treat as "not supported"; so an old libc answers a
 new program safely, but a number that meant something else would not.
+
+### Local numbers from 3001 (aiBSD)
+
+Some numbered spaces are shared with NetBSD but not reserved by it:
+the `fcntl(2)` commands, the `sysconf`, `pathconf` and `confstr` names.
+NetBSD's next addition takes the next free value, so a name added
+here at that value would, after a merge, mean two things: a program
+built here would ask a NetBSD-numbered kernel or libc something else,
+and a merge would have to renumber one of them.  The rule: **numbers
+added in such a space start at 3001**, far above NetBSD's values,
+which grow from below.  Programs use the names, so the gap costs
+nothing.  The blocks in use:
+
+| Space | Header | Local block |
+|---|---|---|
+| `fcntl` commands (`F_DUPFD_QUERY`, `F_OFD_*`, `F_GETOWN_EX`, `F_SETOWN_EX`) | `<sys/fcntl.h>` | 3001–3006 |
+| `_PC_*` | `<sys/unistd.h>` | 3001–3010 |
+| `_SC_*` | `<sys/unistd.h>` | 3001–3027 |
+| `_CS_*` | `<sys/unistd.h>` | 3001–3032 |
+
+A new name takes the next value in its block.  System call numbers are
+not such a space: a new call goes into `syscalls.master` like any other
+and a merge resolves the slot.
 
 Two mechanisms answer "is option X supported", and they must agree:
 
 - **Option macros** in `<unistd.h>` (`_POSIX_TIMEOUTS`,
   `_POSIX_THREAD_PROCESS_SHARED`, ...) are the **compile-time
   promise**.  POSIX gives them three meanings: a positive value
-  (`200809L`) means always supported; `-1` means never; `0` (or
-  undefined) means "ask at run time".
+  (`200809L`) means always supported; `-1` means never; `0` means
+  "ask at run time".  An undefined macro also means "ask", which is why
+  every option is defined, the unsupported ones as `-1`: a program can
+  then skip the code at compile time.
 - **sysconf** is the **run-time answer**, for the system the program
-  actually runs on.
+  actually runs on.  For an option whose macro is 0 it must answer
+  either the version (`200112L`) or -1: 0 is not an answer it may give.
 
 For options whose support is fixed (everything libc and the kernel
 provide unconditionally), `lib/libc/gen/sysconf.c` returns the macro
-itself, so the two cannot drift.  `tests/lib/libc/gen/t_sysconf.c`
-checks every thread, lock and clock option: sysconf must succeed, and
+itself, so the two cannot drift.  Two options depend on how the system
+is configured, so their macros are 0 and sysconf tests what a program
+would use:
+
+- `_SC_IPV6`: whether the kernel has IPv6, seen as the presence of its
+  sysctl tree (`net.inet6.ip6`).
+- `_SC_SHARED_MEMORY_OBJECTS`: whether `shm_open(3)` can work.  librt
+  keeps shared memory objects in `/var/shm`, which must be a tmpfs open
+  to everyone with the sticky bit; sysconf makes the same test librt
+  makes, so its answer is conclusive.
+
+The same rule applies to the options not provided (device control,
+sporadic servers, typed memory, the X/Open real-time groups, ...):
+macro and sysconf both say -1.  The XSI options also answer -1 as long
+as the system does not claim the XSI option group as a whole.
+
+`pathconf(2)` answers per file, and some names follow from others and
+are answered for every file system in `vn_pathconf()`
+(`sys/kern/vfs_vnops.c`) before the file system's own `VOP_PATHCONF`:
+
+- `_PC_ASYNC_IO` is 1 on every file, `_PC_PRIO_IO` -1.
+- The transfer hints come from the mount's block sizes, for regular
+  files and directories: `_PC_ALLOC_SIZE_MIN` is the fragment size (the
+  unit of allocation), `_PC_REC_MIN_XFER_SIZE` and
+  `_PC_REC_INCR_XFER_SIZE` the preferred I/O size, `_PC_REC_XFER_ALIGN`
+  the larger of the fragment and the page size, and
+  `_PC_REC_MAX_XFER_SIZE` -1 (no limit).  The sizes come from the
+  mount's cached statistics; a file system that fills those only when
+  asked (puffs, whose server answers `statvfs` in user space, as
+  libp2k does for rump file systems) is asked once with
+  `VFS_STATVFS`.  `tests/fs/vfs/t_vfsops.c` (`tstatvfs`) checks that
+  every file system, puffs ones included, reports nonzero sizes.
+
+`_PC_TIMESTAMP_RESOLUTION`, the granularity of a file's timestamps in
+nanoseconds, only the file system knows:
+
+| Answer | File systems |
+|---|---|
+| 1 (nanoseconds) | ffs, lfs, tmpfs, zfs, rumpfs, kernfs, procfs, ptyfs, fdesc; NFSv3, whose times carry nanoseconds |
+| 1000 (microseconds) | udf; NFSv2, whose times carry microseconds |
+| 1 or 10^9, per inode | ext2fs: only inodes large enough for the extra time fields keep nanoseconds |
+| 10^9 (seconds) | cd9660 |
+| `EINVAL` | the rest; msdosfs because its access time is a date without a time, so no single resolution is true |
+
+A file system that cannot state a resolution fails rather than guess
+([Backlog](Backlog#netbsd-core-changes) 118 lists those left).
+`tests/fs/vfs/t_vnops.c` (`pathconf_names`) checks the pathconf names on
+every file system.  `tests/lib/libc/gen/t_sysconf.c` checks the
+run-time answers against `shm_open` and `socket(AF_INET6)`, and every
+thread, lock and clock option: sysconf must succeed, and
 for a macro that is not 0 it must return the macro's value.  A wrong
 answer either way has a cost: a promise the system does not keep breaks
 programs at run time, and an option denied that exists makes portable
