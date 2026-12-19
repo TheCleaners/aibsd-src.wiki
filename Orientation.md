@@ -29,8 +29,9 @@ rules, set out in the [Roadmap](Roadmap#principles):
   `README.aibsd` record them
   ([Working with upstreams](Working-with-upstreams#local-changes-to-imported-code)).
 
-What aiBSD aims at, and in which order, is the
-[Roadmap](Roadmap#targets).
+Changes a program or script can notice when it moves from NetBSD are
+listed in [Differences from NetBSD](Differences-from-NetBSD).  What
+aiBSD aims at, and in which order, is the [Roadmap](Roadmap#targets).
 
 ## The source tree
 

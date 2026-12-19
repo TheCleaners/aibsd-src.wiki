@@ -541,6 +541,15 @@ Gotcha: put only the headers under test on the host include path —
 the host's libc includes `<linux/limits.h>` and would pick up the
 compat version.
 
+## Header tests
+
+`tests/include` checks the headers themselves: `names/` compiles every
+name POSIX.1-2024 and C23 assign to each header, in each strict mode,
+and checks that extensions stay hidden, from lists a generator turns
+into test sources; other tests compare a structure's layout across
+feature-test modes.  How they work is in
+[Headers and the standards modes](Headers-and-standards-modes#the-header-name-tests).
+
 ## What each kind of test finds
 
 Different techniques catch different classes of bug; a compat API is

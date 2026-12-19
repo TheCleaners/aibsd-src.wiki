@@ -123,6 +123,46 @@ amd64, i386, aarch64, armv7 and riscv64 under either compiler
 (`sys/common_int_fast.h`;
 [why](Plan-Toolchain-and-C-library#one-abi-whichever-compiler-builds)).
 
+## C23 macros missing from clang's headers (aiBSD)
+
+`<float.h>` and `<stdarg.h>` come from the compiler, not from libc:
+clang's resource directory is searched before `/usr/include`.  clang 23's
+copies lack three things C23 requires: `__STDC_VERSION_FLOAT_H__`
+(7.7p2), `FLT_IS_IEC_60559`, `DBL_IS_IEC_60559` and `LDBL_IS_IEC_60559`
+(5.3.5.3.3p24), and `__STDC_VERSION_STDARG_H__` (7.16p2).
+
+The headers themselves stay as clang ships them.  The fix uses their
+structure: `float.h` includes a small helper, `__float_header_macro.h`,
+exactly when the whole header is asked for, and not for the
+`__need_infinity_nan` subset other headers pull in; `stdarg.h` does the
+same with `__stdarg_header_macro.h` and its `__need_*` subsets.  The
+helpers are a natural place for macros that belong to the full header
+only, so the tree replaces those two helpers, at install time, with
+versions that define clang's original macros plus the missing ones
+(`external/apache2/llvm/resource-headers/`).  The install swaps the
+source file and keeps the destination, so `METALOG` records each file
+once:
+
+- for the target, the `_inst` function of
+  `external/apache2/llvm/target/Makefile.inc` (the same mechanism that
+  installs libm's `tgmath.h` in place of clang's C99-only one);
+- for the tools' cross clang, an install loop in `tools/llvm/Makefile`
+  into the directory `clang -print-resource-dir` names, so that base
+  built with the cross compiler sees the same headers.
+
+`*_IS_IEC_60559` is 1 when the type has the radix, precision and
+exponent range of an ISO/IEC 60559 format (C23 5.3.5.3.3): binary16,
+binary32, binary64, binary128, and the 64-bit-significand extended
+format of x87 and m68k, which GCC also counts.  The helper derives it
+from the compiler's predefined `__*_MANT_DIG__` and `__*_MAX_EXP__`
+with radix 2, so it is right on every port without a table per port.
+`tests/include/t_c23_float.c` checks the version macros and that each
+`*_IS_IEC_60559` is usable in `#if` and is 1 (0 on VAX, whose formats
+are not IEEE); it fails with clang's
+own helpers and is skipped by a compiler that does not claim C23.  This
+is a stand-in, listed in the [Backlog](Backlog#build-tooling): the two
+replacement files go once clang's own headers define the macros.
+
 ## Known noise
 
 `ld: bootx64.efi.so.tmp: error: PHDR segment not covered by LOAD

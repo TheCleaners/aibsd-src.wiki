@@ -207,6 +207,15 @@ Floating point and bits in libc and libm, the numerical craft:
 15. [Testing numerical code](Testing-numerical-code) [written] — ulp
     tables, every mode, markers, failing variants.
 
+Standards in libc and its headers:
+
+16. [Regular expressions in libc](Regular-expressions-in-libc)
+    [written] — TRE behind `regcomp`, the required-literal prefilter,
+    the rule for what POSIX leaves undefined.
+17. [Headers and the standards modes](Headers-and-standards-modes)
+    [written] — feature-test macros, hiding an extension without
+    changing a layout, the header name tests.
+
 ## D. Linux drivers on aiBSD
 
 1. [The Linux compatibility layer](Linux-compatibility-layer)
@@ -240,6 +249,8 @@ Floating point and bits in libc and libm, the numerical craft:
 - [Backlog](Backlog) — every stand-in and core change still open.
 - [Plans](Plans) — one per milestone, each also linked from the
   chapter it changes.
+- [Differences from NetBSD](Differences-from-NetBSD) — behaviour a
+  program or script sees change when it moves from NetBSD.
 
 ## Appendices
 
