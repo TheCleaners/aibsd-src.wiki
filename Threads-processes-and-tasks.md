@@ -78,18 +78,16 @@ child's own context:
    (`POSIX_SPAWN_RESETIDS`), the signal mask
    (`POSIX_SPAWN_SETSIGMASK`) and the signals reset to their default
    action (`POSIX_SPAWN_SETSIGDEF`).
-2. **The file actions**: the opens, closes, `dup2`s and directory
-   changes listed with `posix_spawn_file_actions_*`, in order.
-3. **The parent is released.**  The calling thread has been waiting in
-   `do_posix_spawn()` since it started the child.  (If the child
-   cannot take its own read hold on `exec_lock` at once, because a
-   writer such as a change to the exec formats wants it, the parent
-   stays waiting until the exec is done; the attributes hold on return
-   either way.)
+2. **The file actions** set with `posix_spawn_file_actions_*`: opens,
+   closes, `dup2`s and directory changes.
+3. **The parent goes on.**  The calling thread has been waiting in
+   `do_posix_spawn()` since it started the child, and now returns.
+   If the child cannot start its exec at once, the parent waits until
+   it has; the attributes hold on return either way.
 4. **The exec** of the new image, the slow part, in parallel with the
    parent, and the return to user space at the program's entry point.
 
-The order of 3 is what makes the attributes dependable: when
+This is what makes the attributes dependable: when
 `posix_spawn` returns, every one of them already holds.  A job-control
 shell can at once hand the terminal to the new process group with
 `tcsetpgrp` or signal it with `killpg`, because the group exists; a
@@ -107,8 +105,7 @@ and both are provided:
   exit with status 127, and `posix_spawn` returns 0 with the child's
   pid, so the caller can reap it and see the status.
 - With `POSIX_SPAWN_RETURNERROR` (a NetBSD flag), the parent waits for
-  the exec as well, and `posix_spawn` returns the error itself.  Only this flag keeps the parent waiting through
-  the exec.
+  the whole exec, and `posix_spawn` returns the error itself.
 
 Tests: `tests/lib/libc/gen/posix_spawn/t_spawnattr.c`, among them
 `t_spawn_pgroup` (the new group exists when the call returns),
