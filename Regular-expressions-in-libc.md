@@ -33,17 +33,30 @@ pristine).  `lib/libc/regex/regtre.c` is the glue:
   cannot occur inside another character's, so the prefilter is used in
   single-byte locales and UTF-8, not in encodings like SJIS.
 
+Bracket expressions follow the locale: an equivalence class
+`[[=x=]]` takes every character with the primary collation weight of
+`x` (in a French locale `[[=e=]]` matches `é` and `ë`), through the
+same libc functions `fnmatch` uses ([Locales in libc](Locales-in-libc));
+TRE's bracket parser adds the class as runs of consecutive characters.
+
 Matching takes time linear in the subject for REs without
 back-references; back-references are matched by backtracking.  The
 parser changes TRE needs are in one local copy of `lib/tre-parse.c`
 outside `dist/`, listed in `external/bsd/tre/README.aibsd`
 ([the import rule](Importing-upstream-projects#local-changes-glue-outside-dist)).
 
-TRE still gets two kinds of submatch wrong: a shortest repetition at the
-end of an RE (`(a*)(a*?)` on `aaa`) and back-references inside repeated
-groups (`a\(\([bc]\)\2\)*d`).  The `known_gaps` case of
-`tests/lib/libc/regex/t_regex_posix2024.c` records them as expected
-failures.  [todo: a tagged-DFA matcher of aiBSD's own to replace TRE's
+Whole matches are right, but TRE does not always report the
+sub-match positions POSIX asks for, and `regex(3)` lists the cases
+under BUGS: a subexpression need not take the longest string it can
+within the match (`(a|ab)(c|bcd)(d*)` on `abcd` gives `a` for the first);
+subexpressions inside a repetition that matched more than once with
+different alternatives (`((..)|(.))*`) or inside a bounded repetition
+of an optional atom (`X(.?){1,8}Y`); a back-reference to a
+subexpression of a repetition, which can match where it should not
+(`\(a\)*\1` matches the empty string at the start of `a`); and a
+shortest repetition at the end of an RE, which can cut the whole match
+short (`(a*)(a*?)` on `aaa`).  The tests mark each as an expected
+failure with its reason.  [todo: a tagged-DFA matcher of aiBSD's own to replace TRE's
 matcher; its design and tests once planned.]
 
 ## What POSIX leaves open, and the rule
@@ -90,6 +103,7 @@ earlier engine happened to do with such a construct is no constraint.
 | A backslash before a letter with no meaning | `\q`, `\y` | `REG_EESCAPE` |
 | A range that starts where another ends | `[a-m-o]` | `REG_ERANGE` |
 | A `{` in an ERE that does not start a valid bound | `a{x`, `a{1` | `REG_BADBR`, `REG_EBRACE` |
+| `(?` at the start of an ERE subexpression (TRE's extension syntax, undefined in POSIX) | `(?a)` | `REG_BADRPT` |
 
 Two exceptions keep the standard's own definitions: in a basic RE a
 `*` at the start of the RE or of a subexpression, or right after an
@@ -113,6 +127,9 @@ These are accepted, as most implementations accept them:
 - An empty alternative (`a||b`, `(a|)b`, `|a`), an empty RE and `()`
   match the empty string.
 - A bound may leave out its minimum: `a{,3}` is `a{0,3}`.
+- An unmatched `)` in an ERE is an ordinary character (`a)|b`), as in
+  Spencer's engine and glibc; the required-literal search treats it the
+  same way.
 - A backslash before a character that is not a letter makes it
   ordinary (`\/`, `\-`).
 - The GNU escapes listed under `REG_GNU` in `regex(3)` (`\w`, `\s`,
