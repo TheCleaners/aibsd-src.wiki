@@ -206,6 +206,50 @@ then need that state too, or fail to link.  When a public macro gains
 such a reference, check every place that compiles libc sources outside
 libc.
 
+## Collation and equivalence classes
+
+`LC_COLLATE` decides how `strcoll` and `strxfrm` order strings
+(`lib/libc/locale/collate.c`).  A locale's collation file, in the
+format `localedef` writes (FreeBSD's, up to ten weight levels), gives
+every collating element a list of **weights**, one per level: the
+primary weight separates letters (`e` from `f`), the secondary
+accents (`e` from `é`), the tertiary case, and so on.  An element may
+be a single character or a **contraction** of several, and a weight of
+0 at a level means the element is **ignorable** there: it does not
+affect the comparison at that level.  A locale without a collation
+file collates as C, by byte value.
+
+A bracket expression in a regular expression, an `fnmatch(3)` pattern
+or a `glob(3)` pattern may hold an **equivalence class**, `[[=e=]]`,
+which matches every collating element with the same primary weight as
+`e`: in a French locale, `e`, `é`, `è`, `ê` and `ë`.  libc gives each
+class a number (`__collate_equiv_value()`) and tests a character
+against it (`__collate_equiv_match()`); `regcomp` and `fnmatch` share the two
+functions, and `glob` matches through `fnmatch`.  The numbering is simple, and has to be
+exactly right:
+
+- **class = primary weight + 1** (`weight_class()`; `class_weight()`
+  goes back), so every weight, 0 included, has a class of its own;
+- **class 0** means "not in the tables", an element the locale does
+  not define; `fnmatch` then compares the element itself.
+
+The + 1 is what keeps primary-ignorable elements apart.  The elements
+of weight 0 (in the generated tables, the control characters, U+00A0 to
+U+00BF, `×` and `÷`) form one class, number 1, and a real
+weight of 1 forms class 2.  A numbering that used the weight itself and
+gave the ignorable elements class 1 as a special case would merge them
+with whatever element has weight 1: in the generated tables that is
+TAB, so `[[=\t=]]` would match some ninety unrelated characters.  An
+equivalence class must hold exactly the elements whose primary weight
+equals that of its name, and none else.
+
+Ranges inside brackets, unlike equivalence classes, take characters by
+value in every locale: `[a-z]` holds no capitals even where collation
+puts `A` between `a` and `b`.
+
+Tests: `tests/lib/libc/locale/t_bracket.c` (`fnmatch_equivalence` and
+`regex_equivalence`, TAB's class included; `ranges_by_value`).
+
 ## Gaps
 
 Known departures from POSIX, measured with the rest of libc by the
@@ -230,5 +274,7 @@ conformance suites ([Roadmap](Roadmap#phase-0--foundations), F2):
 - `sys/sys/ctype_inline.h`, `include/stdlib.h` (`MB_CUR_MAX`),
   `lib/libc/gen/isctype.c`.
 - `libexec/ld.elf_so/expand.c` (`c_isalpha`).
+- `lib/libc/locale/collate.c` — `strcoll`, `strxfrm`, equivalence
+  classes (`weight_class`, `class_weight`, `__collate_equiv_match`).
 - Tests: `tests/lib/libc/locale/t_uselocale.c`, `t_newlocale.c`,
   `t_strfmon.c`.

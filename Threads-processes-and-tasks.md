@@ -59,6 +59,63 @@ workqueue(9) (a pool of threads running queued work), softint(9)
 (software interrupts, for short work that must not sleep) or callout(9)
 (run a function after a delay, in softint context).
 
+### How a process is created: fork, exec and posix_spawn
+
+`fork(2)` makes a copy of the calling process (`fork1()`,
+`sys/kern/kern_fork.c`), and the child usually calls `execve(2)` at
+once to replace that copy with a new program.  `posix_spawn(3)` does
+both in one system call (`do_posix_spawn()`, `sys/kern/kern_exec.c`):
+the kernel makes the new process with a fresh, empty address space
+instead of a copy, and its first LWP starts not in user space but in
+the kernel function `spawn_return()`, which finishes the job in the
+child's own context:
+
+1. **The attributes** (`handle_posix_spawn_attrs()`): the process group
+   (`POSIX_SPAWN_SETPGROUP`) or a new session (`POSIX_SPAWN_SETSID`),
+   the scheduling policy and priority (`POSIX_SPAWN_SETSCHEDULER`,
+   `POSIX_SPAWN_SETSCHEDPARAM`: the child sets its own scheduling
+   parameters), the real IDs as effective IDs
+   (`POSIX_SPAWN_RESETIDS`), the signal mask
+   (`POSIX_SPAWN_SETSIGMASK`) and the signals reset to their default
+   action (`POSIX_SPAWN_SETSIGDEF`).
+2. **The file actions**: the opens, closes, `dup2`s and directory
+   changes listed with `posix_spawn_file_actions_*`, in order.
+3. **The parent is released.**  The calling thread has been waiting in
+   `do_posix_spawn()` since it started the child.  (If the child
+   cannot take its own read hold on `exec_lock` at once, because a
+   writer such as a change to the exec formats wants it, the parent
+   stays waiting until the exec is done; the attributes hold on return
+   either way.)
+4. **The exec** of the new image, the slow part, in parallel with the
+   parent, and the return to user space at the program's entry point.
+
+The order of 3 is what makes the attributes dependable: when
+`posix_spawn` returns, every one of them already holds.  A job-control
+shell can at once hand the terminal to the new process group with
+`tcsetpgrp` or signal it with `killpg`, because the group exists; a
+signal sent right after the call takes the default action that
+`POSIX_SPAWN_SETSIGDEF` asked for, instead of being discarded under an
+inherited `SIG_IGN`; and `sched_getparam` on the new pid shows the
+requested values.  Keeping the parent waiting through steps 1 and 2
+costs little, since they are small; the exec, which reads the program
+and maps it, runs while the parent goes on.
+
+**Errors.**  POSIX allows two ways to report a failure in the child,
+and both are provided:
+
+- By default, a failing attribute, file action or exec makes the child
+  exit with status 127, and `posix_spawn` returns 0 with the child's
+  pid, so the caller can reap it and see the status.
+- With `POSIX_SPAWN_RETURNERROR` (a NetBSD flag), the parent waits for
+  the exec as well, and `posix_spawn` returns the error itself.  Only this flag keeps the parent waiting through
+  the exec.
+
+Tests: `tests/lib/libc/gen/posix_spawn/t_spawnattr.c`, among them
+`t_spawn_pgroup` (the new group exists when the call returns),
+`t_spawn_sigdef` (a signal sent at once takes the default action) and
+`t_spawn_schedparam` (the new process has the requested
+parameters).
+
 ### How a process exits
 
 `exit1()` does things in an order that matters to drivers:

@@ -152,6 +152,36 @@ and everything libc needs around it is glue in `lib/libc/softfloat3`:
   rounding, Arm's default NaN), `8086-SSE` on x86_64 (tininess after
   rounding, x86's), so the software behaves like the port's hardware.
 
+### One object per helper
+
+`tf.c` is one source file, but it is compiled once per helper: the
+build generates `tf_<name>.c` for every name in `SOFTFLOAT3_TF`
+(`lib/libc/softfloat3/Makefile.inc`), each holding only
+
+```c
+#define TF___addtf3
+#include "tf.c"
+```
+
+and `tf.c` wraps every helper in `#ifdef TF_<name>`, so each object
+defines exactly one helper (the shared static functions are marked
+`__unused`).  libgcc and compiler-rt are built the same way, and for
+the same reason, which lies in how a static link reads archives.
+
+A linker takes a member out of an archive (`libc.a`, `libgcc.a`) only
+when that member defines a symbol that is still undefined, and then it
+takes the **whole member**, with every other symbol it defines.  A
+static link puts the compiler's runtime before libc on the command
+line, so the binary128 helpers a program calls come from `libgcc.a`
+first.  If a libc function then needs a helper libgcc did not supply,
+the linker goes to `libc.a` for it.  Were all the helpers one object,
+that object would come in whole and define a second time every helper
+already taken from libgcc, and the link would fail with multiple
+definitions.  With one helper per object, the linker takes from each
+archive exactly the helpers still missing, and the two runtimes mix
+without conflict.  The rule holds for any library that provides
+symbols another archive may also provide: one definition per object.
+
 On top of SoftFloat, `tf.c` writes what SoftFloat lacks:
 
 - **128-bit integer conversions.**  To binary128, a 128-bit integer is
@@ -208,7 +238,7 @@ NaN's payload unless it made the NaN itself.
 ## Source pointers
 
 `lib/libc/softfloat3/` (`tf.c`, `platform.h`, `sf_names.h`,
-`Makefile.inc`); `external/bsd/softfloat3`;
+`Makefile.inc` with `SOFTFLOAT3_TF`); `external/bsd/softfloat3`;
 `tests/lib/libm/t_binary128.c`; `lib/libc/compiler_rt/Makefile.inc`
 (which helpers libc carries, per port); `sys/external/bsd/compiler_rt/dist/compiler-rt/lib/builtins/`
 (`addtf3.c`, `fp_add_impl.inc`, `fp_mul_impl.inc`, `fp_div_impl.inc`,
