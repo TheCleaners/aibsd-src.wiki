@@ -116,6 +116,43 @@ Tests: `tests/lib/libc/gen/posix_spawn/t_spawnattr.c`, among them
 `t_spawn_schedparam` (the new process has the requested
 parameters).
 
+### User threads: stack size and the last thread
+
+A POSIX thread is an LWP made by libpthread (`pthread_create`, and C11's
+`thrd_create` on top of it), on a stack libpthread allocates or the
+caller supplies.  Two process-wide rules live in libpthread, not in the
+kernel:
+
+- **The minimum stack.**  `PTHREAD_STACK_MIN` (`<limits.h>`) is 16384
+  bytes, and `sysconf(_SC_THREAD_STACK_MIN)` answers the larger of that
+  and the page size; `pthread_attr_setstacksize` and
+  `pthread_attr_setstack` refuse anything smaller with `EINVAL`.  The
+  minimum is what a thread needs to call into libc at all: its first
+  `malloc` sets up the allocator's per-thread state, and a signal
+  delivered on its stack needs `MINSIGSTKSZ` (8192 bytes) for the
+  signal frame alone.  A one-page minimum let a program create a thread
+  that faulted on its first call.  libc's own functions are kept small
+  in stack for the same reason: `sysconf` keeps its large-framed helper
+  out of line (`__noinline`), so that querying limits works on a
+  minimum-size thread.  `tests/lib/libc/gen/t_sysconf.c` (`small_stack`)
+  queries every name on such a thread; `tests/lib/libpthread/t_stack.c`
+  (`stack_min`) checks both attribute functions at the boundary.
+  [todo: per-architecture signal-frame minimums (`AT_MINSIGSTKSZ`,
+  `_SC_MINSIGSTKSZ`) before large vector state (AMX, long SVE vectors)
+  is enabled; the thread stack minimum follows them.]
+- **The last thread.**  POSIX and C11 say that when the last thread
+  terminates, the process exits as if `exit(0)` were called.
+  libpthread counts the threads that have not begun to exit, the
+  initial thread included (`pthread__active`, as FreeBSD's libthr
+  does); the thread that takes the count to zero in `pthread_exit`
+  (also reached through `thrd_exit` and cancellation) calls `exit(0)`
+  after its cleanup handlers and thread-specific data destructors, so
+  `atexit` handlers run and stdio buffers are flushed.  Ending the last
+  LWP in the kernel instead would skip both.  The count covers threads
+  libpthread made; an LWP made directly with `_lwp_create` is not
+  counted.  A forked child starts again at one.  `tests/lib/libpthread/t_exit.sh`
+  covers the main thread exiting first and a forked child's only thread.
+
 ### How a process exits
 
 `exit1()` does things in an order that matters to drivers:

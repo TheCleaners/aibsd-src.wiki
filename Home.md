@@ -104,7 +104,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 5. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
    [partial] — the `fs_flags` bits that diverged; FFS's allocation,
    WAPBL and soft dependencies are still to come.
-6. [tmpfs](tmpfs) [todo] — a file system in memory, on anonymous UVM
+6. [tmpfs](tmpfs) [partial] — a file system in memory, on anonymous UVM
    objects.
 7. [The NFS client](The-NFS-client) [stub] — `nfsiod` and
    asynchronous I/O, unstable writes and commits, read faults under

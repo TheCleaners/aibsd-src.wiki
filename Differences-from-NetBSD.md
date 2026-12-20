@@ -49,3 +49,30 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   A program that reads `ut_ss` while asking for a strict standard mode
   must also define `_NETBSD_SOURCE`, which is what makes the extension
   visible.
+
+## Threads
+
+- **The minimum thread stack is 16384 bytes.**  `PTHREAD_STACK_MIN` is
+  16384 (NetBSD: 4096), and `sysconf(_SC_THREAD_STACK_MIN)` returns the
+  larger of that and the page size.  `pthread_attr_setstacksize` and
+  `pthread_attr_setstack` both fail with `EINVAL` below it (NetBSD's
+  `pthread_attr_setstack` did not check).  A smaller stack cannot hold
+  a thread that calls into libc
+  ([why](Threads-processes-and-tasks#user-threads-stack-size-and-the-last-thread)).
+  A binary or language runtime that has 4096 built in as the minimum
+  and asks for a stack between 4096 and 16383 bytes now gets `EINVAL`
+  where it used to get a thread that could not run; the fix is to ask
+  `sysconf(_SC_THREAD_STACK_MIN)` at run time.
+- **The last thread's exit is `exit(0)`.**  When the last thread of a
+  process ends through `pthread_exit`, `thrd_exit` or cancellation, the
+  process exits as if `exit(0)` were called: `atexit` handlers run and
+  stdio buffers are flushed, as POSIX and C11 require.  NetBSD ended
+  the process without either, so buffered output was lost.
+
+## File systems
+
+- **tmpfs: a store through a shared mapping updates both times.**  A
+  write through a `MAP_SHARED` mapping of a tmpfs file marks `st_mtime`
+  and `st_ctime` (NetBSD marked only `st_mtime`), and every store after
+  an `msync` or `fsync` marks them again, as on disk file systems
+  ([tmpfs](tmpfs#times-for-writes-through-a-mapping)).

@@ -552,7 +552,10 @@ its own plan page when it starts.
   measured by our own: a header check for the 2024 headers in
   libc-test's style (offered back to libc-test), and ATF tests per new
   function from the standard's text, with FreeBSD's tests where the
-  code comes from FreeBSD.
+  code comes from FreeBSD.  The first Open POSIX baseline passes 1381
+  of 1528 tests; every remaining failure is inherited from NetBSD, and
+  the largest group is `shm_open`
+  ([Backlog](Backlog#netbsd-core-changes) 122).
 - **C1 Futex foundation** (done): libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
