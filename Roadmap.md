@@ -808,6 +808,24 @@ its own plan page when it starts.
   (FreeBSD's hmt), a native libseat backend on the console work
   (session switching, DRM master hand-over, device revocation, no
   logind), and hotplug from devpubd and drvctl.
+  Build switches (planned layout; [todo: none of them in the tree
+  yet]), following full strength by default, lighter by selection:
+  - `MKWAYLAND`: libwayland, wayland-protocols, libxkbcommon and
+    libinput.  These are shared libraries that other components use
+    besides the compositor (Mesa's EGL and Vulkan Wayland support,
+    Xwayland, toolkits), so they are on by default wherever X is built.
+  - `MKWESTON`: the Weston compositor and its session files, in a set
+    of their own.  Implies `MKWAYLAND`; on by default on the desktop
+    ports.
+  - Xwayland is built with the X server from xsrc when `MKX11` and
+    `MKWAYLAND` are both set.  It does not depend on `MKWESTON`, so a
+    build without Weston still runs X clients under another compositor.
+  - The default session follows `MKWESTON`: Weston when it is set, the
+    plain X session otherwise, so `MKWESTON=no` still gives a coherent
+    X desktop.
+  - Rule: the compositor and the libraries are never one switch.
+    Turning the compositor off must not remove Mesa's Wayland support
+    or Xwayland.
 - **D4 Accessibility**, part of the console work, not a later track
   ([plan, item 14](Plan-files-mmap-memory-and-attach#console-and-display-roadmap)):
   wscons reports screen changes (new text, cursor movement, screen
