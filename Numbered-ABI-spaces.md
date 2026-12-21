@@ -124,9 +124,12 @@ blocked in the old entry points.
 
 Some POSIX rules cannot be applied to every program at once: an old
 static binary carries libc's code of its day, which may rely on the
-leniency the rule removes, and cannot be relinked.  Such a rule is
-gated on the version the program was built for, as FreeBSD gates
-behaviour on a binary's `osreldate`:
+leniency the rule removes, and cannot be relinked; and a kernel
+installed before the userland it runs must not break that userland.
+So when exec loads a program, the version in its NetBSD note decides
+whether it gets the POSIX rules the kernel used to relax, and `fork`
+passes the choice on, as FreeBSD gates behaviour on a binary's
+`osreldate`:
 
 1. **The version.**  `crt0` records `__NetBSD_Version__`
    (`<sys/param.h>`) in the program's NetBSD ELF note
@@ -134,16 +137,21 @@ behaviour on a binary's `osreldate`:
    and exec reads it into the exec package as `ep_osversion`.  A
    program of another emulation has no NetBSD note, so its version is
    0.
-2. **A version per rule.**  `<sys/exec.h>` names the first version
-   that gets each rule (`MMAP_STRICT_VERSION`, 1199001700, for 11.99.17).
-   Introducing a rule bumps `__NetBSD_Version__` to that version, so
-   every program built from then on carries it.
+2. **The first strict version.**  `<sys/exec.h>` names the first
+   version that gets the strict rules (`POSIX_STRICT_VERSION`,
+   1199001700, for 11.99.17).  Introducing a rule bumps
+   `__NetBSD_Version__`, so every program built from then on carries
+   a version at or above it.
 3. **A process flag.**  At exec the kernel compares `ep_osversion`
-   with the rule's version and sets or clears a flag in `p_flag`
-   (`PK_MMAPSTRICT`); `fork` passes the flag on, and the next exec
-   decides afresh.  The system call tests the flag, not the version.
+   with that version and sets or clears `PK_POSIXSTRICT` in `p_flag`;
+   `fork` passes the flag on, and the next exec decides afresh.  The
+   system calls test the flag, not the version.
 
-The first rule gated this way: `mmap(2)` needs exactly one of
+`tests/kernel/t_posixstrict` runs a helper twice, once as built and
+once as a copy whose note is rewritten to claim 11.0, and checks every
+gated rule each way.  The rules gated so far:
+
+**`mmap` flags.**  `mmap(2)` needs exactly one of
 `MAP_SHARED` and `MAP_PRIVATE`, and fails with `EINVAL` otherwise.
 Both together were always refused; neither was taken as private, and
 libc and libpthread relied on that (the initial TLS block, the rune
@@ -154,6 +162,19 @@ leniency.  The rule belongs to the process, so every shared library the
 program loads runs under it: a library that passes neither flag fails
 with `EINVAL` inside a program built for 11.99.17 or later, however old
 the library, until it is rebuilt.  There is no leniency per library.
+
+**`poll` descriptor count.**  `poll(2)` fails with `EINVAL` when
+`nfds` is above `{OPEN_MAX}`, the soft `RLIMIT_NOFILE` that
+`sysconf(_SC_OPEN_MAX)` reports, as on Linux
+(`sys/kern/sys_select.c`).  Older binaries keep the old bound, the hard
+limit plus 1000, so that a kernel installed before userland does not
+break sandboxes that lower the descriptor limit and then poll.  A
+sandbox that keeps a pollable descriptor therefore sets its limit to at
+least the number it polls: the pre-authentication child of sshd
+(`sshd-auth`) lowers `RLIMIT_NOFILE` to 1, not 0, with descriptor 0
+already on `/dev/null`, so no new descriptor can be allocated, and it
+checks that descriptor 0 is open.  `select(2)` is not gated yet
+([Backlog](Backlog#netbsd-core-changes) 139).
 
 Bumping `__NetBSD_Version__` also changes the kernel's release, and
 with it the module directory, `/stand/<arch>/<version>/modules`

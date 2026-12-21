@@ -108,6 +108,11 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 
 ## Memory mappings
 
+- **Programs built for 11.99.17 or later get stricter POSIX rules.**
+  At exec the version in the program's NetBSD note decides, and the
+  choice (`PK_POSIXSTRICT`) passes on through `fork`; older binaries
+  and other emulations keep NetBSD's leniency
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
 - **`mmap` needs exactly one of `MAP_SHARED` and `MAP_PRIVATE`** for
   programs built for 11.99.17 or later; NetBSD took neither as
   private.  Older binaries and other emulations keep that leniency.
@@ -206,6 +211,14 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   new descriptor and released the receiver's own record locks on the
   file
   ([Files](Files-descriptors-and-device-nodes#passing-descriptors-over-a-local-socket)).
+
+- **`poll` fails with `EINVAL` when `nfds` is above `{OPEN_MAX}`**, the
+  soft descriptor limit that `sysconf(_SC_OPEN_MAX)` reports, for
+  programs built for 11.99.17 or later; NetBSD allowed the hard limit
+  plus 1000, which older binaries keep
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
+  `sshd`'s pre-authentication child sandboxes with a descriptor limit
+  of 1 instead of 0, so it can still poll its connection.
 
 ## Clocks and timers
 

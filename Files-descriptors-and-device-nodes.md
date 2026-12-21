@@ -447,6 +447,13 @@ that is not ready calls `selrecord(curlwp, &sc->sc_selinfo)` on a
 waiters, who poll again.  The pattern is level-triggered and
 stateless: every call re-asks every file.
 
+`poll` takes at most `{OPEN_MAX}` descriptors (the soft
+`RLIMIT_NOFILE`) for programs built for the strict rules
+([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
+`select` takes sets of `FD_SETSIZE` (256) bits; a program with more
+sockets than that waits with `poll` on a `pollfd` array instead of
+allocating larger sets, as `routed` does.
+
 **A selinfo is `seldestroy()`ed before the memory holding it is freed
 or reinitialised**: a waiting LWP keeps a record of it, and only
 `seldestroy` takes that record away.  It does not wake the waiter,
