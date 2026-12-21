@@ -29,8 +29,8 @@ Private changes and copy-on-write copies live here.  See [Virtual
 memory](Virtual-memory#uvms-data-structures).
 
 **anonymous object (aobj)** — a UVM object of swap-backed memory
-(`uao_create`): System V shared memory, tmpfs files, memfd, and the
-compat layer's shmem files.  It records the swap slot of each paged-out
+(`uao_create`): System V shared memory, tmpfs files, POSIX shared
+memory and memfd objects, and the compat layer's shmem files.  It records the swap slot of each paged-out
 page.
 
 **AST** (N) — asynchronous system trap: work posted for an LWP (a reschedule, a signal) that runs on its way back to user mode, in `userret()`. [Architecture overview](Architecture-overview#12-the-way-out).

@@ -84,6 +84,28 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   an `msync` or `fsync` marks them again, as on disk file systems
   ([tmpfs](tmpfs#times-for-writes-through-a-mapping)).
 
+## Shared memory
+
+- **`shm_open` needs no `/var/shm`.**  Named shared memory objects
+  live in the kernel, reached by the system calls `shm_open` and
+  `shm_unlink`; NetBSD's librt kept them as files in a tmpfs that had to
+  be mounted on `/var/shm`, and failed without it.  They work in a
+  chroot or container with no mount, and
+  `sysconf(_SC_SHARED_MEMORY_OBJECTS)` always answers `200112L`
+  ([Shared memory objects](Shared-memory-objects)).
+- **Name rules.**  Leading slashes are skipped (`"/x"` and `"x"` are
+  one object, as on Linux); another slash or an empty name gives
+  `EINVAL`.
+- **Limits.**  Named objects count against `kern.posix.shm_maxbytes`
+  and `kern.posix.shm_maxobjects` (`ENOSPC`), and `RLIMIT_FSIZE`
+  applies to them and to memfd objects.
+- **Mappings past the end.**  `mmap` of a shared memory or memfd object
+  may reach past its end (`SIGBUS` there), and a shrinking `ftruncate`
+  takes the discarded pages out of every mapping.
+- **memfd as on Linux.**  A memfd object is `S_IFREG|0777` with no
+  links and its creator as owner; `F_SETFL`, `poll` and kqueue work;
+  the largest protection of a mapping follows the open mode.
+
 ## Name lookup
 
 - **`getaddrinfo` accepts `AI_V4MAPPED` and `AI_ALL`**, which NetBSD

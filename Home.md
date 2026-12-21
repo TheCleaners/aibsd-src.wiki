@@ -86,6 +86,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    — physical runs, page relocation, fragmentation.
 6. [Memory and DMA](Memory-and-DMA) [written] — `bus_dma`, mapping
    memory into processes, caching attributes, reclaim hooks.
+7. [Shared memory objects](Shared-memory-objects) [written] —
+   `shm_open` and memfd in the kernel: names, limits, mappings past the
+   end.
 
 ### B5. Files and storage
 

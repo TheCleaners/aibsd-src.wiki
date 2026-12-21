@@ -553,9 +553,11 @@ its own plan page when it starts.
   libc-test's style (offered back to libc-test), and ATF tests per new
   function from the standard's text, with FreeBSD's tests where the
   code comes from FreeBSD.  The first Open POSIX baseline passes 1381
-  of 1528 tests; every remaining failure is inherited from NetBSD, and
-  the largest group is `shm_open`
-  ([Backlog](Backlog#netbsd-core-changes) 122).  In strict POSIX mode
+  of 1528 tests; every remaining failure is inherited from NetBSD.  The
+  largest group, `shm_open`, is served by
+  [shared memory objects in the kernel](Shared-memory-objects); the
+  `ENOMEM` errors of the mapping calls remain
+  ([Backlog](Backlog#netbsd-core-changes) 124).  In strict POSIX mode
   the inherited headers still show XSI-only headers and names
   (`<syslog.h>`, System V IPC, `<utmpx.h>`, `<fmtmsg.h>`, `<ndbm.h>`,
   `<search.h>` and others); narrowing them, with a check that names of

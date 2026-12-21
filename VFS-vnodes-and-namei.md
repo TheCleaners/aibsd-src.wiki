@@ -1,4 +1,4 @@
-*Part B5, chapter 1 (The kernel: files and storage) · previous: [Memory and DMA](Memory-and-DMA) · [contents](Home) · next: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)*
+*Part B5, chapter 1 (The kernel: files and storage) · previous: [Shared memory objects](Shared-memory-objects) · [contents](Home) · next: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)*
 
 # VFS, vnodes and namei
 

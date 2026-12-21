@@ -149,9 +149,13 @@ nothing.  The blocks in use:
 | `_SC_*` | `<sys/unistd.h>` | 3001–3027 |
 | `_CS_*` | `<sys/unistd.h>` | 3001–3032 |
 
-A new name takes the next value in its block.  System call numbers are
-not such a space: a new call goes into `syscalls.master` like any other
-and a merge resolves the slot.
+A new name takes the next value in its block.  System call numbers
+follow the same rule with a lower boundary: the tables hold 1024
+entries, 507 to 767 stay unused for NetBSD to grow into, and calls
+added here start at 768 (`_ksem_clockwait` 768, `shm_open` 773,
+`shm_unlink` 774, in both `syscalls.master` files).
+`makesyscalls.sh` accepts a line `first-last UNIMPL` for such a range,
+so the master files need no placeholder per number.
 
 Two mechanisms answer "is option X supported", and they must agree:
 
@@ -168,16 +172,16 @@ Two mechanisms answer "is option X supported", and they must agree:
 
 For options whose support is fixed (everything libc and the kernel
 provide unconditionally), `lib/libc/gen/sysconf.c` returns the macro
-itself, so the two cannot drift.  Two options depend on how the system
-is configured, so their macros are 0 and sysconf tests what a program
-would use:
+itself, so the two cannot drift.  One option depends on how the
+kernel is configured, so its macro is 0 and sysconf tests what a
+program would use:
 
 - `_SC_IPV6`: whether the kernel has IPv6, seen as the presence of its
   sysctl tree (`net.inet6.ip6`).
-- `_SC_SHARED_MEMORY_OBJECTS`: whether `shm_open(3)` can work.  librt
-  keeps shared memory objects in `/var/shm`, which must be a tmpfs open
-  to everyone with the sticky bit; sysconf makes the same test librt
-  makes, so its answer is conclusive.
+
+`_SC_SHARED_MEMORY_OBJECTS` is fixed (aiBSD): shared memory objects
+live in the kernel ([Shared memory objects](Shared-memory-objects)),
+so `shm_open(2)` needs no mount and the macro is `200112L`.
 
 The same rule applies to the options not provided (device control,
 sporadic servers, typed memory, the X/Open real-time groups, ...):
@@ -278,10 +282,11 @@ installed.  Manual pages for library and system calls are listed in
 
 ## Checklist: adding a system call
 
-1. Take the next free number in `sys/kern/syscalls.master` (and the same
-   number in `sys/compat/netbsd32/syscalls.master` with a netbsd32
-   wrapper, if 32-bit programs should have it); regenerate both sets of
-   tables; add `RUMP` if rump kernels should offer it.
+1. Take the next free number from 768 on in
+   `sys/kern/syscalls.master` (and the same number in
+   `sys/compat/netbsd32/syscalls.master` with a netbsd32 wrapper, if
+   32-bit programs should have it); regenerate both sets of tables;
+   add `RUMP` if rump kernels should offer it.
 2. The handler, and `syscall_establish` in the module for a `MODULAR`
    call.
 3. The libc stub in `lib/libc/sys/Makefile.inc`; the wrapper in the

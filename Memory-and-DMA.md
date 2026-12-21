@@ -1,4 +1,4 @@
-*Part B4, chapter 6 (The kernel: memory) · previous: [Contiguous physical memory](Contiguous-physical-memory) · [contents](Home) · next: [VFS, vnodes and namei](VFS-vnodes-and-namei)*
+*Part B4, chapter 6 (The kernel: memory) · previous: [Contiguous physical memory](Contiguous-physical-memory) · [contents](Home) · next: [Shared memory objects](Shared-memory-objects)*
 
 # Memory and DMA
 
