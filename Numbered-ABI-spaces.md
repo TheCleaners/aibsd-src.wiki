@@ -204,6 +204,53 @@ with it the module directory, `/stand/<arch>/<version>/modules`
 built after the bump loads its modules from the new directory, so
 kernel and modules are installed together.
 
+#### What the gate costs and where it stops
+
+The cost is one comparison at exec and one bit tested in the system
+call that enforces a rule; nothing is looked up per call, and the
+version is not kept after exec.  What the gate can do is bounded by
+what it decides on, one process's own requests:
+
+- **Only rules about the caller's own request can be gated.**  A rule
+  whose effect another process or a file system sees applies to every
+  program at once: whether one process may signal another, what a
+  rename does to a directory, the times stored in an inode.  A
+  strict and a lenient process meet there, and the kernel cannot
+  answer each by its own version.
+- **One boundary.**  A single flag says "built at or after
+  `POSIX_STRICT_VERSION`".  Every rule gated by it applies to every
+  program whose note carries that version, including programs built at
+  that version before the rule was added.  A rule introduced once
+  programs of the version are in use needs a version of its own: a
+  later constant and its own test of `ep_osversion`, or a second flag.
+- **The program decides for its libraries.**  A library runs under the
+  choice of the program that loaded it, so a library built before a
+  rule fails in a new program until it is rebuilt.
+- **Sizes compiled into code are not the kernel's to version.**
+  `FD_SETSIZE` changes only programs compiled afterwards; where a
+  library reads a caller's set, compatibility comes from the library's
+  symbols (`svc_getreqset` and `svc_getreqset2`), not from the gate.
+- **Programs without the note** (other emulations, which have no
+  NetBSD note) are always lenient.
+
+#### Adding a gated rule
+
+1. Enforce the rule where the system call checks its arguments, under
+   `(p->p_flag & PK_POSIXSTRICT) != 0`, and keep the old behaviour in
+   the other branch, unchanged.
+2. If programs already carry the current version and the rule must not
+   reach them, bump `__NetBSD_Version__` and give the rule its own
+   version, as the second point above describes.
+3. Fix the base system's own callers that rely on the leniency, so that
+   rebuilt programs keep working (libc's start-up code for `mmap`,
+   `sshd-auth`'s sandbox for `poll`, `routed` for `select`).
+4. Add the rule to `tests/kernel/h_posixstrict.c`, so that
+   `t_posixstrict` checks it both for the program as built and for the
+   copy whose note claims an old version, and document the error in
+   the system call's manual page.
+5. List it among the gated rules here and in
+   [Differences from NetBSD](Differences-from-NetBSD).
+
 ## sysconf and pathconf names
 
 `sysconf(_SC_TIMEOUTS)` passes a number, defined in `<sys/unistd.h>`.
