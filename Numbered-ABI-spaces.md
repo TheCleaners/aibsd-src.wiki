@@ -150,7 +150,10 @@ libc and libpthread relied on that (the initial TLS block, the rune
 tables, the thread-specific data arena), so every older static binary
 makes such a call.  Programs whose note records 11.99.17 or
 later get the POSIX rule; older binaries and other emulations keep the
-leniency.
+leniency.  The rule belongs to the process, so every shared library the
+program loads runs under it: a library that passes neither flag fails
+with `EINVAL` inside a program built for 11.99.17 or later, however old
+the library, until it is rebuilt.  There is no leniency per library.
 
 Bumping `__NetBSD_Version__` also changes the kernel's release, and
 with it the module directory, `/stand/<arch>/<version>/modules`

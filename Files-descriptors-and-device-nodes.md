@@ -208,12 +208,13 @@ answer:
   or two hard links.  This holds for `rename` and `renameat` alike;
   there is no second entry point with the 4.4BSD rule, which removed
   the old name.
-- **A target whose last component is `.` or `..` gives `EINVAL`.**
-  The check reads the path text before any lookup
-  (`pathbuf_final_isdot()` in `sys/kern/vfs_lookup.c`, trailing
-  slashes skipped).  After a lookup the answer would depend on the
-  file system, since most refuse a rename lookup of `.` themselves,
-  with `EISDIR`.
+- **A path whose last component is `.` or `..` gives `EINVAL`**, on
+  either side.  The target is checked on its path text before any
+  lookup (`pathbuf_final_isdot()` in `sys/kern/vfs_lookup.c`, trailing
+  slashes skipped), because after a lookup the answer would depend on
+  the file system: most refuse a rename lookup of `.` themselves, with
+  `EISDIR`.  The source is checked on its final component after its
+  lookup.
 - **File times are range-checked.**  `utimensat` and `futimens` give
   `EINVAL` for a `tv_nsec` that is neither `UTIME_NOW` nor
   `UTIME_OMIT` and lies outside [0, 999999999].  `utimes`, `lutimes`

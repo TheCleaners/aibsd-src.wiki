@@ -110,7 +110,10 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 
 - **`mmap` needs exactly one of `MAP_SHARED` and `MAP_PRIVATE`** for
   programs built for 11.99.17 or later; NetBSD took neither as
-  private.  Older binaries and other emulations keep that leniency
+  private.  Older binaries and other emulations keep that leniency.
+  The program's ELF note decides at exec, and every library it loads
+  runs under the rule: an older shared library that passes neither
+  flag fails with `EINVAL` in a new program until it is rebuilt
   ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
 - **`mmap` of length 0 fails with `EINVAL` for anonymous mappings
   too**; NetBSD returned the hint address (NULL without one) as a
@@ -160,9 +163,10 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   through `__posix_rename`, which `<stdio.h>` selects in strict POSIX
   and X/Open builds; `rename` in default builds and `renameat` removed
   the old name, the 4.4BSD rule ([Files](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)).
-- **A rename target ending in `.` or `..` gives `EINVAL` on every file
-  system**, checked on the path text before the lookup; under NetBSD
-  the answer was each file system's, mostly `EISDIR` ([Files](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)).
+- **A rename path ending in `.` or `..` gives `EINVAL` on every file
+  system**, for the source and the target; the target is checked on
+  its path text before the lookup, where under NetBSD the answer was
+  each file system's, mostly `EISDIR` ([Files](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)).
 - **File times are range-checked.**  `utimensat` and `futimens` give
   `EINVAL` for a `tv_nsec` outside [0, 999999999] that is neither
   `UTIME_NOW` nor `UTIME_OMIT`; NetBSD stored it.  `utimes` has no
