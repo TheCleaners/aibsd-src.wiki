@@ -201,6 +201,19 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 
 ## Clocks and timers
 
+- **Absolute `CLOCK_REALTIME` timers and waits follow steps of the
+  clock**, as POSIX `clock_settime()` requires: they expire when the
+  clock reads their time, at once if a step passes it, and relative
+  ones are not affected.  This covers `clock_nanosleep`, the timed
+  pthread waits, `sem_timedwait` and `sem_clockwait`, `mq_timedsend`
+  and `mq_timedreceive`, `futex` with `FUTEX_CLOCK_REALTIME`,
+  `EVFILT_TIMER` with `NOTE_ABSTIME` and `TIMER_ABSTIME` timers.
+  In NetBSD a step did not move a deadline once armed: an absolute
+  wait or timer ran out the interval computed before a step forward.
+  Relative timers, `ITIMER_REAL` and `timerfd` included, run in uptime,
+  reloads too, so a step moves neither their expiry nor their period
+  ([Callouts on the realtime clock](Time-timers-and-scheduling#callouts-on-the-realtime-clock-aibsd)).
+
 - **`clock_nanosleep` on a CPU-time clock fails**: `EINVAL` for the
   calling thread's own clock, `ENOTSUP` for the others, as POSIX
   specifies; NetBSD gave `EOPNOTSUPP` for both

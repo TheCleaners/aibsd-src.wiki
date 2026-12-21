@@ -340,6 +340,53 @@ not run, `callout_hardclock()` takes due callouts off the tree at each
 tick.  Tick and time callouts share
 everything else, and one callout may be scheduled either way.
 
+### Callouts on the realtime clock (aiBSD)
+
+POSIX `clock_settime()` asks that absolute time services based on
+`CLOCK_REALTIME` expire when the clock reads their time -- at once if a
+step takes the clock past it -- and that a step leave relative ones
+alone.  A deadline fixed in uptime when it is armed cannot do that, so
+callouts take a clock: `callout_schedule_clock()` and
+`callout_reset_clock()` accept `CLOCK_MONOTONIC` (nanoseconds of
+uptime, as `callout_schedule_ns()`) or `CLOCK_REALTIME` (nanoseconds
+since the Epoch).
+
+- **One tree, one key space.**  A realtime callout (`CALLOUT_REALTIME`)
+  goes on its CPU's time tree like any other, keyed by the uptime its
+  deadline stands for: the deadline less the boot time that CPU keys
+  realtime callouts by, `cc_rtbase`.  A deadline before boot gives key
+  0 and stays due.
+- **A step rebases every CPU.**  `tc_setclock()` changes the boot time
+  and calls `callout_realtime_stepped()`, which rebases each CPU under
+  its lock: the realtime callouts on its tree and its to-do list move
+  by the change of the boot time, and the CPU's event is set again by
+  the tree's head.  A step forward brings them nearer, a step back
+  pushes them out.
+- **A schedule rebases first.**  A realtime schedule rebases the CPU it
+  takes before computing the key, so a new callout is never keyed by a
+  boot time that a step has made stale.
+- **Only steps move them.**  `adjtime(2)` and NTP slew the rate; the
+  uptime clock follows, and no key changes.
+- `callout_t` keeps its size: the clock is a flag, so the change is no
+  ABI change for modules.
+
+The waiting primitives take a clock too: `sleepq_block_clock()`,
+`cv_timedwait_sig_clock()` and `kpause_clock()`, and `ts2deadline()`
+hands back the clock its deadline is in.  Rump kernels, whose clock is
+not stepped under them, convert a realtime deadline to the time left
+when they start to wait.
+
+The model `tests/models/kern/CalloutTime.tla` covers realtime callouts,
+steps and the rebase (`CalloutTime_rt.cfg`): **RtNoEarly** (a realtime
+callout never runs before the clock reads its deadline, unless that had
+passed when it was scheduled or a step is under way) and
+**KeyedByBase** (a pending realtime callout is keyed by its CPU's
+base).  The variants `norebase` (a schedule without the rebase) and
+`noshift` (a rebase that does not move the keys) break them, and
+`norearm` (a rebase that does not set the event again) breaks
+Covered.  `tests/kernel/t_clock_step` steps the clock against each
+service below and puts it back; it needs root and runs exclusively.
+
 ### Which CPU a callout runs on
 
 Placement is **push**: a callout is scheduled onto the CPU that
@@ -392,7 +439,8 @@ in use.
 Each of these rules is checked by a model in `tests/models/kern`:
 CalloutLock (lock-bound callouts), CalloutMove (halt against
 schedule and moves between CPUs), CalloutTime (time callouts: none
-runs early, the event always covers the tree), ClockIntr (the queues
+runs early, the event always covers the tree; realtime callouts follow
+steps), ClockIntr (the queues
 and kicks) and TickIdle (tick callouts on stopped CPUs)
 ([Models of kernel protocols](Models-of-kernel-protocols)).
 
@@ -465,12 +513,17 @@ deadline for all its rounds, so the rounds add up to the timeout
 
 `nanosleep(2)` and `clock_nanosleep(2)` (`nanosleep1()` in
 `sys/kern/kern_time.c`) turn the request into a deadline with
-`ts2deadline()` and sleep with `kpause_ns()`.  For `CLOCK_MONOTONIC`
-an absolute time is the deadline itself; for `CLOCK_REALTIME`, which
-can be stepped, the deadline is the time left, and a sleeper that wakes
-before the wall-clock time looks again and sleeps the rest.  A step
-forward while it sleeps is noticed only when the deadline computed
-before the step comes ([Backlog](Backlog#netbsd-core-changes) 131).
+`ts2deadline()` and sleep with `kpause_clock()`.  A relative sleep, on
+any clock, is a deadline in uptime, which a step of the realtime clock
+does not move.  An absolute sleep on `CLOCK_MONOTONIC` is the deadline
+itself; an absolute sleep on `CLOCK_REALTIME` waits on the realtime
+clock ([above](#callouts-on-the-realtime-clock-aibsd)), so it ends
+when the clock reads its time, at once if a step passes it.  The same
+holds for every absolute `CLOCK_REALTIME` wait: `lwp_park` and with it
+the timed pthread waits, `sem_timedwait` and `sem_clockwait`,
+`mq_timedsend` and `mq_timedreceive`, `futex` waits with
+`FUTEX_CLOCK_REALTIME`, and `EVFILT_TIMER` with `NOTE_ABSTIME`.  A
+relative `futex` timeout runs in uptime whatever its clock.
 The CPU time clocks stay on ticks, and `clock_nanosleep` does not
 sleep on them: it fails with `EINVAL` for the calling thread's own
 CPU-time clock, which could never advance while the thread sleeps, and
@@ -492,7 +545,12 @@ pending signal of the set, or fails with `EAGAIN`.
   fires the timer -- queueing it for `ptimer_intr`, a `SOFTINT_CLOCK`
   soft interrupt that posts the signal, or waking the `timerfd` --
   then computes the next value from the precise time and counts
-  overruns.  `ITIMER_VIRTUAL` and `ITIMER_PROF`, and the
+  overruns.  A timer keeps its value on the clock it is measured by
+  (`it_base`): an absolute `CLOCK_REALTIME` timer (`TIMER_ABSTIME`)
+  runs on the realtime clock and follows steps; a relative one
+  (`timer_settime` without `TIMER_ABSTIME`, `ITIMER_REAL`, `timerfd`)
+  runs in uptime, reloads included, so a step moves neither its next
+  expiry nor its period.  `ITIMER_VIRTUAL` and `ITIMER_PROF`, and the
   `CLOCK_VIRTUAL` and `CLOCK_PROF` timers, count CPU time and are
   charged a tick at a time by `ptimer_tick()` from each hardclock, so
   their resolution is the tick.  Their interval may still be shorter
@@ -509,7 +567,8 @@ pending signal of the set, or fails with `EAGAIN`.
   remaining time below one microsecond up to the next microsecond,
   and `timer_gettime(2)` on a timer whose expiry has passed but whose
   callout has not yet run reports the time to the next period of a
-  periodic timer, or one nanosecond for a one-shot.
+  periodic timer, or one nanosecond for a one-shot; a timer read in
+  the very nanosecond of its expiry also reads as armed.
 - **kqueue's `EVFILT_TIMER`** (`kern_event.c`): a time callout per
   knote; each expiry is computed from the previous one plus the period
   (`filt_timerexpire()`), so a periodic timer does not drift, and
