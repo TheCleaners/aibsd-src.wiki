@@ -161,6 +161,38 @@ encoding and calls the same ioctls, so the two interfaces always agree.
 An unknown type or a negative id fails with `EINVAL`.  The
 `owner_ex` case in `tests/kernel/t_fcntl.c` checks both directions.
 
+### Writing at an offset, seeking for data, the file size limit
+
+Three rules of POSIX.1-2024 decide how a regular file's offset and
+size behave in `vn_write()` and `vn_seek()` (`sys/kern/vfs_vnops.c`):
+
+- **`pwrite` writes where it is told**, "regardless of whether
+  `O_APPEND` is set".  `vn_write()` sets `IO_APPEND` only for a write
+  that moves the file offset (`FOF_UPDATE_OFFSET`): `write(2)` on an
+  `O_APPEND` descriptor appends, `pwrite(2)` does not.  A file
+  system's append-only flag still refuses a positioned write anywhere
+  but at the end.  [Shared memory objects](Shared-memory-objects#sizes-writes-and-seeks)
+  follow the same rule.
+- **`SEEK_DATA` and `SEEK_HOLE` find the smallest location not less
+  than the offset.**  They fail with `ENXIO` only for an offset at or
+  past the end (and `SEEK_DATA` on an empty file); a negative offset
+  searches from the start.  A file system that tracks holes answers
+  through the `FIOSEEKDATA` and `FIOSEEKHOLE` ioctls; one that cannot
+  answer gets the generic answer, all data with a hole at the end, and
+  any other error of the ioctl is the call's.
+- **`RLIMIT_FSIZE` cuts a write at the limit.**  The room left below
+  the limit is computed in `off_t`.  With a 32-bit `size_t` (ILP32), a
+  cast of the room to `size_t` would keep only its low 32 bits and cut
+  writes near 4 GiB even with no limit set.
+
+`setrlimit(2)` stores any value above `RLIM_INFINITY` as
+`RLIM_INFINITY`, and it reads back as such.  `rlim_t` is unsigned and
+`RLIM_INFINITY` is its largest signed value, so a value such as
+`(rlim_t)-1`, which some programs use for "no limit", would otherwise
+turn negative where the kernel compares a limit as a signed quantity;
+for `RLIMIT_FSIZE` every growing write would then fail with `EFBIG` and
+`SIGXFSZ`.
+
 ### Device nodes and the cdevsw
 
 A device node (`/dev/dri/card0`) is a file whose vnode carries a

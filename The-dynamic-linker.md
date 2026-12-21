@@ -420,6 +420,9 @@ the dynamic linker does not.  The notes it understands include:
   for.  It is how the kernel tells a native program from a foreign
   one: without it, NetBSD's ELF loader declines the file and the next
   emulation, such as [Linux's](Linux-binary-emulation), may claim it.
+  The version also gates stricter POSIX rules for programs built after
+  they were introduced
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
 - **The PaX note** (`ELF_NOTE_TYPE_PAX_TAG`), whose descriptor is a
   word of flags that force a PaX feature on or off for this program:
   `MPROTECT`/`NOMPROTECT`, `GUARD`/`NOGUARD` (segvguard),

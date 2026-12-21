@@ -63,8 +63,9 @@ interrupted code had *called* the handler:
    `%rdi` (the signal number), `%rsi` (`&sf_si`) and `%rdx`
    (`&sf_uc`), and `%r15` also gets `&sf_uc`.
 6. **Block signals for the handler's duration**: `sendsig_reset` adds
-   the handler's `sa_mask` to the thread's mask, and resets the action
-   to the default for `SA_RESETHAND`.  `sigaction` has already put the
+   the handler's `sa_mask` to the thread's mask, and for
+   `SA_RESETHAND` resets the action to the default and clears
+   `SA_SIGINFO`, as POSIX requires.  `sigaction` has already put the
    signal itself in `sa_mask` unless `SA_NODEFER` was given.
 
 `sf_ra`, the return address the handler will return to, is the

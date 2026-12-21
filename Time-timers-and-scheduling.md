@@ -462,11 +462,17 @@ deadline for all its rounds, so the rounds add up to the timeout
 `ts2deadline()` and sleep with `kpause_ns()`.  For `CLOCK_MONOTONIC`
 an absolute time is the deadline itself; for `CLOCK_REALTIME`, which
 can be stepped, the deadline is the time left, and a sleeper that wakes
-before the wall-clock time looks again and sleeps the rest.  The CPU
-time clocks stay on ticks.  The pthread waits (`_lwp_park`),
-`futex(2)` waits, `poll`, `select`, `kevent` waits, `sem_timedwait`,
-`sigtimedwait` and the message queue waits use deadlines likewise
+before the wall-clock time looks again and sleeps the rest.  A step
+forward while it sleeps is noticed only when the deadline computed
+before the step comes ([Backlog](Backlog#netbsd-core-changes) 131).
+The CPU time clocks stay on ticks, and `clock_nanosleep` on one of them
+never wakes ([Backlog](Backlog#netbsd-core-changes) 132).  The pthread
+waits (`_lwp_park`), `futex(2)` waits, `poll`, `select`, `kevent`
+waits, `sem_timedwait`, `sigtimedwait` and the message queue waits use
+deadlines likewise
 ([layer 2](Plan-high-resolution-timers-and-realtime#layer-2-callouts-and-sleeps-due-at-a-time)).
+`sigtimedwait` with a timeout already in the past polls: it returns a
+pending signal of the set, or fails with `EAGAIN`.
 
 ## User timers
 

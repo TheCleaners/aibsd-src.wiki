@@ -120,6 +120,44 @@ current one; it replaces an assembly stub per port that made the old
 system call.  `tests/lib/libpthread/t_compat_cancel.c` cancels threads
 blocked in the old entry points.
 
+### Stricter rules for new binaries (aiBSD)
+
+Some POSIX rules cannot be applied to every program at once: an old
+static binary carries libc's code of its day, which may rely on the
+leniency the rule removes, and cannot be relinked.  Such a rule is
+gated on the version the program was built for, as FreeBSD gates
+behaviour on a binary's `osreldate`:
+
+1. **The version.**  `crt0` records `__NetBSD_Version__`
+   (`<sys/param.h>`) in the program's NetBSD ELF note
+   ([ELF notes the kernel reads](The-dynamic-linker#elf-notes-the-kernel-reads)),
+   and exec reads it into the exec package as `ep_osversion`.  A
+   program of another emulation has no NetBSD note, so its version is
+   0.
+2. **A version per rule.**  `<sys/exec.h>` names the first version
+   that gets each rule (`MMAP_STRICT_VERSION`, 1199001700, for 11.99.17).
+   Introducing a rule bumps `__NetBSD_Version__` to that version, so
+   every program built from then on carries it.
+3. **A process flag.**  At exec the kernel compares `ep_osversion`
+   with the rule's version and sets or clears a flag in `p_flag`
+   (`PK_MMAPSTRICT`); `fork` passes the flag on, and the next exec
+   decides afresh.  The system call tests the flag, not the version.
+
+The first rule gated this way: `mmap(2)` needs exactly one of
+`MAP_SHARED` and `MAP_PRIVATE`, and fails with `EINVAL` otherwise.
+Both together were always refused; neither was taken as private, and
+libc and libpthread relied on that (the initial TLS block, the rune
+tables, the thread-specific data arena), so every older static binary
+makes such a call.  Programs whose note records 11.99.17 or
+later get the POSIX rule; older binaries and other emulations keep the
+leniency.
+
+Bumping `__NetBSD_Version__` also changes the kernel's release, and
+with it the module directory, `/stand/<arch>/<version>/modules`
+([Booting and kernel modules](Booting-and-kernel-modules)): a kernel
+built after the bump loads its modules from the new directory, so
+kernel and modules are installed together.
+
 ## sysconf and pathconf names
 
 `sysconf(_SC_TIMEOUTS)` passes a number, defined in `<sys/unistd.h>`.

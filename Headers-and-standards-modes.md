@@ -69,6 +69,21 @@ others) are still visible.  [todo: narrow them, with a check that
 names of options not claimed stay hidden, as part of the GCC 16 header
 work ([plan](Plan-Toolchain-and-C-library)).]
 
+## Limits that vary by file system
+
+POSIX leaves a pathname variable out of `<limits.h>` when its value
+varies with the file it applies to; a portable program asks
+`pathconf(_PC_NAME_MAX)` or `pathconf(_PC_LINK_MAX)` for the file at
+hand.  `NAME_MAX` and `LINK_MAX` vary between file systems here, so
+`sys/sys/syslimits.h` defines them only in the `_NETBSD_SOURCE` view;
+strict POSIX and X/Open builds do not see them.  As extensions they
+keep their meaning: `NAME_MAX` (511) bounds a buffer that holds any
+file name, while FFS, ext2fs, tmpfs, msdosfs and the other common file
+systems take 255 bytes or fewer, and `LINK_MAX` (32767) is the limit of
+FFS and tmpfs, which UDF exceeds.  The minimums `_POSIX_NAME_MAX` and
+`_XOPEN_NAME_MAX` stay visible.  `tests/include/t_posix2024_hidden.c`
+checks that neither name leaks into a strict build.
+
 ## Hiding a member without changing the layout
 
 Some extensions are not names of their own but members of a standard

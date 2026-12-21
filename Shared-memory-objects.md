@@ -22,8 +22,8 @@ A `struct shmobj` holds:
   named, else 0) and birth, access, modification and change times;
 - a reference count: one per open file, plus one for the name while
   the object has one;
-- the name space it is charged to (none for memfd) and a label that
-  `fcntl(F_GETPATH)` returns.
+- the name space it is charged to and a label that `fcntl(F_GETPATH)`
+  returns.
 
 Mappings do not count in the object's reference count.  `mmap` hands
 the mapping a reference to the UVM object directly, so the memory
@@ -60,6 +60,15 @@ file's `f_lock`.
 Named objects live in a **name space**: a hash table under a
 reader/writer lock.  There is one name space; `shm_ns_of()` picks it
 from the caller's credential, which is where a container gets its own.
+
+Within the name space a name belongs to a root directory: the root of
+the process that made it.  The name entry holds a reference to that
+directory, and a lookup matches both the name and the caller's root.
+A process under `chroot(2)` therefore sees the names made under the
+same root, as files in a shared memory directory would behave.  The
+model treats names as opaque keys, so the scoping changes none of its
+rules.
+
 Three rules keep names and objects consistent:
 
 1. **A lookup takes its reference under the lock.**  An open finds the
@@ -125,20 +134,22 @@ implement them; other file types give `EINVAL`.
 
 ## Limits
 
-A named object is charged to its name space from creation until it is
-freed, named or not: one object, plus its size rounded up to whole
-pages.  The charge follows the size, not the pages touched, so only the
-calls that set the size can reach the limit -- `ftruncate`,
-`posix_fallocate` and a `write` that grows the object -- and they can
-report it.  A page fault never fails for the limit.  memfd objects are
-not charged, like other anonymous memory.
+Every object, memfd included, is charged to the name space of the
+credential that made it, from creation until it is freed: its size
+rounded up to whole pages, and for an object made under a name, one
+object as well.  So memfd objects count against `shm_maxbytes`, and
+only named objects count against `shm_maxobjects`.  The charge follows
+the size, not the pages touched, so only the calls that set the size
+can reach the limit -- `ftruncate`, `posix_fallocate` and a `write`
+that grows the object -- and they can report it.  A page fault never
+fails for the limit.
 
 | sysctl | Meaning |
 |--------|---------|
 | `kern.posix.shm_maxbytes` | bytes the name space may hold; default half of RAM, the size Linux gives `/dev/shm` |
 | `kern.posix.shm_maxobjects` | objects the name space may hold; default one per 16 pages of RAM, at least 1024 |
 | `kern.posix.shm_names` | names in use |
-| `kern.posix.shm_objects` | objects charged |
+| `kern.posix.shm_objects` | named objects charged |
 | `kern.posix.shm_bytes` | bytes charged |
 
 All five answer for the caller's name space.  Creating past
@@ -148,9 +159,34 @@ still fits and fails only when nothing does.
 
 The process's file size limit, `RLIMIT_FSIZE`, applies to shared memory
 and memfd objects as to a regular file: growth past it fails with
-`EFBIG` and `SIGXFSZ`, and a write across it is cut short.  The vnode
-code and the shared memory code share the signal-and-fail step,
+`EFBIG` and `SIGXFSZ`, and a write across it is cut short.  Room below
+the current size always counts: a write that starts past the limit but
+within the object's size goes through up to the size.  The vnode code
+and the shared memory code share the signal-and-fail step,
 `rlimit_fsize_fail()` (`sys/kern/vfs_vnops.c`).
+
+## Sizes, writes and seeks
+
+- **The largest size** is `SHM_MAXSIZE`, the last whole page below
+  `OFF_MAX`, so rounding a size up to pages never overflows.
+  `ftruncate` past it fails with `EFBIG`, and a write that reaches it
+  is cut short there.
+- **A write that fails never changes the size.**  The room (largest
+  size, file size limit, seals, name space limit) is checked before the
+  object grows; a short write keeps only the growth it filled.  The
+  undo of a call's own growth goes below the seals, so `F_SEAL_SHRINK`
+  does not stop it.
+- **`pwrite` ignores `O_APPEND`** and writes at the offset given, as
+  POSIX has it; `write` on an `O_APPEND` descriptor still appends.
+- **`SEEK_DATA` and `SEEK_HOLE`** see all data up to the size and a
+  virtual hole at the end.  They give `ENXIO` only for an offset at or
+  past the end (and `SEEK_DATA` on an empty object); a negative offset
+  searches from the start.
+- **Timestamps** move only with the content or the size: a write or a
+  change of size marks the modification and change times, and a read
+  that returns data marks the access time.  A read of 0 bytes, a
+  truncate to the same size and `posix_fallocate` within the size
+  change none of them.
 
 ## Mapping past the end
 
@@ -201,7 +237,9 @@ name, following Linux:
 - `lseek` to a negative offset gives `EINVAL`.
 - With `MFD_ALLOW_SEALING`, `fcntl(F_ADD_SEALS)` can forbid shrinking,
   growing or writing.  Named objects are created sealed against
-  sealing.
+  sealing.  `F_SEAL_WRITE` is refused with `EBUSY` while any mapping
+  of the object exists; only writable shared mappings should matter,
+  and UVM keeps no count of those.
 
 ## Users
 
@@ -211,10 +249,11 @@ a file in `/var/shm` is only a fallback when `memfd_create` fails.
 
 ## Gaps
 
-[Backlog](Backlog#netbsd-core-changes) 123 to 127: no per-process limit
-on map entries; POSIX errors from UVM's range checks; `NAME_MAX`
-against FFS's 255; no tool to list named objects; no shared memory in
-rump.
+[Backlog](Backlog#netbsd-core-changes) 123, 124, 126 to 128 and 130:
+no per-process limit on map entries; POSIX errors from UVM's range
+checks; no tool to list named objects; no shared memory in rump; no
+per-user accounting of anonymous memory, so one user can fill the
+global limits; `F_SEAL_WRITE` refused while any mapping exists.
 
 ## Further reading
 

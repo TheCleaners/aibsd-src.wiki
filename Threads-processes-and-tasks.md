@@ -163,6 +163,14 @@ kernel:
 So a driver closing a file at exit can see that the process is exiting,
 but not yet why.
 
+The parent collects the status with the `wait` family.  `waitid` and
+`wait6` select the children by an `idtype` and an id; the implemented
+idtypes are `P_ALL`, `P_PID`, `P_PGID`, `P_SID`, `P_UID` and `P_GID`.
+Any other (`P_LWPID`, `P_CPUID` and the like) fails with `EINVAL`, as
+POSIX has it for "an invalid set of processes", rather than matching
+no child (`do_sys_waitid()` in `sys/kern/kern_exit.c`, shared by the
+native and netbsd32 calls).
+
 ## Linux: tasks
 
 Linux has one structure, `struct task_struct`, for each thread.  What

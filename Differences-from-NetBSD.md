@@ -57,6 +57,37 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   precision
   ([Headers and the standards modes](Headers-and-standards-modes#xsi-names-stay-out-of-the-posix-mode)).
 
+- **`NAME_MAX` and `LINK_MAX` only in the `_NETBSD_SOURCE` view.**
+  Their values vary by file system, so strict POSIX and X/Open builds
+  do not see them; portable code asks `pathconf(_PC_NAME_MAX)` or
+  `pathconf(_PC_LINK_MAX)`
+  ([Headers and the standards modes](Headers-and-standards-modes#limits-that-vary-by-file-system)).
+
+## Signals and processes
+
+- **`SA_RESETHAND` also clears `SA_SIGINFO`** on entry to the handler,
+  as POSIX requires; NetBSD left the flag set
+  ([Signals and stack unwinding](Signals-and-stack-unwinding#delivering-a-signal-on-x86_64)).
+- **`waitid` and `wait6` give `EINVAL` for an idtype that is not
+  implemented**, where NetBSD matched no child and gave `ECHILD`
+  ([Threads, processes and tasks](Threads-processes-and-tasks#how-a-process-exits)).
+- **`sigtimedwait` with a timeout already past polls**: it returns a
+  pending signal or fails with `EAGAIN`; NetBSD failed with
+  `ETIMEDOUT` for a negative `tv_sec`
+  ([User-facing waits](Time-timers-and-scheduling#user-facing-waits)).
+- **`setrlimit` stores a value above `RLIM_INFINITY` as
+  `RLIM_INFINITY`.**  NetBSD stored it as given, and a limit such as
+  `(rlim_t)-1` then counted as negative where the kernel compares it
+  as signed
+  ([Files](Files-descriptors-and-device-nodes#writing-at-an-offset-seeking-for-data-the-file-size-limit)).
+
+## Memory mappings
+
+- **`mmap` needs exactly one of `MAP_SHARED` and `MAP_PRIVATE`** for
+  programs built for 11.99.17 or later; NetBSD took neither as
+  private.  Older binaries and other emulations keep that leniency
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
+
 ## Threads
 
 - **The minimum thread stack is 16384 bytes.**  `PTHREAD_STACK_MIN` is
@@ -78,6 +109,14 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 
 ## File systems
 
+- **`pwrite` ignores `O_APPEND`** and writes at the offset given, as
+  POSIX has it; NetBSD appended
+  ([Files](Files-descriptors-and-device-nodes#writing-at-an-offset-seeking-for-data-the-file-size-limit)).
+- **`lseek` has `SEEK_DATA` and `SEEK_HOLE`** (POSIX.1-2024), which
+  NetBSD lacks.  They give `ENXIO` only for an offset at or past the
+  end; a negative offset searches from the start
+  ([Files](Files-descriptors-and-device-nodes#writing-at-an-offset-seeking-for-data-the-file-size-limit)).
+
 - **tmpfs: a store through a shared mapping updates both times.**  A
   write through a `MAP_SHARED` mapping of a tmpfs file marks `st_mtime`
   and `st_ctime` (NetBSD marked only `st_mtime`), and every store after
@@ -96,9 +135,12 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 - **Name rules.**  Leading slashes are skipped (`"/x"` and `"x"` are
   one object, as on Linux); another slash or an empty name gives
   `EINVAL`.
-- **Limits.**  Named objects count against `kern.posix.shm_maxbytes`
-  and `kern.posix.shm_maxobjects` (`ENOSPC`), and `RLIMIT_FSIZE`
-  applies to them and to memfd objects.
+- **Names follow the root directory.**  A process under `chroot(2)`
+  sees the names made under the same root.
+- **Limits.**  Named and memfd objects count against
+  `kern.posix.shm_maxbytes`, named objects also against
+  `kern.posix.shm_maxobjects` (`ENOSPC`); `RLIMIT_FSIZE` applies to
+  both.
 - **Mappings past the end.**  `mmap` of a shared memory or memfd object
   may reach past its end (`SIGBUS` there), and a shrinking `ftruncate`
   takes the discarded pages out of every mapping.
