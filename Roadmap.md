@@ -555,7 +555,12 @@ its own plan page when it starts.
   code comes from FreeBSD.  The first Open POSIX baseline passes 1381
   of 1528 tests; every remaining failure is inherited from NetBSD, and
   the largest group is `shm_open`
-  ([Backlog](Backlog#netbsd-core-changes) 122).
+  ([Backlog](Backlog#netbsd-core-changes) 122).  In strict POSIX mode
+  the inherited headers still show XSI-only headers and names
+  (`<syslog.h>`, System V IPC, `<utmpx.h>`, `<fmtmsg.h>`, `<ndbm.h>`,
+  `<search.h>` and others); narrowing them, with a check that names of
+  unclaimed options stay hidden, comes with the GCC 16 header work
+  ([Headers and the standards modes](Headers-and-standards-modes#xsi-names-stay-out-of-the-posix-mode)).
 - **C1 Futex foundation** (done): libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other

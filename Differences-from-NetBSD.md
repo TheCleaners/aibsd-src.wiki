@@ -50,6 +50,13 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   must also define `_NETBSD_SOURCE`, which is what makes the extension
   visible.
 
+- **The `<math.h>` constants have type `double`.**  `M_PI` and the
+  other `M_*` constants are cast to `double`, as POSIX asks; on i386,
+  where `FLT_EVAL_METHOD` is 2, NetBSD's bare decimal constants were
+  evaluated in `long double`.  The `M_*l` forms give the extended
+  precision
+  ([Headers and the standards modes](Headers-and-standards-modes#xsi-names-stay-out-of-the-posix-mode)).
+
 ## Threads
 
 - **The minimum thread stack is 16384 bytes.**  `PTHREAD_STACK_MIN` is
@@ -76,3 +83,15 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   and `st_ctime` (NetBSD marked only `st_mtime`), and every store after
   an `msync` or `fsync` marks them again, as on disk file systems
   ([tmpfs](tmpfs#times-for-writes-through-a-mapping)).
+
+## Name lookup
+
+- **`getaddrinfo` accepts `AI_V4MAPPED` and `AI_ALL`**, which NetBSD
+  refused with `EAI_BADFLAGS`; with `AF_INET6` they return IPv4
+  addresses as `::ffff:a.b.c.d`
+  ([Name and address lookup](Name-and-address-lookup#ipv4-addresses-for-an-ipv6-caller-ai_v4mapped-and-ai_all)).
+- **A numeric address of the other family fails at once.**  An IPv4
+  literal asked for as `AF_INET6` without `AI_V4MAPPED`, or an IPv6
+  literal asked for as `AF_INET`, gives `EAI_NONAME` immediately.
+  NetBSD sent such a string to DNS as a host name, so the call could
+  wait for the resolver's timeout and fail with `EAI_AGAIN`.

@@ -1,4 +1,4 @@
-*Part C, chapter 17 (Userland foundations) · previous: [Regular expressions in libc](Regular-expressions-in-libc) · [contents](Home) · next: [The Linux compatibility layer](Linux-compatibility-layer)*
+*Part C, chapter 17 (Userland foundations) · previous: [Regular expressions in libc](Regular-expressions-in-libc) · [contents](Home) · next: [Name and address lookup](Name-and-address-lookup)*
 
 # Headers and the standards modes
 
@@ -34,6 +34,40 @@ The cost of getting this wrong is asymmetric: a missing standard name
 breaks a portable program's build at once, but a visible extension
 breaks it only when the program happens to use that name itself, often
 long after, on someone else's system.
+
+## XSI names stay out of the POSIX mode
+
+POSIX.1-2024 keeps several families of names in the XSI option even
+where it extends them, and a strict POSIX build must not see them:
+
+- the `<math.h>` constants (`M_PI`, `M_E` and the rest, the new
+  `M_EGAMMA`, `M_PHI`, `M_SQRT3`, `M_SQRT1_3` and `M_1_SQRTPI`, and
+  the `long double` form of every one, `M_PIl` and so on);
+- `FTW_XDEV` in `<ftw.h>`;
+- `O_RDWR` and `O_NOCTTY` as made visible by `<stdlib.h>` (for
+  `posix_openpt`).
+
+They are visible under `_XOPEN_SOURCE` and in the default
+`_NETBSD_SOURCE` view, not under `_POSIX_C_SOURCE=202405L` alone.
+`DT_TMO` in `<dirent.h>` belongs to typed memory objects, which are not
+provided, so it appears only in the `_NETBSD_SOURCE` view.
+`tests/include/t_posix2024_visible.c` checks each name both ways:
+visible in X/Open mode, hidden in POSIX mode.
+
+The `double` constants are written as `((double)2.718...)`.  Where
+`FLT_EVAL_METHOD` is 2 (i386 with the x87), a bare decimal constant is
+evaluated in `long double`, and POSIX asks for the `M_*` constants to
+have type `double`, so the cast drops the excess precision; the `M_*l`
+forms carry the extended precision for code that wants it.  The digits
+are enough for binary128 and round correctly in every `long double`
+format.
+
+Not every inherited header is narrowed this way yet: in strict POSIX
+mode, XSI-only headers and names (`<syslog.h>`, the System V IPC
+headers, `<utmpx.h>`, `<fmtmsg.h>`, `<ndbm.h>`, `<search.h>` and
+others) are still visible.  [todo: narrow them, with a check that
+names of options not claimed stay hidden, as part of the GCC 16 header
+work ([plan](Plan-Toolchain-and-C-library)).]
 
 ## Hiding a member without changing the layout
 
@@ -97,9 +131,10 @@ The inputs, extracted from POSIX.1-2024 and C23:
 
 - `names.list`: every name a header must provide (functions, macros,
   constants, limits, types, structure tags and members, the `PRI`/`SCN`
-  family).  Each becomes a compile-time check in `<mode>_<header>.c`,
-  one file per header so that a name counts only when its own header
-  provides it.
+  family), each with the **option codes** the standard marks it with.
+  Each required name becomes a compile-time check in
+  `<mode>_<header>.c`, one file per header so that a name counts only
+  when its own header provides it.
 - `names.protos`: the function declarations; each check assigns the
   function to a pointer of the standard's type, so an incompatible
   prototype fails.
@@ -116,6 +151,31 @@ The inputs, extracted from POSIX.1-2024 and C23:
   the line).
 
 `gen_names.py` writes the test sources and `names.mk` from these files.
+**Which names a mode requires.**  POSIX marks optional names by
+shading and a margin code (`XSI`, `TPS`, `SHM`, ...).  The shading
+does not only sit next to single names: a whole header page can be
+shaded in its SYNOPSIS (the XSI-only headers such as `<syslog.h>`,
+`<sys/shm.h>` and `<utmpx.h>`, or `<mqueue.h>` and `<spawn.h>`), a
+shaded run can cover a table or a block of constants (the `<math.h>`
+`M_*` constants), shading can start inside a definition after its term,
+and a margin can name alternatives (`[PS|TPS]`, `[XSI|SIO]`).  The list
+follows the option start and end marks through every element of each
+page, so each name carries all of them, as groups of alternatives.  A
+name is required in a mode only when **every group** is met:
+
+- `XSI` is met in the `xopen800` mode and not in `posix2024`;
+- any other option is met when its `<unistd.h>` macro is 0 or greater
+  (`_POSIX_SHARED_MEMORY_OBJECTS` for `SHM`, and so on): a macro of 0
+  says the names are present and support is decided at run time
+  ([sysconf](Numbered-ABI-spaces#sysconf-and-pathconf-names)), so they
+  must compile;
+- `CX`, `OB` and `OH` are part of the base and always met.
+
+The generator reads the macros from `<unistd.h>` itself, so claiming an
+option there makes its names required without touching the list.  A
+name whose option is not claimed is not checked, and needs no
+exception line.
+
 Like the other generators in the tree it runs when its inputs change,
 never from the build
 ([Importing upstream projects](Importing-upstream-projects)), and fails

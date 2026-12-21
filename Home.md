@@ -215,6 +215,8 @@ Standards in libc and its headers:
 17. [Headers and the standards modes](Headers-and-standards-modes)
     [written] — feature-test macros, hiding an extension without
     changing a layout, the header name tests.
+18. [Name and address lookup](Name-and-address-lookup) [partial] —
+    `getaddrinfo`'s address families, `AI_V4MAPPED`, literals.
 
 ## D. Linux drivers on aiBSD
 

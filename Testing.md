@@ -546,8 +546,15 @@ compat version.
 `tests/include` checks the headers themselves: `names/` compiles every
 name POSIX.1-2024 and C23 assign to each header, in each strict mode,
 and checks that extensions stay hidden, from lists a generator turns
-into test sources; other tests compare a structure's layout across
-feature-test modes.  How they work is in
+into test sources.  Each name carries the standard's option codes, and
+it is required in a mode only when every option group is met: `XSI` in
+the X/Open mode, any other option when its `<unistd.h>` macro is 0 or
+greater (0: the names are present, support is decided at run time).
+`names.exceptions` lists the deliberate omissions, each with a status
+(allowed, out or open) and a reason, and the generator fails on a line
+that no longer matches a name, so the list cannot go stale.  Other
+tests compare a structure's layout across feature-test modes, or check
+single names both ways (`t_posix2024_visible`).  How they work is in
 [Headers and the standards modes](Headers-and-standards-modes#the-header-name-tests).
 
 ## What each kind of test finds

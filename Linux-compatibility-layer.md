@@ -1,4 +1,4 @@
-*Part D, chapter 1 (Linux drivers on aiBSD) · previous: [Headers and the standards modes](Headers-and-standards-modes) · [contents](Home) · next: [The DRM integration](DRM-integration)*
+*Part D, chapter 1 (Linux drivers on aiBSD) · previous: [Name and address lookup](Name-and-address-lookup) · [contents](Home) · next: [The DRM integration](DRM-integration)*
 
 # The Linux compatibility layer
 
