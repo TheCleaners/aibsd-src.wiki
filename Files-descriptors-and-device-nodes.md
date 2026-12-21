@@ -450,9 +450,10 @@ stateless: every call re-asks every file.
 `poll` takes at most `{OPEN_MAX}` descriptors (the soft
 `RLIMIT_NOFILE`) for programs built for the strict rules
 ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
-`select` takes sets of `FD_SETSIZE` (256) bits; a program with more
-sockets than that waits with `poll` on a `pollfd` array instead of
-allocating larger sets, as `routed` does.
+`select` takes sets of `FD_SETSIZE` (1024) bits, and for programs
+built for the strict rules `nfds` above that is `EINVAL`.  A program
+that waits on more descriptors uses `poll` on a `pollfd` array, as
+`routed` does, or `kqueue`, never larger sets of its own.
 
 **A selinfo is `seldestroy()`ed before the memory holding it is freed
 or reinitialised**: a waiting LWP keeps a record of it, and only

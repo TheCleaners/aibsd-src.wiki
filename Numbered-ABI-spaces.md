@@ -149,7 +149,7 @@ passes the choice on, as FreeBSD gates behaviour on a binary's
 
 `tests/kernel/t_posixstrict` runs a helper twice, once as built and
 once as a copy whose note is rewritten to claim 11.0, and checks every
-gated rule each way.  The rules gated so far:
+gated rule (`mmap`, `select`, `poll`) each way.  The rules gated so far:
 
 **`mmap` flags.**  `mmap(2)` needs exactly one of
 `MAP_SHARED` and `MAP_PRIVATE`, and fails with `EINVAL` otherwise.
@@ -173,8 +173,24 @@ sandbox that keeps a pollable descriptor therefore sets its limit to at
 least the number it polls: the pre-authentication child of sshd
 (`sshd-auth`) lowers `RLIMIT_NOFILE` to 1, not 0, with descriptor 0
 already on `/dev/null`, so no new descriptor can be allocated, and it
-checks that descriptor 0 is open.  `select(2)` is not gated yet
-([Backlog](Backlog#netbsd-core-changes) 139).
+checks that descriptor 0 is open.
+
+**`select` descriptor count.**  `select(2)` and `pselect(2)` fail with
+`EINVAL` when `nfds` is above `FD_SETSIZE` (1024).  Older binaries keep
+the old bound, the descriptor limit plus some slack, which served
+programs that defined a larger `FD_SETSIZE` or allocated sets to size.
+A program that waits on descriptors at or above `FD_SETSIZE` uses
+`poll(2)` or `kqueue(2)`.
+
+`FD_SETSIZE` itself is a compile-time size, so raising it changes only
+programs built afterwards.  The one base interface that takes an
+`fd_set` by pointer and reads it up to `FD_SETSIZE` is
+`svc_getreqset(3)`: its exported symbol reads 256 descriptors, the size
+existing callers pass, and `<rpc/svc.h>` turns new calls into
+`svc_getreqset2(set, FD_SETSIZE)`.  The legacy `svc_fdset` global stays
+at 256.  `t_rpc:getreqset_old_size` places a 256-descriptor set right
+before an inaccessible page, so the call faults if the symbol reads
+more.
 
 Bumping `__NetBSD_Version__` also changes the kernel's release, and
 with it the module directory, `/stand/<arch>/<version>/modules`

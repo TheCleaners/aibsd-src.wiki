@@ -219,6 +219,16 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
   `sshd`'s pre-authentication child sandboxes with a descriptor limit
   of 1 instead of 0, so it can still poll its connection.
+- **`FD_SETSIZE` is 1024** (NetBSD: 256), as on Linux and FreeBSD, for
+  programs built against the new headers.  `svc_getreqset` keeps
+  reading 256 descriptors for existing callers; new calls go to
+  `svc_getreqset2`
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
+- **`select` and `pselect` fail with `EINVAL` when `nfds` is above
+  `FD_SETSIZE`**, for programs built for 11.99.17 or later; NetBSD took
+  `nfds` up to the descriptor limit plus some slack, which older
+  binaries keep
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
 
 ## Clocks and timers
 
