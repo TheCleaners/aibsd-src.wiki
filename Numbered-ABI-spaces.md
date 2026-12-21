@@ -190,7 +190,13 @@ existing callers pass, and `<rpc/svc.h>` turns new calls into
 `svc_getreqset2(set, FD_SETSIZE)`.  The legacy `svc_fdset` global stays
 at 256.  `t_rpc:getreqset_old_size` places a 256-descriptor set right
 before an inaccessible page, so the call faults if the symbol reads
-more.
+more.  A third-party library that takes an `fd_set` from programs
+reads the size it was built with, so it is rebuilt together with the
+programs that use it: an older program run against a newly built copy
+passes a 256-descriptor set that the library reads as 1024.  The
+opposite mix is harmless, since an older library reads only the first
+256 descriptors of a new program's set.  In the base system and the X
+tree, `svc_getreqset` is the only library interface of this kind.
 
 Bumping `__NetBSD_Version__` also changes the kernel's release, and
 with it the module directory, `/stand/<arch>/<version>/modules`

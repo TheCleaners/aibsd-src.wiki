@@ -222,7 +222,13 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 - **`FD_SETSIZE` is 1024** (NetBSD: 256), as on Linux and FreeBSD, for
   programs built against the new headers.  `svc_getreqset` keeps
   reading 256 descriptors for existing callers; new calls go to
-  `svc_getreqset2`
+  `svc_getreqset2`.  A third-party library that takes an `fd_set` from
+  programs reads the size it was built with, so it is rebuilt together
+  with the programs that use it, and older programs are not run
+  against a newly built copy; a new program with an older library only
+  has its first 256 descriptors read.  In the base system and the X
+  tree, `svc_getreqset` is the only such interface, and it stays
+  compatible
   ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
 - **`select` and `pselect` fail with `EINVAL` when `nfds` is above
   `FD_SETSIZE`**, for programs built for 11.99.17 or later; NetBSD took
