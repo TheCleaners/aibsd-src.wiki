@@ -358,9 +358,10 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    them.  Open:
    the remaining failures ([Backlog](Backlog#testing)), static ubsan
    programs, which hang at start, and GCC's libsanitizer, which has
-   the same `__libc_thr_*` gap ([Backlog](Backlog#build-tooling)),
-   and the zero-length mapping
-   ([core change 114](Backlog#netbsd-core-changes)).
+   the same `__libc_thr_*` gap ([Backlog](Backlog#build-tooling)).
+   A zero-length anonymous mapping fails with `EINVAL`
+   ([Virtual memory](Virtual-memory#the-mapping-calls-argument-rules)),
+   so a size computation that wraps to zero no longer goes unnoticed.
    Mesa 26 builds against `llvm-config` 23.1.7, and llvmpipe renders
    correctly.  gallivm compiles shaders with MCJIT, and where LLVM
    lowers an intrinsic to a library call (`sinf` and `cosf` for the

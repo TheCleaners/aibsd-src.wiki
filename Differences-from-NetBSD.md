@@ -80,6 +80,31 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   `(rlim_t)-1` then counted as negative where the kernel compares it
   as signed
   ([Files](Files-descriptors-and-device-nodes#writing-at-an-offset-seeking-for-data-the-file-size-limit)).
+- **`kill` of a process group gives `EPERM` when the group has members
+  but the caller may signal none of them**; NetBSD gave `ESRCH`, which
+  is now kept for a group or pid that matches nothing
+  ([Threads, processes and tasks](Threads-processes-and-tasks#process-groups-sessions-and-signal-permission)).
+- **Signal permission follows POSIX's pairs.**  The sender's real or
+  effective user ID must match the receiver's real or saved
+  set-user-ID.  NetBSD also matched the receiver's effective user ID
+  and not its saved one.  `SIGCONT` within the same session is still
+  always allowed ([Threads, processes and tasks](Threads-processes-and-tasks#process-groups-sessions-and-signal-permission)).
+- **`si_uid` is the sender's real user ID**, as `<signal.h>` defines
+  it; NetBSD filled in the effective one
+  ([Threads, processes and tasks](Threads-processes-and-tasks#process-groups-sessions-and-signal-permission)).
+- **`setpgid` moves only the caller and its children.**  Another
+  descendant gives `ESRCH` (NetBSD accepted any descendant), and a
+  session leader always gets `EPERM`, also for a "move" to its own
+  group, which NetBSD let pass as a no-op
+  ([Threads, processes and tasks](Threads-processes-and-tasks#process-groups-sessions-and-signal-permission)).
+- **`waitid` gives id 0 no special meaning.**  NetBSD took id 0 with
+  `P_PID` or `P_PGID` as the caller's process group; that meaning
+  belongs to `wait`, `waitpid`, `wait3` and `wait4` with pid 0, and
+  stays there.  The Linux emulation keeps Linux's rules
+  ([Threads, processes and tasks](Threads-processes-and-tasks#how-a-process-exits)).
+- **`timeout(1)` runs as a session leader.**  It puts itself in a
+  process group of its own and no longer gives up when `setpgid`
+  fails with `EPERM`: a session leader already leads its own group.
 
 ## Memory mappings
 
@@ -87,6 +112,15 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   programs built for 11.99.17 or later; NetBSD took neither as
   private.  Older binaries and other emulations keep that leniency
   ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
+- **`mmap` of length 0 fails with `EINVAL` for anonymous mappings
+  too**; NetBSD returned the hint address (NULL without one) as a
+  success that mapped nothing
+  ([Virtual memory](Virtual-memory#the-mapping-calls-argument-rules)).
+- **`msync` follows POSIX's errors.**  With `MS_INVALIDATE` it gives
+  `EBUSY` if any page in the range is locked, where NetBSD looked only
+  at the first map entry; a range with unmapped pages gives `ENOMEM`
+  (NetBSD: `EFAULT`)
+  ([Virtual memory](Virtual-memory#the-mapping-calls-argument-rules)).
 
 ## Threads
 
@@ -116,12 +150,84 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   NetBSD lacks.  They give `ENXIO` only for an offset at or past the
   end; a negative offset searches from the start
   ([Files](Files-descriptors-and-device-nodes#writing-at-an-offset-seeking-for-data-the-file-size-limit)).
-
+- **`lseek` and `fseeko` fail with `EOVERFLOW`** when the resulting
+  offset does not fit in an `off_t`, and leave the position unchanged;
+  NetBSD's `lseek` clamped the offset to the largest `off_t`, and
+  `fseeko` did not check its addition
+  ([Files](Files-descriptors-and-device-nodes#writing-at-an-offset-seeking-for-data-the-file-size-limit)).
+- **`rename` of two links to the same file does nothing and succeeds**
+  through every entry point, as POSIX requires.  NetBSD did so only
+  through `__posix_rename`, which `<stdio.h>` selects in strict POSIX
+  and X/Open builds; `rename` in default builds and `renameat` removed
+  the old name, the 4.4BSD rule ([Files](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)).
+- **A rename target ending in `.` or `..` gives `EINVAL` on every file
+  system**, checked on the path text before the lookup; under NetBSD
+  the answer was each file system's, mostly `EISDIR` ([Files](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)).
+- **File times are range-checked.**  `utimensat` and `futimens` give
+  `EINVAL` for a `tv_nsec` outside [0, 999999999] that is neither
+  `UTIME_NOW` nor `UTIME_OMIT`; NetBSD stored it.  `utimes` has no
+  special values: NetBSD passed a `tv_usec` equal to `UTIME_NOW` or
+  `UTIME_OMIT` on as one ([Files](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)).
 - **tmpfs: a store through a shared mapping updates both times.**  A
   write through a `MAP_SHARED` mapping of a tmpfs file marks `st_mtime`
   and `st_ctime` (NetBSD marked only `st_mtime`), and every store after
   an `msync` or `fsync` marks them again, as on disk file systems
   ([tmpfs](tmpfs#times-for-writes-through-a-mapping)).
+
+## IPC
+
+- **`mq_send` takes empty messages**, and a queue whose message size
+  is `mq_max_msgsize` takes messages of that size; NetBSD refused
+  empty messages and counted its internal header against the limit.
+- **`msgrcv` with a negative type takes the lowest type** not above
+  its absolute value, the earliest message of that type first, as
+  POSIX specifies; NetBSD took the first message in queue order whose
+  type was in range.
+
+## Sockets
+
+- **`shutdown` on a socket that is not connected gives `ENOTCONN`.**
+  Datagram and listening sockets are still shut down as asked, so
+  threads blocked on them wake up, and then the call reports
+  `ENOTCONN`; NetBSD returned success.
+- **Several `SCM_RIGHTS` headers in one `sendmsg` on a local socket all
+  arrive**, merged into one; another control message type gives
+  `EINVAL`.  NetBSD read only the first header and dropped the
+  descriptors of the others without an error.
+
+## Clocks and timers
+
+- **`clock_nanosleep` on a CPU-time clock fails**: `EINVAL` for the
+  calling thread's own clock, `ENOTSUP` for the others, as POSIX
+  specifies; NetBSD gave `EOPNOTSUPP` for both
+  ([User-facing waits](Time-timers-and-scheduling#user-facing-waits)).
+- **`clock_getres` accepts the CPU-time clock IDs** of processes and
+  threads from `clock_getcpuclockid` and `pthread_getcpuclockid`,
+  which NetBSD rejected
+  ([Precise and coarse reads](Time-timers-and-scheduling#precise-and-coarse-reads)).
+- **An armed timer never reads as disarmed.**  `getitimer` rounds a
+  remaining time below a microsecond up, where NetBSD truncated it to
+  zero, and `timer_gettime` reports a positive time for a timer whose
+  expiry has passed but has not been processed yet
+  ([User timers](Time-timers-and-scheduling#user-timers)).
+- **A timer's overrun count saturates at `INT_MAX`**; NetBSD's bound
+  could let it wrap
+  ([User timers](Time-timers-and-scheduling#user-timers)).
+
+## stdio
+
+- **`printf` fails with `EOVERFLOW`** when the count to be returned,
+  or a field width, precision or argument number in the format, does
+  not fit in an `int`; NetBSD returned -1 without setting `errno` for
+  the first and overflowed for the others.  A numbered-argument format
+  that leaves a number out gives `EINVAL` (NetBSD: `ENOMEM`).
+- **`fmemopen` follows POSIX.**  The end of the contents depends on the
+  mode: the given size for `r`, 0 for `w`, the first NUL for `a`.
+  Reads stop at the end, and NUL bytes mean nothing to them.  Writes
+  may fill the whole buffer, and a NUL is written only when a write
+  moves the end and it fits.  NetBSD took the first NUL as the end in
+  every mode, kept the last byte back for a NUL and wrote one after
+  every write.
 
 ## Shared memory
 

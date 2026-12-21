@@ -173,6 +173,10 @@ size behave in `vn_write()` and `vn_seek()` (`sys/kern/vfs_vnops.c`):
   system's append-only flag still refuses a positioned write anywhere
   but at the end.  [Shared memory objects](Shared-memory-objects#sizes-writes-and-seeks)
   follow the same rule.
+- **An offset that does not fit fails.**  `lseek` whose resulting
+  offset cannot be represented in an `off_t` fails with `EOVERFLOW`
+  and leaves the offset unchanged, rather than clamping it to the
+  largest `off_t`; stdio's `fseeko` checks its addition the same way.
 - **`SEEK_DATA` and `SEEK_HOLE` find the smallest location not less
   than the offset.**  They fail with `ENXIO` only for an offset at or
   past the end (and `SEEK_DATA` on an empty file); a negative offset
@@ -192,6 +196,30 @@ size behave in `vn_write()` and `vn_seek()` (`sys/kern/vfs_vnops.c`):
 turn negative where the kernel compares a limit as a signed quantity;
 for `RLIMIT_FSIZE` every growing write would then fail with `EFBIG` and
 `SIGXFSZ`.
+
+### Rules checked before the file system: rename and file times
+
+Some POSIX rules are enforced in the system call layer
+(`sys/kern/vfs_syscalls.c`), so that every file system gives the same
+answer:
+
+- **`rename` of two links to the same file does nothing and
+  succeeds**, as POSIX requires, whether the names are the same name
+  or two hard links.  This holds for `rename` and `renameat` alike;
+  there is no second entry point with the 4.4BSD rule, which removed
+  the old name.
+- **A target whose last component is `.` or `..` gives `EINVAL`.**
+  The check reads the path text before any lookup
+  (`pathbuf_final_isdot()` in `sys/kern/vfs_lookup.c`, trailing
+  slashes skipped).  After a lookup the answer would depend on the
+  file system, since most refuse a rename lookup of `.` themselves,
+  with `EISDIR`.
+- **File times are range-checked.**  `utimensat` and `futimens` give
+  `EINVAL` for a `tv_nsec` that is neither `UTIME_NOW` nor
+  `UTIME_OMIT` and lies outside [0, 999999999].  `utimes`, `lutimes`
+  and `futimes` take no special values: a `tv_usec` outside
+  [0, 999999] is `EINVAL`, even one that equals `UTIME_NOW` or
+  `UTIME_OMIT`.
 
 ### Device nodes and the cdevsw
 

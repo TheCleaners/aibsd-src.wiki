@@ -227,6 +227,27 @@ a single page at the level of its fields and locks -- owners, holds,
 dirtiness, the free lists and per-CPU caches, the page daemon's lazy
 queues -- is in [UVM internals](UVM-internals).
 
+## The mapping calls' argument rules
+
+`sys/uvm/uvm_mmap.c` checks the arguments of the mapping calls before
+UVM sees them; the POSIX rules there:
+
+- **`mmap` of length 0 fails with `EINVAL`**, for anonymous mappings
+  as for files: no mapping is established.
+- **`mmap` needs exactly one of `MAP_SHARED` and `MAP_PRIVATE`** for
+  programs built after the rule was introduced; older binaries keep
+  taking neither as private
+  ([Numbered ABI spaces](Numbered-ABI-spaces#stricter-rules-for-new-binaries-aibsd)).
+- **`msync` with `MS_INVALIDATE` gives `EBUSY` if any page in the range
+  is locked**: `uvm_map_clean()` checks the wiring of every map entry
+  it walks.  A range with pages that are not mapped gives `ENOMEM`;
+  `uvm_map_clean()` reports such a hole as `EFAULT`, and `msync` turns
+  it into the error POSIX names.
+
+A range that reaches past the top of the user address space still gets
+`EFBIG` or `EINVAL` from `range_test()`
+([Backlog](Backlog#netbsd-core-changes) 124).
+
 ## Swap
 
 Swap is the backing store of anonymous memory: partitions or files

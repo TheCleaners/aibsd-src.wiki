@@ -169,7 +169,44 @@ idtypes are `P_ALL`, `P_PID`, `P_PGID`, `P_SID`, `P_UID` and `P_GID`.
 Any other (`P_LWPID`, `P_CPUID` and the like) fails with `EINVAL`, as
 POSIX has it for "an invalid set of processes", rather than matching
 no child (`do_sys_waitid()` in `sys/kern/kern_exit.c`, shared by the
-native and netbsd32 calls).
+native and netbsd32 calls).  An id of 0 has no special meaning for
+`waitid`: no process has ID 0 and no group is group 0.  "Pid 0 means
+the caller's process group" belongs to `wait`, `waitpid`, `wait3` and
+`wait4` only, and `do_sys_wait()` maps it there.  The Linux emulation's
+`waitid` keeps Linux's rules ([Linux binary emulation](Linux-binary-emulation)).
+
+### Process groups, sessions and signal permission
+
+A process belongs to a **process group**, and a group to a **session**;
+job control and `kill` with a negative pid address a whole group.
+`setpgid(pid, pgrp)` (`sys/kern/kern_proc.c`) moves the caller or one
+of its children, and nothing else:
+
+- a `pid` that is neither the caller nor a child of the caller gives
+  `ESRCH`; a grandchild or other descendant does not count, and the
+  child test uses the real parent, also while the child is traced;
+- a session leader gives `EPERM`, even when its group would not
+  change.  A session leader already leads a group of its own, so a
+  program that only wants its own group, such as `timeout(1)`, can go
+  on without the call.
+
+Whether one process may signal another is the `KAUTH_PROCESS_SIGNAL`
+decision of `signal_listener_cb()` (`sys/kern/kern_sig.c`; see
+[Security, kauth and secmodel](Security-kauth-and-secmodel)).  It
+compares the pairs POSIX names: the sender's real or effective user ID
+must match the receiver's real or saved set-user-ID.  The receiver's
+effective ID does not count, so a process that has switched its
+effective ID to a user for a while does not become signallable by that
+user.  `SIGCONT` within the same session is always allowed, and the
+super-user is allowed by the secmodel.
+
+`kill` of a group, or `kill(-1, ...)`, fails with `ESRCH` only when no
+process matches, and with `EPERM` when processes match but the caller
+may signal none of them; `killpg1()` counts the matched and the
+signalled processes apart.  The `si_uid` that the receiver sees in its
+`siginfo` is the sender's **real** user ID, for `kill`, `sigqueue`,
+`_lwp_kill`, signals from `ptrace`, `SIGCHLD` and the `waitid`
+`siginfo` alike.
 
 ## Linux: tasks
 

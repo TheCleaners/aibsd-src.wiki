@@ -101,6 +101,12 @@ measured with uptime.  A windup comes every `tc_tick` ticks (one tick
 for `hz` up to 1000), so a coarse read is at most a tick old while
 CPUs tick.
 
+`clock_getres(2)` accepts the system clocks and the CPU-time clock IDs
+of processes and threads, including those of other processes and
+threads from `clock_getcpuclockid(3)` and `pthread_getcpuclockid(3)`;
+the CPU-time clock of a process or thread that no longer exists gives
+`EINVAL`.
+
 ### How long a timecounter may go unwound (aiBSD)
 
 Two things limit the gap between windups.  The delta is masked to the
@@ -465,8 +471,10 @@ can be stepped, the deadline is the time left, and a sleeper that wakes
 before the wall-clock time looks again and sleeps the rest.  A step
 forward while it sleeps is noticed only when the deadline computed
 before the step comes ([Backlog](Backlog#netbsd-core-changes) 131).
-The CPU time clocks stay on ticks, and `clock_nanosleep` on one of them
-never wakes ([Backlog](Backlog#netbsd-core-changes) 132).  The pthread
+The CPU time clocks stay on ticks, and `clock_nanosleep` does not
+sleep on them: it fails with `EINVAL` for the calling thread's own
+CPU-time clock, which could never advance while the thread sleeps, and
+with `ENOTSUP` for the other CPU-time clocks.  The pthread
 waits (`_lwp_park`), `futex(2)` waits, `poll`, `select`, `kevent`
 waits, `sem_timedwait`, `sigtimedwait` and the message queue waits use
 deadlines likewise
@@ -494,7 +502,14 @@ pending signal of the set, or fails with `EAGAIN`.
   interval.  So a CPU-time timer delivers at most one signal per tick,
   and `timer_getoverrun(2)` reports the rest, capped at
   `DELAYTIMER_MAX` (32) ([Backlog](Backlog#netbsd-core-changes), core
-  change 113).
+  change 113).  The timer's own count saturates at `INT_MAX` rather
+  than wrapping.
+- **Reading an armed timer.**  A zero `it_value` means "disarmed", so
+  an armed timer never reads as zero: `getitimer(2)` rounds a
+  remaining time below one microsecond up to the next microsecond,
+  and `timer_gettime(2)` on a timer whose expiry has passed but whose
+  callout has not yet run reports the time to the next period of a
+  periodic timer, or one nanosecond for a one-shot.
 - **kqueue's `EVFILT_TIMER`** (`kern_event.c`): a time callout per
   knote; each expiry is computed from the previous one plus the period
   (`filt_timerexpire()`), so a periodic timer does not drift, and
