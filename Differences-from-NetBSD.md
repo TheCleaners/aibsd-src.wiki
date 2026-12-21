@@ -197,7 +197,15 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
 - **Several `SCM_RIGHTS` headers in one `sendmsg` on a local socket all
   arrive**, merged into one; another control message type gives
   `EINVAL`.  NetBSD read only the first header and dropped the
-  descriptors of the others without an error.
+  descriptors of the others without an error
+  ([Files](Files-descriptors-and-device-nodes#passing-descriptors-over-a-local-socket)).
+- **Received descriptors are installed only once delivered.**  A
+  receive whose control buffer is too small drops the rights without
+  them ever appearing in the descriptor table; NetBSD installed them
+  and closed them again by number, which could close another thread's
+  new descriptor and released the receiver's own record locks on the
+  file
+  ([Files](Files-descriptors-and-device-nodes#passing-descriptors-over-a-local-socket)).
 
 ## Clocks and timers
 

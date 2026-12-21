@@ -143,6 +143,43 @@ separate opens, sharing across `dup` and `fork`, what a close of one
 descriptor leaves in place, `F_OFD_GETLK` and `l_pid`, a waiting
 `F_OFD_SETLKW`, and invalid arguments.
 
+### Passing descriptors over a local socket
+
+A process sends open files to another over a local socket as
+`SCM_RIGHTS` control messages (`sys/kern/uipc_usrreq.c`).  On the way
+in, `unp_internalize()` turns every `SCM_RIGHTS` header of the
+`sendmsg` into file pointers, merged into one converted header; any
+other control message type gives `EINVAL`.  While the files sit in a
+socket buffer they count as in flight, which the garbage collector for
+descriptors that only reference each other needs to know.
+
+Receiving is two-phase, because the control buffer the receiver gave
+may be too small, and a descriptor must not appear in the receiver's
+table unless its number is delivered:
+
+1. **Reserve.**  `unp_externalize()` reserves a slot per file
+   (`fd_alloc()`), writes the slot numbers into the message, and keeps
+   the file pointers past the control data (`struct unp_pending`).  The
+   files stop counting as in flight here, so the garbage collector sees
+   them as held by the receiver while the copy-out runs.
+2. **Install or abort.**  `unp_externalize_finish()`, called from
+   `free_control_mbuf()` on every `recvmsg` path (native, netbsd32,
+   Linux and 4.3BSD), installs the files (`fd_affix()`, with the
+   close-on-exec and close-on-fork flags the receiver asked for) of the
+   messages that were copied out, and frees the reserved slots
+   (`fd_abort()`) of the rest.  Either way it then drops the reference
+   the message held, so a dropped file nobody else holds is closed.
+
+A control buffer too small for the rights therefore drops them with
+`MSG_CTRUNC` without touching the table.  Installing first and closing
+by number afterwards would close whatever another thread had opened
+under a freed number in between, would let other threads use the
+dropped descriptors for a moment, and would release the receiver's own
+`fcntl` record locks on the file, as closing any descriptor for a file
+does.  `t_sendrecv:recvmsg_rights_truncated` checks that the
+receiver's lock survives a truncated receive and that no descriptor is
+left behind.
+
 ### The SIGIO owner
 
 A file that delivers `SIGIO` or `SIGURG` (a socket, a terminal, a pipe
