@@ -92,7 +92,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B5. Files and storage
 
-1. [VFS, vnodes and namei](VFS-vnodes-and-namei) [todo] — the vnode
+1. [VFS, vnodes and namei](VFS-vnodes-and-namei) [partial] — the vnode
    and its life cycle, the name cache and `namei`, mounts, `VOP_*`
    dispatch and locking, genfs.
 2. [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)

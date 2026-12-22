@@ -179,14 +179,15 @@ libraries run only on amd64 processors, so
 atomics, and only programs built for NetBSD/i386 itself go through
 the helpers above ([32-bit libraries on amd64](32-bit-libraries-on-amd64)).
 
-**A GCC pitfall.**  GCC 14, compiling for the 486, turns an 8-byte
-`__sync_lock_release` into nothing at all: no store, no call, no
-diagnostic.  clang calls `__atomic_store_8`.  `t___sync_lock`
-(`tests/lib/libc/atomic`) marks the 8-byte release as an expected
-failure when GCC compiles without an 8-byte compare-and-swap.  Code
-that must release an 8-byte lock on i386 should use `__atomic_store_n`
-or `atomic_swap_64`, and the generated code of 8-byte atomics built by
-GCC for the 486 deserves a look.
+**`__sync_lock_release` on 8 bytes.**  GCC 16, compiling for the 486,
+calls `__sync_lock_release_8` for an 8-byte `__sync_lock_release`;
+clang calls `__atomic_store_8`.  libc has both: `__sync_lock_release_8`
+is a release store of zero through `__atomic_store_8`
+(`common/lib/libc/arch/i386/atomic/atomic_64.c`).  `t___sync_lock`
+(`tests/lib/libc/atomic`) checks the 8-byte release under either
+compiler.  (Older GCC versions emitted no store at all there, with no
+diagnostic: code built with one of them for the 486 does not release
+an 8-byte lock.)
 
 ## The generic helpers
 

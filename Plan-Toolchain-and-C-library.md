@@ -42,10 +42,11 @@ proven on binutils first; until then `mknative` generates the
 configuration.]
 
 The state, as [The GNU toolchain](GNU-toolchain#the-state-of-the-ports)
-keeps it: amd64 is complete (full build, every release kernel, modules,
-core tests).  On i386, aarch64, earmv7hf and riscv64 the compilers build
-and the native configuration is generated; their full builds and
-kernels are still to do, and the minor ports come after them.
+keeps it: amd64 and i386 are complete (full build, every release
+kernel, modules, the core tests pass).  On aarch64, earmv7hf and
+riscv64 the compilers build and the native configuration is generated;
+their full builds and kernels are in progress, and the minor ports come
+after them.
 
 Languages built: C, C++, Objective-C and Fortran.  Runtime libraries:
 libgcc, libstdc++ (with libstdc++exp for the C++23 and C++26 parts whose
@@ -161,7 +162,8 @@ provenance noted.
 - Base and kernels built with GCC 16 boot and pass CI, with the
   toolchains mixed across test machines
   ([Mixing toolchains](System-tests#mixing-toolchains)): done on amd64
-  for every release kernel; [todo: i386, aarch64, earmv7hf, riscv64].
+  and i386 for every release kernel; [todo: aarch64, earmv7hf,
+  riscv64].
 - musl's libc-test and the Open POSIX Test Suite (F2's conformance
   run) pass as far as any version macro claims, before it moves.
 

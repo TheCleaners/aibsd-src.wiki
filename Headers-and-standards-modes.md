@@ -66,7 +66,7 @@ Not every inherited header is narrowed this way yet: in strict POSIX
 mode, XSI-only headers and names (`<syslog.h>`, the System V IPC
 headers, `<utmpx.h>`, `<fmtmsg.h>`, `<ndbm.h>`, `<search.h>` and
 others) are still visible.  [todo: narrow them, with a check that
-names of options not claimed stay hidden, as part of the GCC 16 header
+names of options not claimed stay hidden, as part of T2's header
 work ([plan](Plan-Toolchain-and-C-library)).]
 
 ## Limits that vary by file system

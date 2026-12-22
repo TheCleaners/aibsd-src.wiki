@@ -75,8 +75,8 @@ make up the old build.
   the export check allows; any that need what is gone run in a
   sysroot of the release they were built for (a chroot today, a
   container once there are containers: see the Roadmap's C5).
-- **GCC remains the default building compiler** until clang 23 builds
-  base cleanly; then the choice is made again, with T2's GCC 16.
+- **GCC (16) remains the default building compiler** until clang 23
+  builds base cleanly; then the choice is made again.
 
 ## Configurations
 

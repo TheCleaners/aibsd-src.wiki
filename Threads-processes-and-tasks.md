@@ -150,6 +150,41 @@ kernel:
   counted.  A forked child starts again at one.  `tests/lib/libpthread/t_exit.sh`
   covers the main thread exiting first and a forked child's only thread.
 
+### Parking and waking: whoever shares the memory
+
+User-space locks (libpthread's mutexes and condition variables, the
+dynamic linker's lock) keep their state in memory and enter the kernel
+only to wait: a waiter parks with `_lwp_park(2)`, and whoever releases
+the lock wakes it by its LWP id with `_lwp_unpark(2)` (`lwp_unpark()`,
+`sys/kern/sys_lwp.c`).  LWP ids come from the same table as process
+ids, so an id names one LWP in the whole system, and
+`proc_find_lwp_unlocked()` (`sys/kern/kern_proc.c`) finds it there.
+
+Which LWPs may be woken follows from where the lock lives: in memory.
+Two LWPs that share an address space share every lock in it, whether
+or not they belong to the same process.  The case where they do not is
+`vfork(2)`: the child runs in its parent's address space until it calls
+`execve(2)` or exits, while the parent's other threads go on running.
+The child thus meets locks that those threads hold, and they meet the
+child's.  A child that calls a function for the first time binds it
+lazily and takes the dynamic linker's lock for that
+([The dynamic linker](The-dynamic-linker#threads-and-the-loaders-lock));
+if a thread of the parent holds it, the child parks, and the thread's
+unpark must reach the child.  So the rule is:
+
+- an unpark finds the target if it is in the caller's process or in a
+  process with the same address space (`p_vmspace`); any other LWP is
+  `ESRCH`, as an unknown id is;
+- the comparison is made without the processes' locks; if the other
+  process is just changing its address space (an `execve` in the
+  child), either answer is correct, because a wakeup that arrives
+  early is no more than a spurious one, which every parker allows for.
+
+`tests/lib/libc/sys/t_lwp_park.c` parks a vfork child and wakes it from
+a thread of the parent, wakes a parent's thread from the child, and
+checks that a forked child, with memory of its own, cannot wake its
+parent's threads.
+
 ### How a process exits
 
 `exit1()` does things in an order that matters to drivers:

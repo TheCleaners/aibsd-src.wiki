@@ -191,6 +191,17 @@ for every library in the process.  This is *interposition*, and it is
 how a program replaces `malloc` for all of libc, and also how COPY
 relocations (below) work.
 
+`dlsym(3)` with `RTLD_NEXT` (search the objects after the caller's) or
+`RTLD_SELF` (the caller's object and those after it) follows the same
+rule: the first strong definition in the search wins, and a weak one
+only when no later object has a strong one (`do_dlsym`).  libc has weak
+stubs for some libpthread functions (`pthread_join` and
+`pthread_detach` only return `ESRCH`), so a library that wraps such a
+function and looks up the real one with `RTLD_NEXT` must be handed
+libpthread's, not the stub that comes first.  The test is
+`tests/libexec/ld.elf_so/t_dlsym_next.c`, with one helper object
+defining the symbol weakly and a later one strongly.
+
 Symbol versions narrow a lookup: a reference that carries a version
 binds only to a definition of that version (`symver.c`).  An undefined
 weak reference that finds nothing resolves to address zero.
@@ -406,6 +417,65 @@ The tests are in `tests/libexec/ld.elf_so/t_dlclose_atexit.c`: an
 (`dlclose_atexit`), and so does a `__cxa_atexit` handler with a null
 handle, which gets its argument (`dlclose_cxa_atexit_arg`).  The
 helper object is `tests/libexec/ld.elf_so/helper_atexit_dso`.
+
+## Threads and the loader's lock
+
+The dynamic linker's state (the object list, reference counts, the
+symbol tables it searches) is guarded by one lock of its own, in
+`rtld.c`, built on a single word and `_lwp_park(2)`:
+
+- **Shared** for what only reads the state: lazy binding through the
+  PLT, `dlsym`, `dladdr`, `dlinfo` and `dl_iterate_phdr`.  The word
+  counts the holders.
+- **Exclusive** for what changes it: `dlopen`, `dlclose`, thread-local
+  storage (a new thread's block, and a module's block on its first use),
+  and the exit path.  `fork` holds the lock shared across the system
+  call, so the child never inherits it half-changed.  The word holds the
+  holder's LWP id and a flag; all signals but `SIGTRAP` are blocked
+  while it is held, so a signal handler cannot reenter the linker on
+  the same thread.
+- A waiter records its LWP id in a waiter slot and parks on the lock
+  word; whoever releases the lock unparks it.  A thread that asks for
+  the lock it already holds exclusively is stopped with "dead lock
+  detected" rather than left asleep.
+
+Since the waiter is named by its LWP id, the wakeup must reach every
+LWP that can take this lock, and that includes a `vfork(2)` child: it
+runs in its parent's memory, so it binds functions lazily against the
+parent's lock word, which the parent's other threads may hold
+([Threads, processes and tasks](Threads-processes-and-tasks#parking-and-waking-whoever-shares-the-memory)).
+
+**Initializers and finalizers run without the lock.**  A constructor
+may call `dlopen`, `dlsym` or anything else, so the exclusive lock is
+released around each call, and objects carry finer state that the lock
+guards:
+
+- an init/fini lock per object (`initfinilock`, the id of the thread
+  running that object's initializers or finalizers); another thread
+  that reaches the same object parks until it is done;
+- a mark that one thread is loading an object's dependencies
+  (`neededrefcount`).  Only one thread at a time does that for any one
+  object; others, and `dlclose` of the object, wait.  Two threads
+  loading the same dependencies would each take a reference to them,
+  and one could end up waiting for a dependency to be unloaded while
+  the unloading thread waits for it;
+- the generation of the object list (`_rtld_objgen`), raised when
+  objects are added and when objects become unreferenced.  A thread
+  walking a list of objects to initialise or finalise checks it after
+  every call it made without the lock, and starts over when it
+  changed: otherwise a library closed meanwhile could have what it
+  needs finalised while its own destructor still runs.
+- `dlclose` frees every object it can before it waits for one whose
+  dependencies another thread is still loading, since that thread may
+  be waiting for one of the others to go.
+
+`tests/libexec/ld.elf_so/t_dlclose_thread.c` opens and closes libraries
+from many threads and checks that nothing stays loaded afterwards;
+`dlclose_order` forces a close in the middle of another thread's
+finalizers.  [todo: `dlopen` can return while another thread is still
+running the new library's constructors, the dependency handling in
+`_rtld_load_needed_objects` is incomplete, and a failure path leaks a
+reference ([Backlog](Backlog#netbsd-core-changes), core change 143).]
 
 ## ELF notes the kernel reads
 

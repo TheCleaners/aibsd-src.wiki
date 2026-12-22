@@ -175,6 +175,60 @@ directly (then `bus_space_vaddr()` gives its kernel address);
 `BUS_SPACE_MAP_PREFETCHABLE` allows write-combining, which matters for
 framebuffers.
 
+### Placing what the firmware left out
+
+On a PC or an ACPI arm64 machine the firmware assigns most BARs and
+bridge windows before the kernel starts, but may leave a device's BARs
+unassigned, or assign them without turning decoding on.  With `options PCI_RESOURCE` (in the amd64,
+i386 and generic arm64 kernels) the kernel fills these gaps once, before
+`pci(4)` attaches drivers, without changing what the firmware did
+(`sys/dev/pci/pci_resource.c`, called from `acpimcfg_configure_bus()`
+in `sys/dev/acpi/acpi_mcfg.c`):
+
+1. **What the root bus may use.**  The host bridge's `_CRS` lists its
+   ranges: bus numbers, I/O, memory, prefetchable memory.  Each kind
+   becomes an *arena*, a vmem(9) allocator over that range.
+2. **What is already in use.**  The scan walks the hierarchy: each
+   bridge's windows are claimed from its parent's arenas and become the
+   arenas of the bus below; each device's BARs are claimed from its
+   bus's.  A BAR that is set (non-zero) counts as placed even when the
+   firmware left decoding off.  A device all of whose BARs are placed
+   and decoded is *configured* and left alone.
+3. **The rest is allocated**, bus by bus from the root, inside the
+   windows the firmware gave the bridges (bridge windows themselves are
+   not made or grown): each BAR of an
+   unconfigured device gets the smallest free range of its kind that
+   fits, aligned to its size (prefetchable BARs from the prefetchable
+   arena when the bus has one), and decoding is turned on.
+
+**Where nothing is placed (aiBSD).**  No BAR is placed below 1 MB of
+memory or 4 kB of I/O space.  A PC's root bus forwards the legacy VGA
+window at `0xa0000` and the ISA ports, although no BAR claims them, so
+a device placed there would never see its accesses: the smallest fit
+otherwise finds exactly such holes.
+
+**Bus addresses wider than the kernel's (aiBSD).**  The arenas count in
+`vmem_addr_t`, which has 32 bits on 32-bit ports, while ranges, BARs
+and bridge windows are 64-bit numbers and a 64-bit window may lie far
+above 4 GB.  The rules:
+
+- a range that starts above what the arena can hold is ignored; one
+  that crosses the limit is cut to it; a claim above it fails;
+- sizes and alignments are carried as 64-bit numbers until they reach
+  the arena, so a large BAR is neither cut nor misaligned (this
+  applies on every port);
+- a device the firmware placed above the limit keeps its address as
+  long as the CPU can map it (`pci_resource_reachable()`, by the width
+  of `bus_addr_t`);
+- a memory BAR the CPU cannot map (above 4 GB on i386 without PAE) is
+  **moved** into a window below, with the device's memory decoding off
+  while the BAR's two halves are written, so it never decodes a
+  half-written address; the device counts as unconfigured until then.
+
+[todo: on i386, BARs are placed only below 4 GB even where the
+hardware could map higher ([Backlog](Backlog#netbsd-core-changes),
+core change 142).]
+
 ### Interrupts
 
 ```c

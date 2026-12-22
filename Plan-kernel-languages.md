@@ -27,7 +27,7 @@ The baseline is what **both** GCC 16 or later and LLVM 23 or later
 implement.  Nothing new is written for the older compilers.
 
 - **Kernel C** is C23 (`CSTD=gnu23`, the GNU dialect, as for
-  userland) once the switch to LLVM 23 and GCC 16 lands
+  userland) once base's C moves to C23
   ([Plan Toolchain and C library](Plan-Toolchain-and-C-library#c23-in-base)): `typeof`, `constexpr`, `auto`, `nullptr`, standard attributes.
   The `cleanup` attribute gives lock guards in plain C, as Linux's
   `guard()` does.

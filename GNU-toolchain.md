@@ -214,17 +214,54 @@ builds compiles, not when `ALL` or `GENERIC` does.  The same holds for
 userland switches: a program built only with an `MK*` option on is
 checked with it on.
 
+## Profiling with -p and -pg
+
+`-pg` (and `-p`) compiles a call to `__mcount` into the prologue of
+every function and links the profiled libraries (`libc_p.a` and the
+other `_p` archives) and `gcrt0.o`, which writes `gmon.out` at exit for
+gprof(1).  Three rules keep that working:
+
+- **Static libgcc.**  The profiled libraries exist only as archives.
+  The shared libgcc, which the driver lists ahead of them, depends on
+  the shared libc and would bring it and `ld.elf_so` into the program
+  beside the profiled libc: two C runtimes, which disagree, among other
+  things, about a new thread's thread-local storage.  32-bit programs
+  are the usual victims, since they need libgcc's 64-bit division.
+  So `-p` and `-pg` imply `-static-libgcc` (`NETBSD_DRIVER_SELF_SPECS`,
+  `gcc/config/netbsd.h`).
+- **Nothing ahead of `__mcount`.**  `__mcount` keeps the argument
+  registers but not every register, so no code of the function may
+  move ahead of the call.  GCC's shrink-wrapping, which moves the saves
+  of single registers out of the prologue, gives up when the function
+  is profiled (`try_shrink_wrapping_separate()`, as
+  `try_shrink_wrapping()` already did).  On i386, `__mcount` itself is
+  assembly that saves `%eax`, `%ecx` and `%edx`, where arguments may be,
+  before it uses any register (`sys/arch/i386/include/profile.h`).
+- **Per-thread counts without locks.**  In a program with threads, each
+  thread counts into a buffer of its own, found through an
+  initial-exec thread-local pointer (`_gmonself`,
+  `common/lib/libc/gmon/mcount.c`), and the buffers are merged at exit.
+  A pthread key would not do: setting one takes a lock that profiled
+  functions may hold.  The key is kept for its destructor, which hands
+  an exiting thread's buffer back; calls the thread makes after that,
+  and calls made when no buffer could be had, are not counted.
+
+`tests/usr.bin/cc/t_profile_threads.sh` compares the call counts gprof
+reports with the calls a threaded program made; the profile cases in
+`tests/usr.bin/c++` and `tests/usr.bin/cc` cover 32-bit and PIC
+programs.
+
 ## The state of the ports
 
 | Port | State |
 |---|---|
-| amd64 | complete: full build, every release kernel (Xen included), modules, and the core tests |
-| i386, aarch64, earmv7hf, riscv64 | the compilers build and the native configuration is generated; full builds and kernels are still to do |
+| amd64, i386 | complete: full build, every release kernel (Xen included), modules, and the core tests pass |
+| aarch64, earmv7hf, riscv64 | in progress: the compilers build and the native configuration is generated; full builds and kernels are still to do |
 | the other ports | after these |
 
 `external/gpl3/gcc/README.gcc16` keeps the same state per port and
 step (tools, libgcc, native configuration, kernels, release, boot,
-tests).  [todo: full builds and release kernels for i386, aarch64,
+tests).  [todo: full builds and release kernels for aarch64,
 earmv7hf and riscv64; then the minor ports.]  [todo: GCC under
 `/usr/lib/gcc-16` with alternatives(8), next to LLVM under
 `/usr/lib/llvm-23`; today it installs as `/usr/bin/gcc` with its headers

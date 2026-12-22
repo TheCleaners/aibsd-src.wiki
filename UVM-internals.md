@@ -769,6 +769,54 @@ request, and only when the pools have grown by a run's worth since
 they were last drained
 ([Contiguous physical memory](Contiguous-physical-memory#when-no-run-is-found-or-made-deciding-by-the-cause)).
 
+### Pages and kernel address space are two shortages
+
+The kernel can run short of two different things.  **Pages** are
+physical memory; the page daemon frees them by paging out.
+**Kernel address space** is the range of virtual addresses that kmem(9)
+and the pools map their pages into (`kmem_arena`, a vmem(9) arena); it
+is short when less than a tenth of it is free (`uvm_km_va_starved_p()`,
+`sys/uvm/uvm_km.c`).  On 64-bit ports that range is far larger than
+memory and practically never short; on i386 it is a part of the 4 GB
+of addresses that the kernel shares with each process, and a machine with plenty of free pages can run out of it.
+
+Paging out frees no address space: the pages the daemon takes belong
+to processes and files, mapped in their own address spaces or in none.
+What frees kernel address space is kernel memory going back --
+pools giving back empty pages, caches shrinking -- which is the pool
+drainer's work.  So the two threads split the shortages:
+
+- **The page daemon** (`uvm_pageout()`) sleeps until someone waits for
+  pages, whatever the state of the address space.  When it does run,
+  it wakes the pool drainer if pages are short *or* address space is.
+- **The pool drainer** (`uvmpd_pool_drain_thread()`) does not go to
+  sleep while address space is short: it goes on with its rounds by
+  itself, one pool per pass, without being woken each time.  When a
+  whole round over the pools has not ended the shortage, whatever holds
+  the space is not the pools' to give back, and draining harder only
+  costs cross-calls.  So after each such round it pauses, for one tick
+  at first and twice as long after every further round, up to a
+  second; a request (`uvm_pool_drain_all()`) or a wakeup from the
+  page daemon ends the pause at once.  Once the shortage is over, the
+  pause starts again from one tick.
+
+A daemon that stayed awake for address space would wake the drainer
+on every pass, at a priority above user processes, with nothing it
+could free itself; on i386 that keeps a machine busy for minutes, a
+shutdown among other things.
+
+**The model.**  `tests/models/uvm/PoolDrain.tla` describes the handshake
+between `uvm_pool_drain_all()`, the page daemon's wakeups and the
+drainer, rounds made unasked while address space is short included
+([Models of kernel protocols](Models-of-kernel-protocols)).  In the
+code the pause ends after its time; in the model it never ends by
+itself, only by a request or a wakeup.  That is deliberate: the model
+then shows that every requester is answered without help from the
+timeout, so no request depends on it -- one that did would be served
+up to a second late.  Two configurations check it, with and without
+the requester's own bounded wait (`PoolDrain.cfg`,
+`PoolDrain_timeouts.cfg`).
+
 ### Growing a pool, and when a get that may not sleep fails
 
 A pool with no free item **grows** by a page: `pool_grow` asks the
