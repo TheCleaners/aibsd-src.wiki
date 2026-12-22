@@ -198,6 +198,17 @@ encoding and calls the same ioctls, so the two interfaces always agree.
 An unknown type or a negative id fails with `EINVAL`.  The
 `owner_ex` case in `tests/kernel/t_fcntl.c` checks both directions.
 
+A socket posts `SIGIO` from its buffers' wakeups: `sorwakeup()` with
+`POLL_IN` when there is something to read, `sowwakeup()` with
+`POLL_OUT` when there is room to write (`sys/kern/uipc_socket2.c`).
+When a socket is done in both directions at once -- its peer closed,
+or the connection was torn down (`soisdisconnecting()`,
+`soisdisconnected()`) -- it wakes readers and writers but posts **one**
+`SIGIO`, with `POLL_IN` (`sorwwakeup()`).  Two signals of the same
+number merge only if the first is still pending when the second comes,
+so posting one per direction would give the program one or two
+signals, and a `si_code` that depends on timing.
+
 ### Writing at an offset, seeking for data, the file size limit
 
 Three rules of POSIX.1-2024 decide how a regular file's offset and

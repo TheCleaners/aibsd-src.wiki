@@ -1,4 +1,4 @@
-*Part E, chapter 1 (Building and testing) · previous: [Tutorial: porting a Linux API](Tutorial-porting-a-Linux-API) · [contents](Home) · next: [Importing upstream projects](Importing-upstream-projects)*
+*Part E, chapter 1 (Building and testing) · previous: [Tutorial: porting a Linux API](Tutorial-porting-a-Linux-API) · [contents](Home) · next: [The GNU toolchain](GNU-toolchain)*
 
 # Building
 
@@ -115,6 +115,9 @@ base as C23 is `-V CSTD=gnu23`.  Imports built from generated
 Makefiles (LLVM, Mesa) keep the standard their upstream asks for.  What
 still breaks under C23, and the plan to fix it, is in
 [Plan Toolchain and C library](Plan-Toolchain-and-C-library#c23-in-base).
+GCC itself defaults to `gnu23` and `gnu++20`; which code is compiled to
+which, and the code-generation defaults the makefiles override, are in
+[The GNU toolchain](GNU-toolchain#the-defaults-of-gcc-16).
 
 Base builds with GCC or clang, so its headers must describe the same
 ABI under both.  Where the compilers' predefined macros disagree, the
@@ -217,6 +220,12 @@ Linux's.  Module builds have no such links, so a clash can stay
 hidden until someone builds the code into a kernel; build a kernel
 with the drivers configured in now and then (an `include` of the usual
 config plus the driver lines).
+
+A kernel configuration with fewer devices or options than `ALL` can
+fail where `ALL` builds: a variable read only by code that the smaller
+configuration leaves out is "set but not used" there.  So a compiler
+or warning change is checked on every kernel configuration a port's
+release builds ([The GNU toolchain](GNU-toolchain#every-configuration-of-a-port-is-built)).
 
 Loadable modules are built separately under `sys/modules`, each with
 its own Makefile listing `SRCS`; keep it in step with the `files.*`
@@ -427,5 +436,5 @@ hardware.
 
 - [Plan kernel languages](Plan-kernel-languages) — T8: C23, a C++23 subset and the Rust policy for kernel code.
 - [Plan LLVM 23](Plan-LLVM-23) — T1: LLVM 23 imported pristine, with build files generated from CMake.
-- [Plan Toolchain and C library](Plan-Toolchain-and-C-library) — T2: libc's C23 and POSIX 2024 additions, then GCC 16, binutils and gdb imported pristine, and base's C moved to C23.
+- [Plan Toolchain and C library](Plan-Toolchain-and-C-library) — T2: libc's C23 and POSIX 2024 additions, GCC 16, binutils 2.47 and gdb 18.1 on every port ([The GNU toolchain](GNU-toolchain)), and base's C moved to C23.
 - [Plan Toolchain detected functions](Plan-Toolchain-detected-functions) — C2a: what LLVM's and GCC's configure probes find in libc.

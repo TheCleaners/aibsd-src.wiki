@@ -1,4 +1,4 @@
-*Part E, chapter 3 (Building and testing) · previous: [Importing upstream projects](Importing-upstream-projects) · [contents](Home) · next: [System tests](System-tests)*
+*Part E, chapter 4 (Building and testing) · previous: [Importing upstream projects](Importing-upstream-projects) · [contents](Home) · next: [System tests](System-tests)*
 
 # Testing
 
@@ -527,6 +527,19 @@ can make a test fail or hang:
   invisible to a single run.
 - **Fork per test** in host harnesses, and give hanging runs a timeout;
   attach gdb to a hung run and look at every thread.
+- **A ring with a generation counter: a record belongs to the
+  generation in which it starts.**  The writer bumps the generation
+  when it wraps, which can be in the middle of a record; a reader that
+  takes the generation at the record's end takes the new one, sees
+  records twice, and takes a stale position for a valid one once the
+  writer has passed it.  rump's shared-memory Ethernet bus computes a
+  packet's generation from where it starts (`shmif_pktgen()`), and
+  `tests/net/if_shmif/t_ring.c` runs the ring's functions against a
+  slow reader, the case that shows it.
+- **Addresses are not unique keys** for objects whose memory can be
+  reused while the key is still registered; races that delete and
+  create in a loop find it
+  ([the vnode cache case](VFS-vnodes-and-namei#keys-of-the-vnode-cache)).
 
 ## Host-side harnesses
 

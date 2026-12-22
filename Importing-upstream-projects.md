@@ -1,4 +1,4 @@
-*Part E, chapter 2 (Building and testing) · previous: [Building](Building) · [contents](Home) · next: [Testing](Testing)*
+*Part E, chapter 3 (Building and testing) · previous: [The GNU toolchain](GNU-toolchain) · [contents](Home) · next: [Testing](Testing)*
 
 # Importing upstream projects
 

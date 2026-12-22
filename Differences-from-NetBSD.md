@@ -211,7 +211,11 @@ affects `grep`, `sed`, `expr` and every program that uses the two calls.
   new descriptor and released the receiver's own record locks on the
   file
   ([Files](Files-descriptors-and-device-nodes#passing-descriptors-over-a-local-socket)).
-
+- **A socket done in both directions posts one `SIGIO`**, with
+  `POLL_IN`, when its peer closes or the connection is torn down.
+  NetBSD posts one for writing and one for reading, so a program got
+  one or two signals and either `si_code`, depending on timing
+  ([Files](Files-descriptors-and-device-nodes#the-sigio-owner)).
 - **`poll` fails with `EINVAL` when `nfds` is above `{OPEN_MAX}`**, the
   soft descriptor limit that `sysconf(_SC_OPEN_MAX)` reports, for
   programs built for 11.99.17 or later; NetBSD allowed the hard limit

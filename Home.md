@@ -235,12 +235,15 @@ Standards in libc and its headers:
 
 1. [Building](Building) [written] — `build.sh`, host compilers,
    kernel configuration, set lists and mtree, images.
-2. [Importing upstream projects](Importing-upstream-projects)
+2. [The GNU toolchain](GNU-toolchain) [written] — GCC, binutils and
+   gdb: glue and generated port configuration, the compiler's
+   defaults, how warnings are answered, the state of the ports.
+3. [Importing upstream projects](Importing-upstream-projects)
    [written]
-3. [Testing](Testing) [written] — compile testing, rump kernels,
+4. [Testing](Testing) [written] — compile testing, rump kernels,
    stress tests.
-4. [System tests](System-tests) [written]
-5. [Models of kernel protocols](Models-of-kernel-protocols) [written]
+5. [System tests](System-tests) [written]
+6. [Models of kernel protocols](Models-of-kernel-protocols) [written]
 
 ## F. Working with upstreams
 

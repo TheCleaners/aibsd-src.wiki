@@ -1,4 +1,4 @@
-*Part E, chapter 5 (Building and testing) · previous: [System tests](System-tests) · [contents](Home) · next: [Working with upstreams](Working-with-upstreams)*
+*Part E, chapter 6 (Building and testing) · previous: [System tests](System-tests) · [contents](Home) · next: [Working with upstreams](Working-with-upstreams)*
 
 # Models of kernel protocols
 

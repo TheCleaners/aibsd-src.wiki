@@ -74,7 +74,7 @@ operations:
 
 ### On the compilers' built-ins
 
-Both compilers the tree builds with (GCC 14 and later, clang 23)
+Both compilers the tree builds with (GCC 16, clang 23)
 provide type-generic built-ins
 `__builtin_stdc_leading_zeros` and the rest, which count in their
 argument's own width and accept every unsigned type, `unsigned

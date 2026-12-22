@@ -16,6 +16,21 @@ Until it is written: [Files, descriptors and device nodes](Files-descriptors-and
 for the layer above, [Block I/O and caches](Block-I-O-and-caches) for
 the layer below.
 
+## Keys of the vnode cache
+
+A file system finds its vnodes in the cache by a key of its own
+choosing (`vcache_get()`, `vcache_rekey_enter()`), and a key must stay
+unique for as long as it is in the cache.  The memory address of an
+object is no such key when the object can be freed and reused before
+the key is gone: reclaiming a vnode frees the file system's node before
+the vnode leaves the cache, so the next node allocated at that address
+can ask for a key that is still taken.  msdosfs moves a file that is
+deleted while still open to a key of its own -- its directory slot and
+a number -- and takes that number from a counter that is never reused,
+not from the node's address (`sys/fs/msdosfs/msdosfs_lookup.c`).  A
+failed rekey is an assertion failure where it happens, not an error
+that is ignored and turns up later in `vcache_rekey_exit()`.
+
 ## Source pointers
 
 - `sys/sys/vnode.h`, `sys/kern/vnode_if.src` (every operation and its

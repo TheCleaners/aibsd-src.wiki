@@ -397,7 +397,7 @@ architecture.  x86_64 and i386 are built; aarch64 comes next.
    toolchains.
 6. **Base with clang 23.**  The whole tree, kernels and modules
    included, built by clang 23 for x86_64, then aarch64 and i386; what
-   it exposes is fixed where it belongs (core first).  GCC 14 keeps
+   it exposes is fixed where it belongs (core first).  GCC keeps
    building it too.
 7. **Switch.**  The VM test runs (ATF, and the LLVM suites) pass as
    before or better; LLVM 13 is removed (old directories, `tools/llvm*`,

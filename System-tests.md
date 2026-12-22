@@ -1,4 +1,4 @@
-*Part E, chapter 4 (Building and testing) · previous: [Testing](Testing) · [contents](Home) · next: [Models of kernel protocols](Models-of-kernel-protocols)*
+*Part E, chapter 5 (Building and testing) · previous: [Testing](Testing) · [contents](Home) · next: [Models of kernel protocols](Models-of-kernel-protocols)*
 
 # System tests
 

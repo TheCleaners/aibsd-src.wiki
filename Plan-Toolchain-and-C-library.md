@@ -19,29 +19,43 @@ base's GCC.
 
 ## Versions and import
 
-GCC 16.2, binutils 2.47 and gdb 18.1, next to LLVM 23.  binutils and
-gdb come from one upstream repository and share bfd and opcodes.  Each
-is imported with the [import machinery](Importing-upstream-projects),
-`dist/` byte-identical to the upstream tag.  The trees in base today
-carry NetBSD-local changes in place: GCC about 265 changed and 69 added
-files, mostly NetBSD target configuration; binutils 154 changed and
-225 added; gdb 176 and 46.  Each change is sorted into one of three:
-already upstream (dropped), glue outside `dist/`
+GCC 16.2, binutils 2.47 and gdb 18.1, next to LLVM 23, are base's GNU
+toolchain on every port; the older trees are gone, and `HAVE_GCC`,
+`HAVE_BINUTILS` and `HAVE_GDB` each have one value.  binutils and gdb
+come from one upstream repository and share bfd and opcodes.  How the
+trees are built, how each port's configuration is generated
+(`mknative`), how warnings are answered and how far each port is, is in
+[The GNU toolchain](GNU-toolchain).
+
+The three were merged over the NetBSD-local changes in their `dist/`
+trees, as NetBSD updates them; changes that upstream had meanwhile made
+its own were dropped in the merge.  That leaves the goal the other
+imports meet open: `dist/` byte-identical to the upstream tag, each
+local change sorted into one of three -- already upstream (dropped),
+glue outside `dist/`
 ([the rule](Importing-upstream-projects#local-changes-glue-outside-dist)),
-or offered upstream (glue until upstream takes it).
+or offered upstream (glue until upstream takes it).  [todo: that
+sorting, and the import machinery's reader for autoconf projects
+(configure run for the config headers, source and flag lists from
+upstream's makefiles, [Import machinery plan](Plan-Import-machinery)),
+proven on binutils first; until then `mknative` generates the
+configuration.]
 
-The import machinery has no reader for autoconf projects yet.  It
-comes with this milestone: configure is run for the config headers,
-and the source and flag lists come from upstream's makefiles
-([Import machinery plan](Plan-Import-machinery)).  It is proven on
-binutils first, the smallest of the three, then used for gdb and GCC.
+The state, as [The GNU toolchain](GNU-toolchain#the-state-of-the-ports)
+keeps it: amd64 is complete (full build, every release kernel, modules,
+core tests).  On i386, aarch64, earmv7hf and riscv64 the compilers build
+and the native configuration is generated; their full builds and
+kernels are still to do, and the minor ports come after them.
 
-GCC installs under `/usr/lib/gcc-16` and registers with
-alternatives(8) the way LLVM does under `/usr/lib/llvm-23`
-([Roadmap](Roadmap#phase-1--toolchain-and-graphics-in-parallel) T6).
-Languages: C, C++ and Fortran first; the other front ends later, as
-components.  Runtime libraries: libgcc, libstdc++, libatomic, libgomp,
-libgccjit, libsanitizer, libquadmath, libgfortran.
+Languages built: C, C++, Objective-C and Fortran.  Runtime libraries:
+libgcc, libstdc++ (with libstdc++exp for the C++23 and C++26 parts whose
+ABI may still change), libgomp, the sanitizers, libquadmath,
+libgfortran, libobjc.  [todo: GCC under
+`/usr/lib/gcc-16` registered with alternatives(8) the way LLVM is
+under `/usr/lib/llvm-23`
+([Roadmap](Roadmap#phase-1--toolchain-and-graphics-in-parallel) T6);
+it installs as `/usr/bin/gcc` with its headers in
+`/usr/include/gcc-16`.]
 
 ## Why lockstep, and the order inside it
 
@@ -67,9 +81,9 @@ So the order is:
    that programs act on; it is raised when the suites show it holds,
    not when the functions are merely present.
 5. **One switch**: base's C to C23, by `CSTD=gnu23`
-   ([below](#c23-in-base)); GCC 16 as base's GCC; the old GCC, binutils
-   and gdb trees removed.  GCC 16 makes C++20 its default, so base's
-   C++ is checked with it too.
+   ([below](#c23-in-base)).  GCC 16 is already base's GCC and the old
+   GCC, binutils and gdb trees are removed; base's C++ is compiled as
+   C++20, GCC 16's default.
 
 ## The gap lists
 
@@ -146,7 +160,8 @@ provenance noted.
   runtime configuration is regenerated.
 - Base and kernels built with GCC 16 boot and pass CI, with the
   toolchains mixed across test machines
-  ([Mixing toolchains](System-tests#mixing-toolchains)).
+  ([Mixing toolchains](System-tests#mixing-toolchains)): done on amd64
+  for every release kernel; [todo: i386, aarch64, earmv7hf, riscv64].
 - musl's libc-test and the Open POSIX Test Suite (F2's conformance
   run) pass as far as any version macro claims, before it moves.
 
