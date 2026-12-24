@@ -26,16 +26,29 @@ console and powers the machine off.  The image is built with
 ([Testing](Testing#running-tests-kyua-and-atf-run)); every case that
 fails is then run again alone, so a failure that shows only beside
 other tests is told apart from one that fails by itself.  The script writes the image over
-the disk of a **dedicated, disposable** VM and boots it.  It then cuts
-the results out of the serial log.  It refuses any VM that is not
-marked disposable, so a VM used for interactive work is never wiped.
-A run takes about a minute after the build.  The VM itself is
+the disk of a **dedicated, disposable** VM, which serves as a
+template: several machines boot the same image, each from a
+copy-on-write overlay of its own and with a CD naming its share of the
+test programs, so that every program runs on exactly one of them.  The
+script then cuts the results out of every machine's serial log and
+gives one verdict over them.  It refuses any VM that is not marked
+disposable, so a VM used for interactive work is never wiped.  A run
+takes some minutes after the build.
+
+**What the test kernel checks.**  The amd64 test kernel is `GENERIC`
+with the virtual display drivers added: `DIAGNOSTIC` (the `KASSERT`s)
+and `HEARTBEAT` are on; `LOCKDEBUG` and the sanitizers (KASAN, KCSAN,
+KMSAN) are not.  A fault that only those would catch needs a kernel
+built with them ([Debugging the kernel](Debugging-the-kernel)).  The VM itself is
 described in [Building](Building#the-test-vm).
 
 The run also checks the protocol models: `tests/models/check-sync`
 (has a function a model describes changed?) and `run-models` (the
-model checker over every model;
-[Models of kernel protocols](Models-of-kernel-protocols)).  A second
+model checkers; [Models of kernel protocols](Models-of-kernel-protocols)).
+It runs only the models whose own files changed or whose functions lie
+in a changed file (by `MANIFEST`), all of them when `run-models`
+itself changed, and skips a model that has passed
+with the same files and checkers before.  A second
 stage, run on request, builds a kernel with the CLOCK-Pro page
 replacement policy (`options PDPOLICY_CLOCKPRO`), which nothing else
 builds, and runs the kernel, module and memory tests on it.  The run

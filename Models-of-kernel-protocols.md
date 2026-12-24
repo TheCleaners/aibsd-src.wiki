@@ -562,7 +562,7 @@ usually justified for one direction of change only
 ## Keeping a model true to the code
 
 A model that no longer describes the code proves nothing about it.
-Four things hold the two together:
+Three things hold the two together, and a fourth is planned:
 
 1. **`MANIFEST`** names the functions each model describes and records
    the SHA-256 of each function's text (from the line before the name,
@@ -581,7 +581,7 @@ Four things hold the two together:
    which label is which step.  Each constant names the expression in
    the code it stands for; where the code tells two values apart (two
    reserve levels, two timeouts), so does the model.
-4. **Traces from the code replay in the model.**  Probes at the model's
+4. **Planned: traces from the code replay in the model.**  Probes at the model's
    linearization points log each step with the variables it changes
    and a sequence number taken under the lock that orders the step;
    TLC then searches for a behaviour of the model that matches the
@@ -592,11 +592,50 @@ Four things hold the two together:
    Probes that log only event names let the checker fill in values
    freely and accept traces that are wrong, so they log the values.
 
-A model is **in sync** with its code when both hold: its `MANIFEST`
-hashes match, and traces from the code replay in it.  Hashes alone
-detect that the code changed, not that it diverged from the model;
-a trace detects the divergence, also in code the hashes do not cover.
-The plan for it is [Roadmap Q2](Roadmap#phase-4--depth), 1(f).
+A model will count as **in sync** with its code when both hold: its
+`MANIFEST` hashes match, and traces from the code replay in it.  At
+present the hashes are the only check.  Hashes detect that the code
+changed, not that it diverged from the model; a trace would detect the
+divergence, also in code the hashes do not cover.  The plan for it is
+[Roadmap Q2](Roadmap#phase-4--depth), 1(f).
+
+**How `check-sync` finds a function.**  It takes the first line of the
+file that begins with the function's name and an opening parenthesis,
+and hashes the text from the line before it (the return type, as
+style(9) writes definitions) to the first closing brace in column one.
+A function written another way is reported as not found, which fails
+the check as well.  `check-sync` also refuses a PlusCal model whose
+translation is missing, since TLC would find none of the names its
+configurations check.
+
+**What a matching hash means**: that nobody has changed the function's
+text since the model was last checked against it.  It does not mean
+that the model was right then, and it does not cover macros,
+constants, structure fields, or the functions the listed ones call,
+unless those are listed too.  A changed comment fires it as well, so
+what the reviewer looked at before renewing the hash is worth more than
+the new hash.
+
+The diagram shows what happens to a model when its code changes; the
+branch "no" is a person's judgement, and
+nothing checks it.
+
+```mermaid
+flowchart TD
+    %% level: 2. Parent: the list of diagrams (Diagrams). Children: none.
+    %% read: tests/models/check-sync, tests/models/run-models
+    C["a function in sys/ changes"] --> S["check-sync compares its hash with MANIFEST"]
+    S -->|same| R["run-models"]
+    S -->|differs| Q{"does a step of the model change?"}
+    Q -->|yes| M["bring the model in line; run it and its broken variants"]
+    Q -->|no| N["say what was looked at"]
+    M --> U["check-sync -u"]
+    N --> U
+    U --> R
+```
+
+*Level 2 ([diagrams](Diagrams)).  What happens to a model when the
+code it describes changes?*
 
 **Where the model is not the code** is listed in its header.  For
 ContigSpare: candidate runs do not overlap (the code's do); the
@@ -606,23 +645,57 @@ allocated before it has an owner); the aggressive loop is absent.  Each
 such line is a place where a fault could hide from the model, and a
 reason for a test or an assertion there.
 
-**`run-models`** runs TLC over every configuration beside a model
-(`Model_variant.cfg` is a second run of `Model.tla`), CBMC over the C
-models, and compiles and runs each `*.run.c` check with the host's
-`cc`: it must print "ok" as it is and fail with `-DNO_BARRIER` (for
-CppcRates, a list that repeats a rate).  It runs the `*.genmc.c`
-models with GenMC when `GENMC` names the `genmc` binary, and skips
-them otherwise ([weak memory](#weak-memory)).  The pre-push run
-does both, `check-sync` and `run-models`
-([System tests](System-tests#the-automated-run)).
+**`run-models`** chooses the checker by the file name:
+
+| File | Checked by | Must hold | Must fail |
+|---|---|---|---|
+| `X.tla` with `X.cfg`, `X_*.cfg` | TLC, one run for each `.cfg` | its invariants and properties | broken variants, kept outside the tree |
+| `X.c` | CBMC, stores delayed in a store buffer (`--mm tso`) | as it is | with `-DNO_BARRIER`, or each variant it names (`Variant NO_X breaks: property`) |
+| `X.seq.c` | CBMC, one thread | as it is | the same |
+| `X.sc.c` | CBMC, threads taking turns under a lock (sequential consistency) | as it is | the same |
+| `X.genmc.c` | GenMC under RC11, IMM and ARMv8 ([weak memory](#weak-memory)) | under all three | each `NO_...` variant under at least one |
+| `X.run.c` | compiled with the host's `cc` and run | prints "ok" | with `-DNO_BARRIER` (for CppcRates, a list that repeats a rate) |
+
+The C models carry their broken variants with them, and every run
+shows again that they fail; those of the TLA+ models lie outside the
+tree and are not run with the suite.  Without CBMC, GenMC (`GENMC`) or
+the TLA+ tools (`TLA2TOOLS`) the models of that kind are skipped.
+Models run as parallel jobs, the longest first; given model files as
+arguments, `run-models` runs only those, and with `RUN_MODELS_CACHE`
+it skips a model that passed with the same files in its directory and
+the same checkers.  The pre-push run uses both: it selects the models
+whose functions lie in a changed file (by `MANIFEST`) and keeps the
+cache ([System tests](System-tests#the-automated-run)).
+
+**Reading a result.**  TLC reports, for instance, "878470 states
+generated, 388767 distinct states": steps taken and different
+situations met.  A sudden drop in the second number after an edit
+usually means that a guard now blocks part of the model, and
+everything holds because little happens.
 
 ## Rules for writing one
 
-- **Small configurations.**  A few pages and two threads show what
-  more would; the whole suite is to take a few minutes, since it runs
-  before every push.  A configuration that needs longer is run by hand
-  when the model changes and is not kept in the tree.  A second small
-  configuration with other numbers costs less than one large one.
+- **Before writing one, answer four questions**: who can act (each
+  thread, interrupt and device, and whoever tears the object down)?  At
+  which steps can another see a half-done change?  What do the layers
+  below promise, and what shows that they keep it?  What is left out,
+  and which test or assertion covers it instead?  The answers to the
+  last go into the model's header beside "Not modelled".
+- **Small configurations.**  A few pages and two threads are a bet
+  that a fault which needs many threads also shows with two or three,
+  not a proof; they keep each model quick.  A configuration that needs
+  long is run by hand when the model changes and is not kept in the
+  tree.  A second small configuration with other numbers costs less
+  than one large one.
+- **Safety needs only the steps; liveness needs fairness.**  "Nothing
+  bad happens" holds whatever the scheduler does; "every waiter
+  returns" holds only if the model says that a thread that can run
+  does run (`fair` processes).  A model without a liveness property
+  says nothing about a lost wakeup.
+- **`await` is stronger than `cv_wait`.**  A step `await condition`
+  goes on whenever the condition holds; code sleeps until somebody
+  wakes it.  A protocol that depends on *who* is woken needs the
+  sleepers as a variable of the model.
 - **Model the steps at which other threads can see a change**: each
   lock taken and released, each sleep and wakeup, each published
   value.  Ghost variables hold what a property needs to say and the
@@ -739,11 +812,47 @@ question.
 - **The rest by assertion** at run time, in the kernel, and by tests
   on real kernels.
 
-The three kinds of evidence -- a model, tests on real kernels, and a
-careful reading of the code -- each find faults that the other two do
-not, and are used together: the model for every order of a few
-threads, the tests for the real code with its real timing and sizes,
-the reading for what neither was set up to look at.
+Each kind of checking shows something the others cannot:
+
+| Kind | Shows | Cannot show |
+|---|---|---|
+| compiler warnings, compile-time assertions | a fault visible in one function or one constant | anything that depends on order or on the caller |
+| `KASSERT` (`DIAGNOSTIC`) | that a stated rule was broken in this run | that it holds in other runs |
+| unit test in a rump kernel | the logic of real kernel code, quickly, under a debugger | the real mutex and rwlock code (rump has its own), interrupts, the pmap |
+| test in a booted kernel | the same with real locks, timers and CPUs | orders that did not occur |
+| `LOCKDEBUG` | misuse of a lock that happened: recursion, sleeping with a spin lock held, freeing a held lock | an order that could deadlock but did not |
+| KCSAN | two CPUs at one address without marking, when sampled | that a marked access is ordered rightly |
+| KASAN, KMSAN | a bad access that was executed | paths not run |
+| `HEARTBEAT` | that a CPU or its soft interrupts stopped | why |
+| TLA+ model (TLC) | every order of the modelled steps, for the given numbers; with fairness, that waits end | the C code; larger numbers; memory order; what was left out |
+| CBMC on C | every input within the loop bounds: arithmetic, bounds, assertions | beyond the bounds; long loops |
+| CBMC with stores delayed | a missing store-load barrier on x86-like hardware | weaker hardware |
+| GenMC on C11 atomics | every execution RC11, IMM and ARMv8 allow | plain fields taken for ordered ones; the kernel's code itself (the model is a transcription) |
+| exhaustive run (`*.run.c`) | every case of a small range, random ones beyond | the full range |
+| real hardware | caches, TLBs and devices as they are | why, and how often |
+
+**Choosing a tool:**
+
+| Question | Tool | Why not another |
+|---|---|---|
+| Can these threads get in each other's way? | TLA+ with TLC | a test shows the orders it met |
+| Does this hold for any number of steps, not only up to a bound? | an inductive invariant, checked with Apalache | TLC enumerates states |
+| Is this barrier needed, and enough? | GenMC; Dartagnan for other memory models | TLA+ has one global order |
+| Does this arithmetic hold for all inputs? | CBMC; an exhaustive run where the solver gives out | tests miss the corner |
+| Is this field always used under its lock? | the compiler's thread-safety analysis | a model does not see the thousandth caller |
+| A race that needs a rare schedule | controlled, seeded scheduling | a stress loop cannot replay it |
+
+The compiler's thread-safety analysis looks at one function at a time
+and does not infer what a called function locks: that is declared.
+Apalache checks bounded runs and inductive invariants through an SMT
+solver; Dartagnan reads LLVM IR, takes the memory model as a file and
+unrolls loops to a bound; CBMC's loop contracts replace a loop by an
+invariant it proves, so the number of rounds no longer matters.
+
+**When not to model**: with one actor (write a test), for a rule about
+many callers (annotate or assert), for the quality of a policy
+(simulate), and for a whole subsystem (what is left out is where the
+fault will be).
 
 ## Modelling plan
 
@@ -798,7 +907,9 @@ Planned unless marked done, ranked by benefit against effort:
 
 Deliberately not modelled: the whole pmap, the fault path, FFS
 allocation, scheduler fairness -- a model small enough to check would
-hide the bugs that matter -- and nothing with proof assistants.
+hide the bugs that matter.  Proof assistants are not for whole
+subsystems either; they are kept for the few mechanisms that everything
+rests on ([Roadmap Q2](Roadmap#phase-4--depth)).
 
 ## See also
 

@@ -649,7 +649,9 @@ covered when each class has a test that could see it.
   `drm_minor_acquire` does) or as a callback asserting a lock it runs
   without (fence-array callbacks run under the member's lock, not the
   array's).  `LOCKDEBUG` kernels and assertions on every lock
-  assumption make these fail at once rather than deadlock later.
+  assumption make these fail at once rather than deadlock later; the
+  automated run's kernel has the assertions but not `LOCKDEBUG`
+  ([System tests](System-tests#the-automated-run)).
 - **Randomized comparison with a simple model** (operations on the
   real structure and on an obviously-correct one, then compare) finds
   invariant violations: an augmented red-black tree whose cached value
