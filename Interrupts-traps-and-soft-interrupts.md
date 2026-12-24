@@ -164,7 +164,10 @@ exception or an interrupt, and which (`trap.c`).  Interrupts come in
 three classes, each with an enable bit in the `sie` register: external
 ones from the platform interrupt controller (PLIC, `riscv/dev/plic.c`),
 the timer, and software interrupts, which carry inter-processor
-interrupts sent through the SBI firmware.  `spl` is a table lookup
+interrupts sent through the SBI firmware.  The PLIC enables each
+source for the CPU that establishes it, at autoconfiguration the boot
+CPU, so device interrupts arrive there; a choice of CPU per interrupt
+is [Backlog](Backlog#netbsd-core-changes) row 152.  `spl` is a table lookup
 (`riscv/spl.S`, `ipl_sie_map`): `IPL_VM` masks external interrupts,
 `IPL_SCHED` the timer too, `IPL_HIGH` software interrupts as well.
 
