@@ -154,6 +154,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    sessions and the controlling terminal, ptm and ptys.
 8. [Power management](Power-management) [written] — `pmf(9)` and
    Linux's runtime PM.
+9. [Random numbers](Random-numbers) [written] — the entropy pool and
+   its consolidation, sources and their claims, the seed file,
+   `cprng_strong` and `cprng_fast`, getrandom and arc4random.
 
 ### B8. The user boundary
 
