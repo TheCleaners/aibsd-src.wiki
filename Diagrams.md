@@ -54,10 +54,20 @@ at again with it.
 drawn.
 
 **Level 2.**
+- [Stopping a process: which code makes whom hold still](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)
+- [Reaching another CPU: which mechanism runs on top of which](Execution-contexts-and-deferred-work#how-the-layers-are-built)
+- [Futexes: which structure points at which, under which lock](Futexes#the-object-exists-only-while-someone-uses-it)
+- [Descriptors: what lies between a number and an open file](Files-descriptors-and-device-nodes#the-table-and-lookups-without-a-lock)
 - [How a model is kept in step with its code](Models-of-kernel-protocols#keeping-a-model-true-to-the-code)
 
 **Level 3.**
+- [When is a process stopped, and who decides it](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)
+- [A mutex whose owner is off its CPU](LWPs-their-locks-and-sleep-queues#turnstiles)
+- [A futex wait times out while another thread wakes](Futexes#who-drops-the-waiters-reference)
+- [close() while another thread reads](Files-descriptors-and-device-nodes#closing-a-descriptor-that-others-use)
+- [Opening a device that is being detached](Devices-and-drivers#references)
 - [Resetting a USB device in place](USB#resetting-a-device-with-its-driver-attached):
   the request's states
 
-**Level 4.**  None yet.
+**Level 4.**
+- [How an overwritten waiters bit is noticed](LWPs-their-locks-and-sleep-queues#turnstiles)

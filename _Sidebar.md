@@ -15,6 +15,7 @@
 - [B3 Atomics](Atomics-and-memory-ordering)
 - [B3 Locks](Locks-and-synchronization)
 - [B3 Reading without locks](Reading-without-locks)
+- [Futexes](Futexes)
 - [B4 Virtual memory](Virtual-memory)
 - [B4 UVM internals](UVM-internals)
 - [B4 Page tables, TLBs](Page-tables-TLBs-and-memory-types)

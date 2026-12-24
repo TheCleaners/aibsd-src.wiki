@@ -70,6 +70,8 @@ only).  The project's plans are kept apart, under [Project](#project).
    lock and MP-safety.
 3. [Reading without locks](Reading-without-locks) [written] —
    pserialize, deferred frees, psref, localcount, Linux's RCU.
+4. [Futexes](Futexes) [written] — waiting on a word in user memory:
+   keys, the four locks, who drops a waiter's reference, robust lists.
 
 ### B4. Memory
 

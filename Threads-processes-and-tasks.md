@@ -155,11 +155,15 @@ kernel:
 
 User-space locks (libpthread's mutexes and condition variables, the
 dynamic linker's lock) keep their state in memory and enter the kernel
-only to wait: a waiter parks with `_lwp_park(2)`, and whoever releases
+only to wait.  For process-private objects a waiter parks with
+`_lwp_park(2)`, and whoever releases
 the lock wakes it by its LWP id with `_lwp_unpark(2)` (`lwp_unpark()`,
 `sys/kern/sys_lwp.c`).  LWP ids come from the same table as process
 ids, so an id names one LWP in the whole system, and
 `proc_find_lwp_unlocked()` (`sys/kern/kern_proc.c`) finds it there.
+Objects shared between processes (`PTHREAD_PROCESS_SHARED`, robust
+mutexes) wait on the word itself instead, with `__futex`
+([Futexes](Futexes)).
 
 Which LWPs may be woken follows from where the lock lives: in memory.
 Two LWPs that share an address space share every lock in it, whether

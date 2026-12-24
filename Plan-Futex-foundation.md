@@ -34,18 +34,19 @@ ID in a futex word is unique system-wide, as the robust protocol
 requires.  The priority-inheritance operations (`FUTEX_LOCK_PI` and
 the rest) are not implemented.
 
-**In libpthread, none of it is used.**  A mutex is a pointer-sized
-owner word (the owning `pthread_t`, with type bits in the low bits) and
-a list of waiting threads linked through their own stacks; waiters park
-with `_lwp_park(2)`.  Condition variables, reader-writer locks and
-barriers work the same way.  Every one of these holds pointers into one
-process's memory, so none can be shared between processes:
-`pthread_*attr_setpshared(PTHREAD_PROCESS_SHARED)` fails with
-`ENOSYS`, and the prototypes are hidden behind `_PTHREAD_PSHARED`.
-Robust mutexes (`pthread_mutexattr_setrobust`,
-`pthread_mutex_consistent`) do not exist, nor do the 2024 waits that
-take a clock argument.  The conformance runs list these as the
-largest group of threads failures.
+**In libpthread, it is used for what is shared.**  A process-private
+mutex is a pointer-sized owner word (the owning `pthread_t`, with type
+bits in the low bits) and a list of waiting threads linked through
+their own stacks; its waiters park with `_lwp_park(2)`, and private
+condition variables, reader-writer locks and barriers work the same
+way.  Objects made with `PTHREAD_PROCESS_SHARED` hold no pointers and
+wait and wake with `__futex` instead: mutexes, condition variables,
+reader-writer locks and barriers.  Robust mutexes
+(`pthread_mutexattr_setrobust`, `pthread_mutex_consistent`) register
+their thread's list with `__futex_set_robust_list`, and the waits that
+take a clock argument (`pthread_mutex_clocklock`,
+`pthread_cond_clockwait`) exist.  How the kernel side works is in
+[Futexes](Futexes).
 
 ## Design
 

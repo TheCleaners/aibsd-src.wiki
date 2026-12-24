@@ -1,4 +1,4 @@
-*Part B3, chapter 3 (The kernel: concurrency) · previous: [Locks and synchronization](Locks-and-synchronization) · [contents](Home) · next: [Virtual memory, from the ground up](Virtual-memory)*
+*Part B3, chapter 3 (The kernel: concurrency) · previous: [Locks and synchronization](Locks-and-synchronization) · [contents](Home) · next: [Futexes](Futexes)*
 
 # Reading without locks
 
@@ -123,6 +123,17 @@ current CPU, so it is cheap, but the thread must stay on that CPU
 The writer's `psref_target_destroy()` waits until all references are
 gone.  The network stack uses it for interfaces and routes.
 
+**How the destroyer waits** (`subr_psref.c`).  References are not
+counts but entries on a per-CPU list, kept in the holder's own frame.
+`psref_target_destroy()` marks the target as going, then asks every
+CPU, by a high-priority cross-call at the class's IPL, whether an
+entry for the target is on its list; while one is, it sleeps for a
+tick and asks again.  The wakeup a release sends only shortens that
+sleep.  Once the target is marked, a new `psref_acquire()` on it is a
+programming error (asserted), not a failure: callers stop new
+references first, by taking the object off its list and waiting for
+readers ([cross-calls](Execution-contexts-and-deferred-work#how-the-layers-are-built)).
+
 ## localcount(9): references across sleeps and CPUs
 
 Per-CPU
@@ -132,6 +143,25 @@ cross-call plus a wait), and each object costs eight bytes per CPU, so
 it suits objects of which there are a few dozen, such as devices
 (`device_acquire()` in `subr_autoconf.c`) and device switch entries
 (`cdevsw_lookup_acquire()` in `subr_devsw.c`), not thousands.
+
+**How the drainer waits** (`subr_localcount.c`).
+`localcount_drain()` hangs a pointer to a total *in its own frame* into
+the object (`lc_totalp`) and sends a low-priority cross-call; each CPU
+adds its count to the total.  From then on every release sees the
+pointer and lowers the total itself, under the interlock, and the
+drainer sleeps until the total is zero.  A per-CPU count may be
+negative, since a reference may be dropped on another CPU than the one
+it was taken on; only the sum means anything.  Draining does not stop
+new references, so acquiring is stopped before the drain.
+
+**Two stages: a grace period, then a drain.**  Hooks into modules
+(`kern_module_hook.c`) show the pattern once.  A caller tests a flag
+and takes a localcount inside one pserialize read section
+(`module_hook_tryenter()`), then calls into the module outside it.
+Unhooking clears the flag, waits for the read sections
+(`pserialize_perform()`), then drains the count.  The grace period
+covers those who are only looking; the drain covers those who got in.
+Device switch entries and devices are looked up the same way.
 
 Plain atomic reference counts (`atomic_inc_uint`, `atomic_dec_uint_nv`)
 remain the right tool when references move between threads freely and
