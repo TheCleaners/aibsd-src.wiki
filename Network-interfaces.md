@@ -54,6 +54,19 @@ session is published before the lock is taken to send the queue.
 `tests/net/if_wg/t_misc.sh` (`wg_early_packets`) sends a burst during a
 handshake.
 
+## bpf filters and the JIT
+
+bpf(4) filters, and the BPF rules npf(7) compiles its rule set into, are
+run by the interpreter `bpf_filter()` (`sys/net/bpf_filter.c`) unless a
+JIT is there.  The `bpfjit` module compiles a filter to machine code with
+sljit (`sys/net/bpfjit.c`, `external/bsd/sljit`, the `sljit` module);
+once it is loaded, `net.bpf.jit=1` makes bpf use it, and npf uses it
+for its rules (`npf_bpf.c`).  Both modules, and the userland
+`libbpfjit`, are built only where `MKSLJIT` is yes, which is aarch64,
+i386, sparc and x86_64 (`share/mk/bsd.own.mk`).  32-bit arm, mips,
+powerpc, riscv and sparc64 interpret every filter, and npftest skips its
+JIT tests there.
+
 ## Source pointers
 
 - `sys/net/if.c`, `sys/net/if.h`, `sys/net/if_ethersubr.c`,
