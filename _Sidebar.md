@@ -77,6 +77,7 @@
 - [Software binary128](Software-binary128)
 - [Bit operations](Bit-operations-in-libc-and-libm)
 - [Testing numerics](Testing-numerical-code)
+- [String functions](String-functions-in-libc)
 - [Regular expressions](Regular-expressions-in-libc)
 - [Headers, standards modes](Headers-and-standards-modes)
 - [Name lookup](Name-and-address-lookup)

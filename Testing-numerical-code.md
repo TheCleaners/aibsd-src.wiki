@@ -1,4 +1,4 @@
-*Part C, chapter 15 (Userland foundations) · previous: [Bit operations in libc and libm](Bit-operations-in-libc-and-libm) · [contents](Home) · next: [Regular expressions in libc](Regular-expressions-in-libc)*
+*Part C, chapter 15 (Userland foundations) · previous: [Bit operations in libc and libm](Bit-operations-in-libc-and-libm) · [contents](Home) · next: [String functions in libc](String-functions-in-libc)*
 
 # Testing numerical code
 

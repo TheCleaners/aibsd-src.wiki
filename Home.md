@@ -235,13 +235,16 @@ Floating point and bits in libc and libm, the numerical craft:
 
 Standards in libc and its headers:
 
-16. [Regular expressions in libc](Regular-expressions-in-libc)
+16. [String functions in libc](String-functions-in-libc) [written] —
+    reading past the end without faulting, amd64's SSE2 versions, no
+    overlapping copies, huge sizes and the bytes after a string.
+17. [Regular expressions in libc](Regular-expressions-in-libc)
     [written] — TRE behind `regcomp`, the required-literal prefilter,
     the rule for what POSIX leaves undefined.
-17. [Headers and the standards modes](Headers-and-standards-modes)
+18. [Headers and the standards modes](Headers-and-standards-modes)
     [written] — feature-test macros, hiding an extension without
     changing a layout, the header name tests.
-18. [Name and address lookup](Name-and-address-lookup) [written] —
+19. [Name and address lookup](Name-and-address-lookup) [written] —
     the name service switch, `getaddrinfo`, the DNS resolver,
     `getnameinfo`.
 

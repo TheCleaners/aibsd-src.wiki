@@ -1,4 +1,4 @@
-*Part C, chapter 16 (Userland foundations) · previous: [Testing numerical code](Testing-numerical-code) · [contents](Home) · next: [Headers and the standards modes](Headers-and-standards-modes)*
+*Part C, chapter 17 (Userland foundations) · previous: [String functions in libc](String-functions-in-libc) · [contents](Home) · next: [Headers and the standards modes](Headers-and-standards-modes)*
 
 # Regular expressions in libc
 
