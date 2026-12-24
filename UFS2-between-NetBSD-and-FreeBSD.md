@@ -10,8 +10,114 @@ name, `sys/ufs/ffs/fs.h`.  NetBSD's copy still opens with the note
 coordination did not hold everywhere.  The superblock's feature flags,
 `fs_flags`, gave some of the same bits different meanings in the two
 systems, and both meanings are now on disks in the field.  This page
-explains where they diverged, what each kernel does with the other's
+first describes FFS as NetBSD has it (layout, allocation, the log),
+then where the flags diverged, what each kernel does with the other's
 bits, and the rule that follows.
+
+## The layout on disk
+
+FFS divides a partition into **cylinder groups** (the name survives
+from disks with cylinders), each a small file system of its own: a
+backup of the superblock, a cylinder-group header with the bitmaps of
+free inodes and free fragments, an inode table, and data blocks.
+Spreading inodes and data over the groups keeps related data near its
+inode and keeps one region from filling first.
+
+- **Superblock**: at byte 65536 for UFS2 (`SBLOCK_UFS2`), 8192 for
+  UFS1; the kernel tries the locations in `SBLOCKSEARCH` order.  It
+  holds the geometry (block and fragment size, group size, inodes per
+  group), the totals of free space, the feature flags below, and the
+  journal and quota fields.
+- **Blocks and fragments**: a block (`fs_bsize`) can be split into up
+  to 8 fragments (`fs_fsize`, `MAXFRAG`); `newfs` picks 4 KiB fragments
+  and 32 KiB blocks on file systems over 128 GiB, smaller ones below.  A
+  file's last partial block occupies only the fragments it needs, so
+  small files do not waste whole blocks.
+- **Inodes**: a UFS2 inode (`struct ufs2_dinode`, `sys/ufs/ufs/dinode.h`,
+  256 bytes) has 64-bit sizes, block numbers and times with nanoseconds,
+  a birth time, 12 direct block pointers (`UFS_NDADDR`), 3 indirect
+  ones (single, double, triple), and 2 pointers to an extended-attribute
+  area (`di_extb`, `di_extsize`).  UFS1 inodes are 128 bytes with 32-bit
+  block numbers.
+- **Directories** are files of variable-length entries (`struct direct`:
+  inode number, record length, type, name), packed into 512-byte
+  chunks that no entry crosses, so a chunk is written atomically.
+- **Byte order**: FFS writes the CPU's byte order; with `options FFS_EI`
+  a kernel also mounts the other order, swapping on every read and
+  write (`ffs_bswap.c`).
+
+## Allocation
+
+`ffs_alloc.c` decides where things go; the policies are those of the
+4.2BSD design (McKusick et al., "A Fast File System for UNIX", 1984)
+with later refinements.
+
+- **Directories** (`ffs_dirpref()`): a new top-level directory goes to
+  a group with more free inodes and blocks than average and few
+  directories; a subdirectory stays near its parent unless that group
+  has received too many directories in a row without files, which
+  would leave no room for their files.
+- **File inodes** go in their directory's group.
+- **Data blocks** (`ffs_blkpref_ufs2()`): the direct blocks go in the
+  inode's group; every further section of `fs_maxbpg` blocks moves to
+  the next group with more free blocks than average, so one large file
+  does not fill a group; within a section, runs of `fs_maxcontig`
+  blocks are laid out contiguously.
+- **When the preferred group is full** (`ffs_hashalloc()`): try the
+  preferred group, then rehash quadratically over group numbers, then
+  search every group.
+- **Fragments** (`ffs_realloccg()`): a file that grows past its last
+  fragments gets them extended in place if the next fragments are free,
+  otherwise moved; `fs_optim` chooses between saving space (best fit
+  among fragment runs) and saving time (take a whole block).
+- **Clustering**: `ffs_reallocblks()` (sysctl `vfs.ffs.doreallocblks`)
+  moves a file's newly written blocks into a contiguous run before they
+  reach the disk, so reads come back as large transfers.
+
+## Keeping the metadata consistent: WAPBL
+
+A crash between two metadata writes (a directory entry and the inode
+it names, a block bitmap and the inode that owns the block) leaves the
+file system inconsistent.  Without a log, `fsck_ffs` checks the whole
+file system at boot.  NetBSD's answer is **WAPBL**, the write-ahead
+physical block log (`sys/kern/vfs_wapbl.c`, glue in
+`sys/ufs/ffs/ffs_wapbl.c`), enabled with `mount -o log`:
+
+- **What is logged**: whole metadata blocks, as they will be written
+  (physical images), plus the list of blocks freed in the transaction
+  and the inodes still open after their last link went.  File data is
+  not logged.
+- **Transactions**: each metadata-changing operation runs between
+  `UFS_WAPBL_BEGIN` and `UFS_WAPBL_END` (`wapbl_begin`/`wapbl_end`);
+  modified buffers join the current transaction (`wapbl_add_buf`)
+  instead of being written in place.
+- **Commit** (`wapbl_flush()`): from the syncer, `fsync`, or when the
+  log fills, the buffered blocks are written to the log, the disk's
+  write cache is flushed (sysctl `vfs.wapbl.flush_disk_cache`), a
+  commit header is written and flushed, and only then are the blocks
+  written to their homes.  Freed blocks are returned to the bitmaps
+  only after the commit that freed them.
+- **Where the log lives** (`fs_journal_location`): at the end of the
+  partition, after the file system, or inside the file system as
+  reserved blocks; `fs_journallocs` holds the address, size and block
+  size.
+- **Replay**: at mount, a log with committed transactions is replayed
+  ([below](#what-netbsd-does-with-a-superblock-it-reads)); inodes
+  recorded as unlinked-but-open are freed.
+
+A journal on a disk with a volatile write cache is only as good as the
+cache flushes; how a failed flush is handled is
+[Backlog 51](Backlog), and the commit order is modelled in
+[Models of kernel protocols](Models-of-kernel-protocols).
+
+**Soft dependencies**, FreeBSD's alternative (ordering the writes of
+dependent blocks so that the disk always holds a recoverable state,
+with a journal for what remains, SU+J), are not in NetBSD: a file
+system marked `FS_DOSOFTDEP` mounts without them.  **Snapshots**
+(`ffs_snapshot.c`) are shared with FreeBSD by descent: a snapshot is a
+file inside the file system that receives the old contents of blocks
+as they are rewritten; `fss(4)` and `fssconfig(8)` use it for
+persistent snapshots.
 
 ## The superblock's feature flags
 
@@ -112,12 +218,26 @@ check both `fs.h` files, and keep NetBSD's comments naming FreeBSD's
 uses current, since they are the only record in NetBSD's tree of what
 the other bits mean on the other system.
 
+## Reading and writing FreeBSD's UFS2 (aiBSD)
+
+The interoperation built on these rules is Roadmap item I3
+([Roadmap](Roadmap#phase-2--the-desktop)): the mount decides which
+system's meanings apply from evidence (FreeBSD's superblock check
+hash, NetBSD's quota magic and journal fields), a mount option
+overrides it, and conflicting or missing evidence means a read-only
+mount until the option is given.  Then FreeBSD's check hashes are kept
+up to date on write, and `fsck_ffs` replays FreeBSD's soft-updates
+journal.
+
 ## Source pointers
 
-`sys/ufs/ffs/fs.h` (`fs_flags` bits, `FS_KNOWN_FLAGS`, `FS_INTERNAL`,
-the superblock's journal and quota fields); `sys/ufs/ffs/ffs_vfsops.c`
+`sys/ufs/ffs/fs.h` (the superblock, `fs_flags` bits, `FS_KNOWN_FLAGS`,
+`FS_INTERNAL`, the journal and quota fields); `sys/ufs/ufs/dinode.h`,
+`sys/ufs/ufs/dir.h`; `sys/ufs/ffs/ffs_alloc.c`, `ffs_balloc.c`
+(allocation); `sys/kern/vfs_wapbl.c` (the log); `sys/ufs/ffs/ffs_vfsops.c`
 (`ffs_mountfs()`, `ffs_reload()`, the update path in `ffs_mount()`);
 `sys/ufs/ffs/ffs_wapbl.c` (`ffs_wapbl_replay_start()`);
-`sys/ufs/ffs/ffs_quota2.c` (`ffs_quota2_mount()`).  FreeBSD's
+`sys/ufs/ffs/ffs_quota2.c` (`ffs_quota2_mount()`); `ffs_snapshot.c`.
+fs(5), wapbl(4), fss(4), newfs(8), dumpfs(8), fsck_ffs(8), fssconfig(8).  FreeBSD's
 `sys/ufs/ffs/fs.h` (`FS_NFS4ACLS`, `FS_METACKHASH`, `FS_SUPPORTED`,
 the `CK_*` bits) and `sbin/newfs/mkfs.c`.

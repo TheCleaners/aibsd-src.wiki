@@ -115,8 +115,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, bufq
    strategies.
 6. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
-   [partial] — the `fs_flags` bits that diverged; FFS's allocation,
-   WAPBL and soft dependencies are still to come.
+   [written] — FFS's layout and allocation, the WAPBL log, soft
+   dependencies and snapshots, the `fs_flags` bits that diverged and
+   the rule for reading the other system's disks.
 7. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
    objects.
 8. [The NFS client](The-NFS-client) [written] — mounts and transfer
