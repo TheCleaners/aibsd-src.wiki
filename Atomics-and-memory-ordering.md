@@ -70,7 +70,9 @@ store-exclusive loops (the ARMv8.1 LSE instructions are used only by
 the helpers for compiler-generated C11 atomics, which pick them at run
 time).  A `cas` loop on a contended line is the most expensive thing
 in lock-free code; a per-CPU counter summed on read
-(percpu(9)) avoids it.
+(percpu(9)) avoids it.  Inlining the operations, and using LSE and
+`ldar`/`stlr` on aarch64, is [Backlog](Backlog#netbsd-core-changes)
+row 146.
 
 ## Loads and stores
 
