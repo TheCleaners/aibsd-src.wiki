@@ -198,7 +198,7 @@ copies before the call.
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (to come). Children: who ends a USB transfer, a timeout against completion (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: who ends a USB transfer, a timeout against completion (below).
   %% code: sys/dev/usb/usbdivar.h struct usbd_bus, usbd_device, usbd_pipe, usbd_xfer
   class usbd_bus {
     ub_lock : protects all below

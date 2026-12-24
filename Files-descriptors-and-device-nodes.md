@@ -66,7 +66,7 @@ that name the *open file*.  A system call takes only the first, with
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (to come). Child: close() while another thread reads, below.
+  %% level: 2. Parent: the level 1 map (Diagrams). Child: close() while another thread reads, below.
   %% read: sys/sys/filedesc.h, sys/sys/file.h, sys/kern/kern_descrip.c
   class filedesc {
     fd_lock

@@ -229,7 +229,7 @@ it the driver's detach does not fail (asserted).
 
 ```mermaid
 sequenceDiagram
-  %% level: 3. Parent: the level 1 map (to come). Children: none.
+  %% level: 3. Parent: the level 1 map (Diagrams). Children: none.
   %% read: sys/kern/subr_autoconf.c config_detach, config_detach_enter, config_detach_commit, config_detach_exit, device_lookup_acquire
   participant X as Detacher
   participant V as device

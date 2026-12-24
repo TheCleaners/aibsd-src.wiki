@@ -145,7 +145,7 @@ while they change it.
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Children: when does a vnode change its state (VFS), what is on the disk at each moment of a commit (WAPBL).
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: when does a vnode change its state (VFS), what is on the disk at each moment of a commit (WAPBL).
   %% code: sys/ufs/ufs/ufs_readwrite.c ffs_write -> ubc_uiomove; sys/miscfs/genfs/genfs_io.c genfs_do_putpages, genfs_do_io; sys/kern/vfs_bio.c bwrite, bdwrite, biodone2; sys/kern/vfs_wapbl.c wapbl_flush, wapbl_biodone; sys/dev/dkwedge/dk.c dkstart, dkiodone
   W["write(2) on FFS"] --> PC["page cache: v_uobj"]
   W --> OP["wapbl_begin .. wapbl_end"]

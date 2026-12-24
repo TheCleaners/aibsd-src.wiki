@@ -95,7 +95,7 @@ blocks the release, and no release misses a lookup.
 
 ```mermaid
 stateDiagram-v2
-  %% level: 3. Parent: the level 1 map (to come). Child: a lookup without a lock against the last release (below).
+  %% level: 3. Parent: the level 1 map (Diagrams). Child: a lookup without a lock against the last release (below).
   %% code: sys/kern/vfs_vnode.c vi_state VS_: vcache_alloc, vcache_get, vcache_new, vcache_dealloc, vrelel, vrecycle, vgone, vcache_reclaim, vcache_free
   [*] --> LOADING: vcache_alloc
   LOADING --> LOADED: vcache_get, vcache_new

@@ -22,7 +22,7 @@ buffer of `fgetstr`, and the stream's lock.
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (to come). Children: none.
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: none.
   %% read: lib/libc/stdio/findfp.c glue.h fileext.h flockfile.c, include/stdio.h
   class glue {
     next

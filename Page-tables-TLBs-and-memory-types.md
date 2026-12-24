@@ -406,7 +406,7 @@ identifiers (`uvm/pmap/pmap_tlb.c`) and nothing else of it.
 
 ```mermaid
 flowchart LR
-    %% level: 2. Parent: the level 1 map (to come). Children: when may the CPU that removed a mapping go on, when can a CPU keep its TLB (below).
+    %% level: 2. Parent: the level 1 map (Diagrams). Children: when may the CPU that removed a mapping go on, when can a CPU keep its TLB (below).
     %% read: sys/arch/x86/x86/pmap.c, x86_tlb.c; sys/arch/aarch64/aarch64/pmap.c; sys/uvm/pmap/pmap.c, pmap_tlb.c
     uvm["UVM"] --> x86["x86 pmap<br/>pm_lock, pp_lock"]
     uvm --> a64["aarch64 pmap<br/>pm_lock, pp_pvlock"]

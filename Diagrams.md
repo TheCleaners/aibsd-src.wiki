@@ -50,8 +50,57 @@ at again with it.
 
 ## The diagrams
 
-**Level 1.**  The map of the kernel's large parts is still to be
-drawn.
+**Level 1.**  The system's large parts, and who calls or feeds whom:
+
+```mermaid
+flowchart TD
+  %% level: 1. Parent: none. Children: every level 2 diagram below.
+  %% read: the level 2 diagrams' sources; the edges are the calls named on them
+  U["programs, libc, libpthread, ld.elf_so"]
+  SC["system calls and traps; netbsd32 and Linux translation"]
+  EX["exec"]
+  PR["processes, LWPs, signals"]
+  SQ["scheduler, sleep queues, locks, futexes"]
+  IN["interrupts, soft interrupts, cross-CPU calls"]
+  VM["UVM: maps, faults, amaps, objects"]
+  PD["page daemon and swap"]
+  PM["pmap and TLBs"]
+  FD["descriptors, select, kqueue"]
+  FS["VFS, page and buffer caches, file systems, NFS client"]
+  BL["block layer and disk drivers"]
+  NET["sockets, TCP/UDP, IP, interfaces, wg, npf"]
+  DEV["autoconf and drivers: PCI, USB, DRM on LinuxKPI"]
+  MOD["modules, passive references"]
+  U -->|"traps, PLT, _lwp_park, __futex"| SC
+  SC -->|"common functions"| FD
+  SC --> EX
+  SC -->|"lwp_userret"| PR
+  EX -->|"uvmspace_exec, vmcmds"| VM
+  EX -->|"exec_autoload"| MOD
+  PR --> SQ
+  SQ -->|"futex: uvm_voaddr"| VM
+  FD -->|"fileops"| FS
+  FD -->|"fileops"| NET
+  FD -->|"fileops"| DEV
+  VM -->|"VOP_GETPAGES, VOP_PUTPAGES"| FS
+  VM -->|"pmap_enter, pmap_remove"| PM
+  PD -->|"pgo_put, swap I/O"| BL
+  VM -->|"uvm_kick_pdaemon"| PD
+  FS -->|"VOP_STRATEGY"| BL
+  FS -->|"NFS: sockets"| NET
+  BL -->|"bus_dma, handlers"| DEV
+  NET -->|"if_output, if_input"| DEV
+  DEV -->|"handlers, softint_schedule"| IN
+  PM -->|"IPIs"| IN
+  IN -->|"a blocked handler"| SQ
+  MOD -->|"localcount, psref"| DEV
+```
+
+*Level 1.  What are the large parts, and who calls or feeds whom?*
+Follow a system call down: it enters through one of three tables, takes
+a common function, and reaches memory, files, the network or a device;
+interrupts come back up to the scheduler.  Each box opens into the level
+2 diagrams below.
 
 **Level 2.**
 - [Stopping a process: which code makes whom hold still](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)

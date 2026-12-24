@@ -68,7 +68,7 @@ and COMMIT is covered in
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Child: what happens to other waiters when the connection breaks (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Child: what happens to other waiters when the connection breaks (below).
   %% code: sys/nfs/nfs_bio.c nfs_strategy, nfs_asyncio, nfs_doio; sys/nfs/nfs_clntsocket.c nfs_request, nfs_reply, nfs_receive; sys/nfs/nfs_socket.c nfs_sndlock, nfs_rcvlock, nfs_timer
   P["process: VOP_*"] --> RQ["nfs_request()"]
   PG["page cache, genfs"] --> ST["nfs_strategy()"]

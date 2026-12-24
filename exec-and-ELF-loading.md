@@ -63,7 +63,7 @@ having changed anything.
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Child: from execve to main (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Child: from execve to main (below).
   %% read: sys/kern/kern_exec.c execve_loadvm, check_exec, exec_autoload, execve_runproc; sys/kern/exec_script.c; sys/kern/exec_elf.c
   A["execve_loadvm: p_reflock writer, exec_lock reader"]
   B["check_exec: namei, VOP_ACCESS, VOP_OPEN, vn_rdwr"]

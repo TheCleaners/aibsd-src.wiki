@@ -47,7 +47,7 @@ its own: `waiter.lid` for mutexes and condition variables,
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Children: from the condition variable to the mutex, when cancellation takes effect, why the locker looks again (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: from the condition variable to the mutex, when cancellation takes effect, why the locker looks again (below).
   %% read: lib/libpthread/pthread_mutex.c pthread_cond.c pthread_rwlock.c pthread.c; sys/kern/sys_lwp.c; sys/kern/sys_futex.c
   MP["private mutex: ptm_owner, ptm_waiters"]
   CP["private condition variable: ptc_waiters"]

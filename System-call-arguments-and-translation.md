@@ -22,7 +22,7 @@ the common part, or the layers cannot use it.
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Children: none.
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: none.
   %% read: sys/kern/kern_time.c sys___nanosleep50, nanosleep1; sys/compat/netbsd32/netbsd32_time.c netbsd32___nanosleep50; sys/compat/linux/common/linux_time.c linux_sys_nanosleep
   P["trap: p_emul picks the table e_sysent"]
   N["sys___nanosleep50"]

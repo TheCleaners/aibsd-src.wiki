@@ -277,7 +277,7 @@ with its own marks:
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Child: when is a process stopped (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Child: when is a process stopped (below).
   %% read: sys/kern/kern_sig.c, kern_lwp.c, kern_exit.c, sys_ptrace_common.c
   kill["kpsignal2()"] -->|"SIGSTOP etc. made pending"| post["sigpost(): one LWP"]
   tracer["ptrace_sendsig()"] -->|"PT_CONTINUE"| unstop["proc_unstop() / lwp_unstop()"]
@@ -963,7 +963,7 @@ stopped spinning):
 
 ```mermaid
 sequenceDiagram
-  %% level: 3. Parent: the level 1 map (to come). Child: the waiters bit, below.
+  %% level: 3. Parent: the level 1 map (Diagrams). Child: the waiters bit, below.
   %% read: sys/kern/kern_mutex.c mutex_vector_enter, mutex_vector_exit; sys/kern/kern_turnstile.c; sys/kern/kern_sleepq.c
   participant W as Waiter
   participant M as mutex word

@@ -786,7 +786,7 @@ its `aref`: the amap and a page offset into it.
 
 ```mermaid
 classDiagram
-    %% level: 2. Parent: the level 1 map (to come). Children: which page does a fault map (above), where is the content of an anonymous page (below).
+    %% level: 2. Parent: the level 1 map (Diagrams). Children: which page does a fault map (above), where is the content of an anonymous page (below).
     %% read: sys/uvm/uvm_map.h, uvm_amap.h, uvm_anon.h, uvm_page.h, uvm_object.h
     class vm_map_entry {
         start, end

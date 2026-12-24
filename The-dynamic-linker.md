@@ -515,7 +515,7 @@ from being unmapped while a thread still works on it.
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (to come). Children: the life of a loaded object, the first call through a PLT entry (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: the life of a loaded object, the first call through a PLT entry (below).
   %% read: libexec/ld.elf_so/rtld.h Obj_Entry, Needed_Entry, Objlist_Entry; rtld.c _rtld_mutex, _rtld_waiter_shared, _rtld_waiter_exclusive; sys/sys/tls.h struct tls_tcb
   class Obj_Entry {
     next

@@ -99,7 +99,7 @@ is called by the transports, by forwarding and by ICMP:
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Child: what keeps a TCP connection alive after close(2) (Sockets).
+  %% level: 2. Parent: the level 1 map (Diagrams). Child: what keeps a TCP connection alive after close(2) (Sockets).
   %% code: sys/netinet/tcp_output.c tcp_output; sys/netinet/ip_output.c ip_output; sys/net/route.c rtcache_validate; sys/net/nd.c nd_resolve, nd_timer; sys/net/if_wg.c wg_output, wg_send_data_msg
   S["socket: so_snd"] --> T["TCP: tcp_output()"]
   S --> U["UDP"]

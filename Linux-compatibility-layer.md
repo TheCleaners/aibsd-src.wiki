@@ -487,7 +487,7 @@ polls it (`sf_fcb`), and wakes everyone who polls from there.
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (to come). Children: none.
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: none.
   %% code: sys/external/bsd/drm2/include/linux/dma-fence.h, dma-fence-array.h, dma-fence-chain.h, sync_file.h; sys/external/bsd/drm2/linux/linux_dma_resv.c; struct wait_any in linux_dma_fence.c
   class dma_fence {
     refcount

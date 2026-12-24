@@ -414,7 +414,7 @@ Three mechanisms reach another CPU, each built on the one below.
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (to come). Children: none.
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: none.
   %% read: sys/kern/subr_xcall.c, subr_ipi.c, kern_softint.c, subr_pserialize.c, subr_localcount.c, subr_psref.c, kern_cpu.c
   psz["pserialize_perform()"] --> hi["xc_broadcast(XC_HIGHPRI)"]
   sdis["softint_disestablish()"] --> hi

@@ -25,7 +25,7 @@ its last reference goes.
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (to come). Child: a timed-out wait against a wake (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Child: a timed-out wait against a wake (below).
   %% read: sys/kern/sys_futex.c struct futex, struct futex_wait, futex_tab
   class futex_tab {
     lock
