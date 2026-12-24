@@ -120,7 +120,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 1. [Mbufs](Mbufs) [written] — packet buffers, clusters, chains, tags.
 2. [Network interfaces](Network-interfaces) [written] — `ifnet`, input
    queues, `if_transmit`, which paths run without the kernel lock.
-3. [The IP stack](The-IP-stack) [todo] — routing, IPv4 and IPv6 input
+3. [The IP stack](The-IP-stack) [written] — routing, IPv4 and IPv6 input
    and output, TCP and UDP.
 4. [Sockets](Sockets) [partial] — the socket layer, socket buffers,
    protocol switches; connection state and shutdown.

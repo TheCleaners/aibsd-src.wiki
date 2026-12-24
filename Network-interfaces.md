@@ -219,7 +219,7 @@ the order of one sender's packets through `lo0` with busy CPUs.
 The protocols call `if_output` (`ip_output()` through
 `if_output_lock()`); for Ethernet that is `ether_output()`, which
 resolves the destination's link address (ARP/ND, which may hold the
-packet, see [The IP stack](The-IP-stack#neighbour-resolution-waiting-packets-and-expiry)),
+packet, see [The IP stack](The-IP-stack#waiting-packets-and-expiry)),
 prepends the Ethernet header, runs the `pfil` output hooks and hands
 the frame to a bridge if the interface is in one.  Then
 `ifq_enqueue()` → `if_transmit_lock()` calls `if_transmit`:
