@@ -112,7 +112,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 7. [The NFS client](The-NFS-client) [stub] — `nfsiod` and
    asynchronous I/O, unstable writes and commits, read faults under
    the read lock, the kernel lock and the work to remove it.
-8. [vnd, cgd and fss](Disk-pseudo-devices) [todo] — disks made from
+8. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
    files, encrypted disks, snapshots.
 
 ### B6. Networking
