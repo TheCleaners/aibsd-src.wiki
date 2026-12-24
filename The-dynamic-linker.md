@@ -252,10 +252,17 @@ first call through such a slot reaches the PLT's first entry, which
 pushes the object's descriptor (stored in GOT slot 1 by
 `_rtld_setup_pltgot`) and jumps to `_rtld_bind_start` (stored in GOT
 slot 2).  `_rtld_bind_start` (`arch/x86_64/rtld_start.S`) saves the
-argument registers, calls `_rtld_bind(obj, reloff)`, which looks the
+integer registers and the flags, calls `_rtld_bind(obj, reloff)`, which looks the
 symbol up and writes the GOT slot, and then returns *into* the resolved
 function with the caller's arguments intact.  Every later call jumps
 straight there.
+
+The vector registers are not saved, although floating-point arguments
+travel in them: the dynamic linker is compiled with `-mno-sse`, and on
+amd64 it links integer versions of the string functions instead of
+libc's SSE2 ones ([String functions in libc](String-functions-in-libc#amd64-the-sse2-versions-aibsd)).
+`tests/libexec/ld.elf_so/t_lazy_args.c` checks that six integer and
+eight double arguments of a first call arrive.
 
 `LD_BIND_NOW` in the environment, or an object linked with
 `-z now` (`DF_1_NOW` in `DT_FLAGS_1`), binds every slot at load time
@@ -321,6 +328,44 @@ The rule for library authors follows: **an exported data object's
 size is ABI.**  Growing one needs a major bump.  An object that may
 grow is better kept private and reached through functions, as libc
 reaches `errno` through `__errno()`.
+
+## Function addresses and dlsym
+
+C requires that `&f` give the same value everywhere in a process.  A
+program compiled position-dependent (without PIE) takes the address of
+a library function as a link-time constant, before any library is
+loaded; the static linker can only give it the address of the
+program's own **PLT entry** for the function, and records that address
+in the program's dynamic symbol (`st_value` nonzero, but `st_shndx`
+`SHN_UNDEF`).  That PLT entry becomes the function's **canonical
+address** for the whole process, and everybody else must agree:
+
+- **Relocations in libraries** that take the function's address (a
+  pointer in a data table, `R_X86_64_GLOB_DAT`) are resolved to the
+  program's PLT entry: the symbol lookup accepts such an undefined
+  symbol with a value as a definition when the lookup is for data
+  (`_rtld_symlook_obj` in `symbol.c`).
+- **Calls through the PLT** (`JUMP_SLOT`, flag `SYMLOOK_IN_PLT`) skip
+  it and bind to the library's real code, or the PLT entry would jump
+  to itself.
+- **`dlsym(3)`** answers like a data reference when its search starts
+  at the main program: with `RTLD_DEFAULT` or the handle `dlopen(NULL,
+  ...)` returns, it returns the program's PLT entry, so the pointer
+  compares equal to `&read` in the program.  Calling it still reaches
+  the library's function, through the PLT.  Searches that start
+  elsewhere (`RTLD_NEXT`, `RTLD_SELF`, a library's handle) return the
+  library's own address, as they never meant the program's view.
+
+On hppa, where function pointers are descriptors, `dlsym` builds a
+descriptor instead and the lookup stays as it was.  Position-independent
+programs, the default on most ports, take addresses through the GOT
+and have no canonical PLT entries; riscv programs are
+position-dependent by default, which is where the difference shows.
+`tests/libexec/ld.elf_so/t_dlsym_canonical.c` runs both as a PIE and
+as a position-dependent program (`t_dlsym_canonical_nopie`): `&read`
+equals `dlsym(RTLD_DEFAULT, "read")` and `dlsym(dlopen(NULL), "read")`,
+and the functions `dlsym` returns, with `RTLD_DEFAULT` and with
+`RTLD_NEXT`, read from a pipe.
 
 ## Initializers and finalizers
 
