@@ -36,7 +36,7 @@ an ARM system-on-chip, legacy ports -- and is *described* by firmware
 instead: the ACPI namespace on PCs, a device tree on ARM and RISC-V.
 For those, the "bus" is the firmware description, walked by its own
 driver (`acpi`, `fdt`), which offers each described device to drivers
-the same way.
+the same way ([Device tree and ACPI](Device-tree-and-ACPI)).
 
 **Matching and binding.**  A driver says what it handles: a list of
 identifiers (Linux's `pci_device_id` tables, ACPI and device-tree

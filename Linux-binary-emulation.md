@@ -82,7 +82,8 @@ sees `/emul/linux` first for the files it opens, if one exists.
 
 An ELF file does not reliably say which operating system it is for.
 The kernel's ELF loader (`sys/kern/exec_elf.c`) offers the file to
-each registered exec switch entry in priority order; each has a probe
+each registered exec switch entry in priority order
+([exec and ELF loading](exec-and-ELF-loading#the-exec-switch)); each has a probe
 function.  NetBSD's own entry comes first (`EXECSW_PRIO_FIRST`) and
 accepts only binaries with a NetBSD note.  The Linux entries
 (`EXECSW_PRIO_ANY`) run `linux_elf{32,64}_probe()` in

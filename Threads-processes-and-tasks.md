@@ -63,7 +63,8 @@ workqueue(9) (a pool of threads running queued work), softint(9)
 
 `fork(2)` makes a copy of the calling process (`fork1()`,
 `sys/kern/kern_fork.c`), and the child usually calls `execve(2)` at
-once to replace that copy with a new program.  `posix_spawn(3)` does
+once to replace that copy with a new program
+([exec and ELF loading](exec-and-ELF-loading)).  `posix_spawn(3)` does
 both in one system call (`do_posix_spawn()`, `sys/kern/kern_exec.c`):
 the kernel makes the new process with a fresh, empty address space
 instead of a copy, and its first LWP starts not in user space but in
@@ -272,7 +273,9 @@ wakeups.
 ### Process groups, sessions and signal permission
 
 A process belongs to a **process group**, and a group to a **session**;
-job control and `kill` with a negative pid address a whole group.
+job control and `kill` with a negative pid address a whole group.  The
+terminal side, the controlling terminal and its foreground group, is in
+[Terminals and pseudo-terminals](Terminals-and-pseudo-terminals#sessions-and-the-controlling-terminal).
 `setpgid(pid, pgrp)` (`sys/kern/kern_proc.c`) moves the caller or one
 of its children, and nothing else:
 

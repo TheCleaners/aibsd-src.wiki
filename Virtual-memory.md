@@ -38,7 +38,8 @@ Three ideas make this cheap:
    a write makes a real copy, page by page.
 3. **Paging out.**  Memory that has not been used for a while can be
    written to its backing store (the file, or swap for anonymous
-   memory) and the RAM reused; a later access faults it back in.
+   memory: [Swap and the page daemon](Swap-and-the-page-daemon)) and
+   the RAM reused; a later access faults it back in.
 
 ## UVM's data structures
 

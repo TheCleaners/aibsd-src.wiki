@@ -21,7 +21,8 @@ rule where it is applied.
 
 ## From execve to the dynamic linker
 
-The kernel's ELF loader (`exec_elf_makecmds` in `sys/kern/exec_elf.c`)
+The kernel's ELF loader (`exec_elf_makecmds` in `sys/kern/exec_elf.c`;
+[exec and ELF loading](exec-and-ELF-loading#the-elf-loader))
 reads the program's headers.  A program with a `PT_INTERP` header names
 its interpreter there; the kernel loads that file too
 (`elf_load_interp`) and sets the entry point to the *interpreter's*
