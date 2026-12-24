@@ -152,7 +152,9 @@ it.  Interrupts come from the GIC (`sys/arch/arm/cortex/gicv3.c`,
 There `spl` does use hardware: the IPL is written to the GIC's
 priority mask register, so masked interrupts stay at the controller;
 the framework still records pending IPLs for interrupts it had to hold
-and soft interrupts.
+and soft interrupts.  Kernel preemption is not enabled on aarch64: the
+port does not define `__HAVE_PREEMPTION` ([Backlog](Backlog#netbsd-core-changes),
+row 149).
 
 ## riscv
 
@@ -183,8 +185,9 @@ interrupted LWP.  What the switch has to get right:
   corrected to what `mi_switch()` expects;
 - no user memory and no floating point are touched meanwhile.
 
-Kernel preemption does not happen yet on riscv: the request for it is
-not delivered by `softint_deliver()`.
+Kernel preemption is not enabled on riscv yet: the port leaves
+`__HAVE_PREEMPTION` undefined until `softint_deliver()` calls
+`kpreempt()`.
 
 ## Rules
 
