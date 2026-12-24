@@ -126,7 +126,7 @@ asked, `ni_dvp` (its directory).
 1. Start at the root directory or the current directory of the process
    (`cwdi`), or at a directory descriptor for the `*at()` calls; under
    an emulation, try the emulation root first (`namei_tryemulroot()`,
-   `/emul/linux`).
+   [`/emul/linux`](Linux-binary-emulation#the-emulation-root-emullinux)).
 2. For each component (`struct componentname`: name, length, flags
    such as `ISDOTDOT` and `ISLASTCN`):
    - **Fast path** (`lookup_fastforward()`): walk as many components
@@ -224,6 +224,8 @@ must not be moved below itself, which would cut a subtree off from the
 root and make its `..` entries lead in a circle.
 
 **The system call** (`do_sys_renameat()`, `sys/kern/vfs_syscalls.c`)
+checks the rules every file system shares
+([Files, descriptors and device nodes](Files-descriptors-and-device-nodes#rules-checked-before-the-file-system-rename-and-file-times)),
 looks up both names, then, with no vnode locked, takes the mount's
 **rename lock** (`VFS_RENAMELOCK_ENTER`, a mutex per mount:
 `genfs_renamelock_enter()`).  While a rename holds it, no other rename

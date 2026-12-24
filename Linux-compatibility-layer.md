@@ -281,9 +281,17 @@ code may take directly), a condvar and a generation counter.
   callback (the fence's lock *is* the queue lock).  Sleepers in
   `wait_event*` do not use entries.
 
-Still to do: Linux's lower-level task-state API (`set_current_state`,
-`schedule_timeout`, `wake_up_process`, `prepare_to_wait`), used by i915
-and `drm_syncobj`.
+**Task states** (`linux_task.c`): Linux's lower-level way to sleep is
+`set_current_state(TASK_INTERRUPTIBLE)`, check the condition, then
+`schedule()` or `schedule_timeout()`; the waker makes the condition
+true and calls `wake_up_process()`.  Each task has a spin lock at
+`IPL_SCHED` (wakeups come from fence callbacks in interrupt context)
+and a condition variable.  `schedule_timeout()` sleeps only while the
+state is not `TASK_RUNNING`, so a wakeup between the check and the
+sleep is not lost; it returns the ticks left, 0 on timeout, and leaves
+the task running.  Sleeps may end early, as in Linux, so callers loop.
+`prepare_to_wait()` and `finish_wait()` put the same pattern on a wait
+queue.
 
 ### Scope-based cleanup — `<linux/cleanup.h>`
 

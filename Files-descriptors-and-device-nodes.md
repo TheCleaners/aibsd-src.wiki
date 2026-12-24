@@ -249,7 +249,8 @@ for `RLIMIT_FSIZE` every growing write would then fail with `EFBIG` and
 
 Some POSIX rules are enforced in the system call layer
 (`sys/kern/vfs_syscalls.c`), so that every file system gives the same
-answer:
+answer (the locking and hierarchy checks of rename itself are in
+[VFS, vnodes and namei](VFS-vnodes-and-namei#renaming-locks-and-the-hierarchy)):
 
 - **`rename` of two links to the same file does nothing and
   succeeds**, as POSIX requires, whether the names are the same name

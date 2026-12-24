@@ -74,7 +74,9 @@ Up to here an error returns to the old program.
    envp are, for ps(1).
 7. The registers are set (`e_setregs`): the program counter to the
    entry point (the interpreter's, for a dynamic program), the stack
-   pointer to `argc`.  The signal trampoline of the emulation is mapped.
+   pointer to `argc`.  The emulation's signal trampoline
+   ([Signals and stack unwinding](Signals-and-stack-unwinding#delivering-a-signal-on-x86_64))
+   is mapped.
 8. Listeners are told: kqueue's `NOTE_EXEC`, ktrace, exec hooks.
 
 An error after the old address space is gone cannot return to the

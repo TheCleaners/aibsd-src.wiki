@@ -318,7 +318,7 @@ relies on staying where it is.  While such a thread sleeps on its CPU,
 that CPU cannot be set offline or put into a processor set.  To
 restrict a thread before it first runs: `KTHREAD_IDLE`,
 `lwp_setaffinity()`, then `setrunnable()` (kthread(9)).
-`taskqueue_start_threads_cpuset()` uses it.  In a rump kernel LWPs run
+`taskqueue_start_threads_cpuset()` uses it.  In a [rump kernel](Testing#unit-tests-in-a-rump-kernel) LWPs run
 on whichever virtual CPU is free, and the call returns `EOPNOTSUPP`.
 
 ## Out of an interrupt handler

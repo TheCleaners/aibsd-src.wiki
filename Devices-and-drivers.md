@@ -312,7 +312,8 @@ CFATTACH_DECL_NEW(amdgpu, sizeof(struct linux_pci_softc),
 Matching follows Linux's rules (`PCI_ANY_ID` wildcards, class under a
 mask — amdgpu matches its newest chips by class); attach builds the
 Linux `pci_dev` and runs the driver's own `probe(pdev, id)` once the
-root file system is mounted, for firmware; detach runs `remove`; pmf's
+root file system is mounted, for firmware; detach runs `remove`;
+[pmf](Power-management#netbsd-pmf9)'s
 suspend and resume run the driver's `dev_pm_ops` in Linux's order
 (prepare, suspend, suspend_late, suspend_noirq, and back), shutdown its
 `shutdown`.  The 5.6 attachments, which called `drm_dev_alloc()` and

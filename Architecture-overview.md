@@ -353,7 +353,9 @@ Back in `genfs_getpages_read()`, the request is issued and the LWP has
 nothing to do until it completes, so it calls `biowait()` on the parent
 buf (`sys/kern/vfs_bio.c`), which waits on the buf's condition
 variable: `cv_wait()` → `sleepq_block()` (`sys/kern/kern_sleepq.c`).
-The LWP is put on a sleep queue, marked sleeping, and gives up the CPU
+The LWP is put on a sleep queue
+([LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#5-wait-channels-and-sleep-queues)),
+marked sleeping, and gives up the CPU
 with `mi_switch()` (`sys/kern/kern_synch.c`), which picks the next LWP
 to run (`nextlwp()`, the scheduler's `sched_nextlwp()`) and switches
 to it with the MD `cpu_switchto()` (`locore.S`).  The sleeping LWP's
@@ -402,8 +404,7 @@ idle CPU in `mwait` wakes when its `ci_want_resched` is written; one in
 `hlt` needs an inter-processor interrupt.
 [Execution contexts and deferred work](Execution-contexts-and-deferred-work#out-of-an-interrupt-handler)
 explains what each context may do; how interrupts are established and
-masked will be in the Interrupts, traps and soft interrupts chapter
-([contents](Home#b2-execution), still to be written).
+masked is in [Interrupts, traps and soft interrupts](Interrupts-traps-and-soft-interrupts#device-interrupts).
 
 ### 11. Back up the stack
 
@@ -637,7 +638,8 @@ it holds while it does.
 - `ktrace cat /etc/motd; kdump` shows each system call with its
   arguments and result, as `sy_invoke()` reports them.
 - `dtrace -n 'fbt::ubc_fault:entry { @[stack()] = count(); }'` while
-  reading a large file not yet cached (on a kernel with DTrace) shows
+  reading a large file not yet cached (on a kernel with DTrace;
+  [CTF type data for DTrace](CTF-type-data-for-DTrace)) shows
   the fault path of steps 7 and 8; `sysctl vm.ubc_direct` shows which
   `ubc_uiomove()` path is in use.
 - `vmstat -i` counts interrupts per source and CPU: an NVMe queue's
