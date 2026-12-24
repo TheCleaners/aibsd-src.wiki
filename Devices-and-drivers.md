@@ -1,4 +1,4 @@
-*Part B7, chapter 1 (The kernel: devices) · previous: [Bluetooth over a serial line](Bluetooth-over-a-serial-line) · [contents](Home) · next: [PCI](PCI)*
+*Part B7, chapter 1 (The kernel: devices) · previous: [npf, the packet filter](npf-the-packet-filter) · [contents](Home) · next: [PCI](PCI)*
 
 # Devices and drivers
 

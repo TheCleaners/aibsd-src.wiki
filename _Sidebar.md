@@ -41,6 +41,7 @@
 - [B6 Kernel RPC](Kernel-RPC)
 - [B6 Wi-Fi, net80211](Wi-Fi-and-net80211)
 - [B6 Bluetooth, serial](Bluetooth-over-a-serial-line)
+- [B6 npf](npf-the-packet-filter)
 - [B7 Devices, drivers](Devices-and-drivers)
 - [B7 PCI](PCI)
 - [B7 USB](USB)

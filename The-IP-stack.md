@@ -49,8 +49,8 @@ psref and calls `ip_input()`.  In order, `ip_input()`:
    [Mbufs](Mbufs#checksum-offload)), the total length against the
    chain (trimming excess) and the source address (no multicast
    source, no 127/8 from the wire).
-2. Runs the **pfil input hooks** (`inet_pfil_hook`: npf, and the
-   ALTQ classifier); a hook may drop the packet, change it or rewrite
+2. Runs the **pfil input hooks** (`inet_pfil_hook`:
+   [npf](npf-the-packet-filter), and the ALTQ classifier); a hook may drop the packet, change it or rewrite
    the destination.
 3. Processes IP options (`ip_dooptions()`), which may answer with
    ICMP and consume the packet.

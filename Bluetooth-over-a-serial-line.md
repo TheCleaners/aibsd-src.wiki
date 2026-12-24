@@ -1,4 +1,4 @@
-*Part B6, chapter 7 (The kernel: networking) · previous: [Wi-Fi and net80211](Wi-Fi-and-net80211) · [contents](Home) · next: [Devices and drivers](Devices-and-drivers)*
+*Part B6, chapter 7 (The kernel: networking) · previous: [Wi-Fi and net80211](Wi-Fi-and-net80211) · [contents](Home) · next: [npf, the packet filter](npf-the-packet-filter)*
 
 # Bluetooth over a serial line: from the UART to A2DP
 

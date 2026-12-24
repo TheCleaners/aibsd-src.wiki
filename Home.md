@@ -150,8 +150,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    host, virtual access points, the new stack beside the legacy one.
 7. [Bluetooth over a serial line](Bluetooth-over-a-serial-line)
    [written] — H4 and H5, netbt's credits and watchdogs, A2DP pacing.
-8. npf, the packet filter [todo] — rules compiled to BPF, the
-   connection table, NAT, how it hooks into IP (pfil).
+8. [npf, the packet filter](npf-the-packet-filter) [written] — rules
+   compiled to BPF, atomic configuration replacement, the connection
+   table, NAT and port allocation, tables, logging, limits.
 
 ### B7. Devices
 

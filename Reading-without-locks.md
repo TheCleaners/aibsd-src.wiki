@@ -22,7 +22,9 @@ A writer, under its own lock, unpublishes the object (removes it from
 the list, with a release store), then calls `pserialize_perform()`,
 which waits until every CPU has passed through a point outside any
 read section.  After that, no reader can still hold a pointer to the
-object, and the writer frees it.
+object, and the writer frees it.  npf replaces its whole
+configuration this way, with one pointer store and one wait
+([npf](npf-the-packet-filter#replacing-a-configuration-while-packets-flow)).
 
 The wait is a **cross-call**, xcall(9): `pserialize_perform()` runs
 `xc_barrier(XC_HIGHPRI)`, which makes every CPU run an empty function
