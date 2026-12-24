@@ -125,7 +125,8 @@ only).  The project's plans are kept apart, under [Project](#project).
 4. [Sockets](Sockets) [written] — the socket layer, socket buffers,
    locks, sending and receiving, accept queues, events; connection
    state and shutdown.
-5. [Kernel RPC](Kernel-RPC) [todo] — the RPC under NFS.
+5. [Kernel RPC](Kernel-RPC) [written] — the RPC under NFS: requests, replies, retransmission,
+   locks; the boot-time client.
 6. [Wi-Fi and net80211](Wi-Fi-and-net80211) [written] — 802.11 for a
    host, virtual access points, the new stack beside the legacy one.
 7. [Bluetooth over a serial line](Bluetooth-over-a-serial-line)
