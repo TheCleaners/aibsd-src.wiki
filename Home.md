@@ -41,12 +41,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 1. [Execution contexts and deferred work](Execution-contexts-and-deferred-work)
    [written] — thread, soft-interrupt and interrupt context, what may sleep
    where; callouts, softints, workqueues, taskqueues, kthreads.
-2. Interrupts, traps and soft interrupts [todo] — the IDT and
-   exception vectors, interrupt establishment and IPLs, `spl(9)`, fast
-   soft interrupts and their threads, interprocessor interrupts.
-   Pointers: `sys/arch/amd64/amd64/vector.S`, `sys/arch/x86/x86/intr.c`,
-   `sys/arch/amd64/amd64/trap.c`, `sys/kern/kern_softint.c`,
-   `sys/arch/x86/x86/ipi.c`.
+2. [Interrupts, traps and soft interrupts](Interrupts-traps-and-soft-interrupts)
+   [written] — the IDT and the trap frame, traps and ASTs, device
+   interrupts and deferred masking, IPIs, fast soft interrupts,
+   aarch64.
 3. [Threads, processes and tasks](Threads-processes-and-tasks)
    [written] — `proc` and `lwp`, specificdata, kthreads, exit order;
    Linux tasks.

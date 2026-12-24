@@ -1,4 +1,4 @@
-*Part B2, chapter 3 (The kernel: execution) · previous: [Execution contexts and deferred work](Execution-contexts-and-deferred-work) · [contents](Home) · next: [Time, timers and scheduling](Time-timers-and-scheduling)*
+*Part B2, chapter 3 (The kernel: execution) · previous: [Interrupts, traps and soft interrupts](Interrupts-traps-and-soft-interrupts) · [contents](Home) · next: [Time, timers and scheduling](Time-timers-and-scheduling)*
 
 # Threads, processes and tasks
 
