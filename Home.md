@@ -160,7 +160,8 @@ only).  The project's plans are kept apart, under [Project](#project).
    [written].
 5. [Linux binary emulation](Linux-binary-emulation) [written].
 6. [Security: kauth and secmodel](Security-kauth-and-secmodel)
-   [todo] — authorization scopes and listeners, the security models.
+   [written] — credentials, authorization scopes and listeners, the
+   security models.
 
 ### B9. Boot and modules
 
