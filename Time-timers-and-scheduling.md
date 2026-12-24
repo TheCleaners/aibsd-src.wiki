@@ -1,4 +1,4 @@
-*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues)*
+*Part B2, chapter 4 (The kernel: execution) · previous: [Threads, processes and tasks](Threads-processes-and-tasks) · [contents](Home) · next: [Clocks and timecounters](Clocks-and-timecounters)*
 
 # Time, timers and scheduling
 
@@ -57,7 +57,9 @@ FreeBSD) is a free-running hardware counter with a known frequency:
 the TSC on x86, the generic timer's count on Arm, an HPET or ACPI
 timer where nothing better exists.  Several may be registered; the
 one with the best `tc_quality` is used (`kern.timecounter.hardware`,
-`kern.timecounter.choice`).
+`kern.timecounter.choice`).  The counters, their qualities, the
+real-time clock and NTP are in
+[Clocks and timecounters](Clocks-and-timecounters).
 
 The time is kept as a base plus a counter delta.  A **windup**
 (`tc_windup()`) reads the counter, converts the counts since the last

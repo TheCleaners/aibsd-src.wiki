@@ -1,4 +1,4 @@
-*Part B2, chapter 5 (The kernel: execution) · previous: [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home) · next: [Atomics and memory ordering](Atomics-and-memory-ordering)*
+*Part B2, chapter 6 (The kernel: execution) · previous: [Clocks and timecounters](Clocks-and-timecounters) · [contents](Home) · next: [Atomics and memory ordering](Atomics-and-memory-ordering)*
 
 # LWPs, their locks and sleep queues
 

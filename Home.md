@@ -51,7 +51,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 4. [Time, timers and scheduling](Time-timers-and-scheduling) [written]
    — timecounters, clock interrupts, the tick and idle CPUs without
    one, callouts, sleeping with a timeout, user timers, the scheduler.
-5. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues)
+5. [Clocks and timecounters](Clocks-and-timecounters) [written] — the
+   clocks programs see, counters and their qualities, the TSC, the
+   real-time clock, steps, slews and the NTP discipline.
+6. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues)
    [written] — LWP states and counters, spin mutexes and the IPL, the
    movable LWP lock, wait channels, sleep queues, condvars and
    turnstiles, waking onto a run queue, the scheduler's lock order.
