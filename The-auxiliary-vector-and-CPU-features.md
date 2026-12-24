@@ -220,9 +220,13 @@ the bitwise AND over every identified CPU.  Before all CPUs are up
 is fixed and cached.
 
 **Per process class** (`cpu_elf_hwcap`).  64-bit processes get the
-words; for 32-bit processes the function returns false and the vector
-has neither entry, because AArch32 has its own bit layout that is not
-provided yet.
+words above.  32-bit processes get AArch32's layout, which is a
+different one (next section), derived from the same AND: every
+processor that runs AArch32 code has half-word loads, Thumb, fast
+multiply, the DSP extensions, the TLS register, both divide
+instructions and LPAE; `HWCAP_FP` gives VFP up to VFPv4 with 32
+double registers, `HWCAP_ASIMD` gives NEON, and the AES, PMULL, SHA1,
+SHA2 and CRC32 bits carry over to `AT_HWCAP2`.
 
 The bit names are in `sys/arch/aarch64/include/elf_machdep.h`
 (`HWCAP_FP` ... `HWCAP2_BTI`), the same layout as Linux and FreeBSD, so
@@ -232,6 +236,35 @@ portable code tests the same constants everywhere.
 from the same words, by bit, with Linux's names and order.  There is one
 source of truth: what a program finds in the vector is what the file
 shows, and both follow the `>=` and "usable at EL0" rules.
+
+## 32-bit arm: the AArch32 words
+
+An arm kernel builds the words in `cpu_elf_hwcap()`
+(`sys/arch/arm/arm32/arm32_machdep.c`), with Linux's and FreeBSD's bit
+layout (`HWCAP_HALF` ... `HWCAP_LPAE`, `HWCAP2_AES` ... `HWCAP2_CRC32`
+in `sys/arch/arm/include/elf_machdep.h`), from the ID registers read at
+boot:
+
+- `ID_PFR0` for Thumb, ThumbEE, and (where the register exists at all)
+  the DSP extensions and the TLS register; `ID_ISAR0`'s divide field for
+  `IDIVT` (1) and `IDIVA` as well (2); `ID_MMFR0`'s VMSA field 5 or
+  more for `LPAE`;
+- with a VFP unit, `MVFR0`'s double-precision field 2 or more for
+  VFPv3, its register field for 32 double registers (`VFPD32`) or 16
+  (`VFPv3D16`), `MVFR1`'s fused multiply-add field for VFPv4, and NEON
+  where the kernel found it;
+- `ID_ISAR5` for AES (and PMULL at 2), SHA1, SHA2 and CRC32 in
+  `AT_HWCAP2`.
+
+Processors older than ARMv6's ID scheme have none of these registers
+and report only what every processor the port runs on has, and VFP.
+
+**Resolvers of indirect functions get `AT_HWCAP` as their argument on
+arm**, as they do elsewhere on that architecture: `ld.elf_so` keeps the
+word from the vector (`_rtld_hwcap`) and passes it to every resolver,
+and the startup code of a static program finds it in the vector after
+the environment (`crt0-common.c`).  `tests/lib/libc/gen/t_elf_aux_info.c`
+checks the words on both arm and aarch64.
 
 ## Adding a feature bit or a new entry
 
