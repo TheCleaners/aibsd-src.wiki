@@ -52,8 +52,8 @@ The X window system's sources live in a separate tree (xsrc).
 ## Ports
 
 NetBSD runs on many machines, one `sys/arch/<port>` directory each,
-sharing the machine-independent kernel.  aiBSD keeps every port
-building, but develops and tests on a few:
+sharing the machine-independent kernel.  Development and testing
+happen on the ports in this table:
 
 | Port | Machines | Status in aiBSD |
 |---|---|---|
@@ -63,7 +63,8 @@ building, but develops and tests on a few:
 | evbarm, earmv7hf | 32-bit Arm boards | built with both toolchains |
 | riscv | 64-bit RISC-V | the GNU toolchain in progress |
 
-The others build as NetBSD left them and are not tested here.  A
+The others are kept in the tree and are brought up to the current
+toolchain after these.  A
 change in machine-independent code is checked on another port by
 compiling just the touched objects
 ([Testing](Testing#cross-port-kernel-builds)).
@@ -81,8 +82,10 @@ compiling just the touched objects
    kernel up to `init`.
 3. [Testing](Testing) runs the ATF suites under `/usr/tests` with
    kyua, unit tests in rump kernels, and
-   [System tests](System-tests) on booted machines; every change is
-   checked this way before it is pushed.
+   [System tests](System-tests) on booted machines.  How much of this
+   runs before a push depends on the change: kernel, library and
+   toolchain changes get the automated run, while changes to tests or
+   documentation get a narrower check of what they touch.
 
 ## Where to start
 
