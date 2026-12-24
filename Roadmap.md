@@ -248,7 +248,12 @@ names or faults on different pages, must not conflict in the kernel,
 on the kernel lock or any other shared line.  For the network stack
 the model is partitioned, per-connection processing, each connection
 handled on one CPU from the receive queue to the socket
-(Affinity-Accept, EuroSys 2012; Fastsocket, ASPLOS 2016).  The spin
+(Affinity-Accept, EuroSys 2012; Fastsocket, ASPLOS 2016).  Today every
+TCP, UDP and raw IP socket uses one mutex, `softnet_lock`
+(`sosetlock()`), with or without `NET_MPSAFE`; the step after
+`NET_MPSAFE` is a lock per connection through the socket's lock
+pointer `so_lock`, as local sockets already have
+([Sockets](Sockets#the-socket-and-its-lock)).  The spin
 locks that remain are candidates for a verified high-throughput
 kernel lock of the brg-pk kind
 ([phase 4](#phase-4--depth), Gwynne et al., 2026).  Recovery adds a
