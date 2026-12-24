@@ -190,7 +190,7 @@ bookkeeping of who waits for what.
 | `LSSTOP` | 4 | stopped by a job-control signal or a debugger |
 | `LSZOMB` | 5 | dead, resources mostly released, waiting to be collected |
 | `LSONPROC` | 7 | executing on a CPU, in the kernel or in user space |
-| `LSSUSPENDED` | 8 | suspended by `_lwp_suspend(2)` (or at shutdown); not signalable |
+| `LSSUSPENDED` | 8 | suspended by `_lwp_suspend(2)` (or at shutdown, or for a core dump); not signalable, except that a signal which ends the process by default, SIGKILL among them, continues an LWP held for a core dump (`sigpost()`, `LW_WCORE`) |
 
 The numbers are an ABI: `ps` and `crash` read them, and value 6
 (`LSDEAD`) is retired, not reused.  The comment in `kern_lwp.c` splits
@@ -238,9 +238,9 @@ live on a CPU.
 | `LSSLEEP` → `LSSTOP` | `kern_sig.c:proc_stop_lwps`, interruptible sleepers only | `p_lock`, LWP lock; `p_nrlwps--` |
 | `LSONPROC` → `LSSTOP` | `kern_sig.c:sigswitch_unlock_and_switch_away` | `p_lock`, LWP lock; `p_nrlwps--` |
 | `LSSTOP` → `LSSLEEP` | `kern_lwp.c:lwp_unstop`, `kern_sig.c:proc_unstop`, `kern_sig.c:sigpost` | `p_lock`, LWP lock; `p_nrlwps++` |
-| `LSSTOP` → `LSRUN` | `kern_synch.c:setrunnable` | `p_lock`, LWP lock |
+| `LSSTOP` → `LSRUN` | `kern_synch.c:setrunnable` | `p_lock`, LWP lock; `p_nrlwps++` |
 | `LSONPROC` → `LSSUSPENDED` | `kern_lwp.c:lwp_userret`, on `LW_WSUSPEND` | `p_lock`, LWP lock; `p_nrlwps--` |
-| `LSSUSPENDED` → `LSRUN` | `kern_lwp.c:lwp_continue` → `setrunnable` | `p_lock`, LWP lock |
+| `LSSUSPENDED` → `LSRUN` | `kern_lwp.c:lwp_continue` → `setrunnable` | `p_lock`, LWP lock; `p_nrlwps++` |
 | `LSONPROC` → `LSZOMB` | `kern_lwp.c:lwp_exit` | `p_lock`, LWP lock; `p_nrlwps--` |
 
 Two transitions are made only by the LWP itself, on its way back to
@@ -262,6 +262,124 @@ LWPs go between `LSIDL` and `LSONPROC` directly (`kern_softint.c`),
 and each CPU's idle LWP stays `LSIDL` even while it runs
 (`kern_idle.c`, `kern_synch.c:nextlwp`), so that `top(1)` does not
 show it as running.
+
+### Four reasons to hold still
+
+An LWP can be kept from running for four independent reasons, each
+with its own marks:
+
+| Reason | Marks | Set by | Ended by |
+|---|---|---|---|
+| the process is stopped (job control, a debugger event) | `p_stat == SSTOP`; its LWPs `LSSTOP` | `proc_stop()` | SIGCONT or SIGKILL (`kpsignal2()`), the debugger (`proc_unstop()`, `lwp_unstop()`) |
+| suspended by the program | `LW_WSUSPEND`, `LSSUSPENDED` | `_lwp_suspend(2)`, `lwp_suspend()` | `_lwp_continue(2)`, `lwp_continue()` |
+| suspended by the debugger | `LW_DBGSUSPEND` | `PT_SUSPEND` | `PT_RESUME`, or the end of the process |
+| held for a core dump | `LW_WCORE` with `LW_WEXIT` and `LW_WSUSPEND` | `sigexit()` | `exit_lwps()` after the dump; SIGKILL |
+
+```mermaid
+flowchart TD
+  %% level: 2. Parent: the level 1 map (to come). Child: when is a process stopped (below).
+  %% read: sys/kern/kern_sig.c, kern_lwp.c, kern_exit.c, sys_ptrace_common.c
+  kill["kpsignal2()"] -->|"SIGSTOP etc. made pending"| post["sigpost(): one LWP"]
+  tracer["ptrace_sendsig()"] -->|"PT_CONTINUE"| unstop["proc_unstop() / lwp_unstop()"]
+  kill -->|"SIGCONT, SIGKILL"| cont["p_stat = SACTIVE, sigpost()"]
+  post -->|"LW_PENDSIG"| userret["lwp_userret()"]
+  userret -->|"signals first"| issig["issignal()"]
+  issig -->|"stop, or traced"| sw["sigswitch()"]
+  sw --> stop["proc_stop(): PS_STOPPING"]
+  stop -->|"interruptible sleepers"| lws["LSSTOP in place"]
+  sw -->|"itself"| lws
+  tick["proc_stop_callout()"] -->|"late sleepers"| lws
+  sw -->|"last one running"| done["proc_stop_done(): SSTOP"]
+  tick -->|"p_nrlwps == 0"| done
+  unstop --> run["LSSLEEP or setrunnable()"]
+  cont --> run
+  userret -->|"LW_WSUSPEND"| susp["LSSUSPENDED"]
+```
+
+*Level 2 ([diagrams](Diagrams)).  Stopping a process: which code
+makes whom hold still?*  Everything an LWP does to itself starts in
+`lwp_userret()`; the only LWPs another thread changes from outside
+are interruptible sleepers.
+
+**A stop takes three steps.**
+
+1. `proc_stop()` sets `PS_STOPPING` and at once stops the
+   interruptible sleepers, in place: they keep their wait channel and
+   their queue.
+2. The others are given the signal and stop themselves on the way out
+   of the kernel (`sigswitch()`), each lowering `p_nrlwps`.
+3. Whoever finds itself the last completes the stop
+   (`proc_stop_done()`): `PS_STOPPING` off, `p_stat = SSTOP`, the
+   parent's count raised and the parent told.
+
+An LWP in step 2 may go to sleep interruptibly after step 1 looked at
+it; it does not reach the way out until that sleep ends.
+`proc_stop_callout()` therefore runs every tick while any process is
+stopping, and does step 1 again (and step 3, if that leaves nobody
+running).
+
+**A stop can be called off.**  SIGCONT or SIGKILL clears
+`PS_STOPPING` as well as `SSTOP`.  `sigswitch()` lets go of `p_lock`
+to take `proc_lock` first, so it looks at `PS_STOPPING` and
+`p_nrlwps` again afterwards, and `sigswitch_unlock_and_switch_away()`
+marks the LWP `LSSTOP` only if the process is still stopping or
+stopped; otherwise the switch is an ordinary yield.
+
+```mermaid
+stateDiagram-v2
+  %% level: 3. Parent: stopping a process (above). Children: none.
+  %% code: sys/kern/kern_sig.c p_stat, PS_STOPPING: proc_stop, proc_stop_done, kpsignal2, proc_unstop; kern_lwp.c lwp_unstop; kern_exit.c exit1
+  state "SACTIVE" as A
+  state "SACTIVE + PS_STOPPING" as S
+  state "SSTOP" as T
+  state "SDYING" as D
+  A --> S : proc_stop(), p_lock
+  S --> S : an LWP stops, p_nrlwps--
+  S --> T : proc_stop_done(), proc_lock + p_lock
+  S --> A : kpsignal2(SIGCONT or SIGKILL)
+  T --> A : kpsignal2(SIGCONT or SIGKILL)
+  T --> A : proc_unstop() or lwp_unstop()
+  A --> T : exit1() with PS_STOPEXIT
+  A --> D : exit1(), p_lock
+```
+
+*Level 3 ([diagrams](Diagrams)).  When is a process stopped, and who
+decides it?*  The middle state is the one to keep in mind: some LWPs
+have stopped, others still run in the kernel, and a SIGCONT may
+arrive.  The changes back to `SACTIVE` are made with `proc_lock` and
+`p_lock` held.  Fork, spawn and shutdown, which also set `SSTOP`, are
+left out.  A traced process is not continued by SIGCONT, only by its
+tracer or by SIGKILL.  `kern/ChildList.run.c` checks the parent's side
+of the same change (`p_nstopchild`).
+
+**A stopped sleeper can be woken without running.**  If its event
+comes while it is `LSSTOP`, `sleepq_remove()` takes it off the queue
+and leaves the state alone.  Its wait channel is then NULL, and that
+tells the continuing side what to do: channel still set, back to
+`LSSLEEP`; NULL, `setrunnable()`.
+
+**Suspension is always done by the LWP itself**, in `lwp_userret()`,
+where it holds no lock.  `lwp_suspend()` on a sleeper wakes it if the
+sleep is interruptible; on a stopped LWP it lets it run up to that
+point.  A suspended LWP does not count as running in `p_nrlwps`, so a
+stop does not wait for it.
+
+**The order on the way out** (`lwp_userret()`): cached credentials;
+signals, unless a core dump or an exit is pending; suspension; exit.
+A core dump relies on suspension coming before exit: the other LWPs
+are told to do both, and the suspension keeps their registers in
+place until the dump is written.
+
+**The debugger's answer** to a stop travels in `p_xsig`: the tracer
+stores the signal to deliver (or 0) and unstops the process; the LWP
+comes back from `sigswitch()` and picks the signal up in
+`sigchecktrace()`.  A pending SIGKILL is looked at before.
+
+**What waits for `p_nrlwps`, what for `p_nlwps`.**  A stop and a core
+dump wait until nobody *runs* (`p_nrlwps`); an exit waits until the
+other LWPs are *gone* (`p_nlwps`, `exit_lwps()`), and starts its wait
+over whenever it is disturbed, since new LWPs may have been made
+meanwhile.
 
 ### Flags
 
@@ -675,6 +793,32 @@ error = sleepq_block(timo, catch_p, &sleep_syncobj, nlocks); /* 5: switch */
    (`LW_STIMO`), and for an interruptible sleep turns a pending signal
    into `EINTR` or `ERESTART`.
 
+**Three questions a sleeper answers**, and the flags that answer them:
+
+- *May a signal end the sleep?*  Two flags say it, on purpose.
+  `LW_CATCHINTR` is the sleeper's intent, set in `sleepq_block()` and
+  valid for the whole call; `LW_SINTR` means "asleep now, and
+  interruptible", is set in `sleepq_enqueue()`, and is cleared by
+  whoever takes the LWP off the queue.  Code outside (signals, stop,
+  suspend, exit) looks at `LW_SINTR` only, so it never interrupts an
+  LWP that is awake.
+- *Did the event happen, or something else?*  A wakeup clears both
+  flags and `LW_STIMO` (`sleepq_uncatch()`), so the sleeper returns 0
+  whatever arrives afterwards.  An unsleep clears `LW_SINTR` only, and
+  the sleeper works out the reason when it runs.
+- *Was it the timeout?*  `LW_STIMO`, set by the callout.  The sleeper
+  halts its callout after every timed sleep, also after one that seems
+  to have fired: `callout_halt()` is what makes sure the callout
+  function no longer touches the LWP.  The sleeper does it, not the
+  waker, so that the callout's cache lines stay on the sleeper's CPU.
+
+A pending signal is looked at twice: before the switch (then the LWP
+takes itself off the queue and does not sleep) and after it, where
+`issignal()` may stop the process in the middle of the sleep call.
+Taking `p_lock` there can block on a turnstile, inside the sleep code;
+that is allowed because sleeps on locks are never interruptible, so it
+recurses once at most.
+
 `kpause()` sleeps on no queue at all: the sync object `kpause_syncobj`
 has `SOBJ_SLEEPQ_NULL`, the wait channel is the LWP itself, and the
 LWP's lock stays `spc_lwplock`.  Only the timeout or a signal ends it.
@@ -817,6 +961,108 @@ stopped spinning):
 (`turnstile_unlendpri()`) and removes waiters with `sleepq_remove()`.
 `kern_turnstile.c` credits the design to *Solaris Internals*.
 
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: the level 1 map (to come). Child: the waiters bit, below.
+  %% read: sys/kern/kern_mutex.c mutex_vector_enter, mutex_vector_exit; sys/kern/kern_turnstile.c; sys/kern/kern_sleepq.c
+  participant W as Waiter
+  participant M as mutex word
+  participant T as turnstile chain
+  participant O as Owner, off its CPU
+  W->>M: mutex_enter(): owned
+  Note over W: mutex_oncpu() is false: do not spin
+  W->>T: turnstile_lookup(): chain lock taken
+  W->>M: MUTEX_SET_WAITERS()
+  Note over W,M: mutex_oncpu() and the waiters bit looked at again
+  W->>T: turnstile_block(): own turnstile lent, LSSLEEP
+  W->>O: turnstile_lendpri(): l_inheritedprio raised
+  Note over W: sleepq_block(): switches away, then the chain lock is free
+  O->>M: runs, mutex_exit(): waiters bit set, slow path
+  O->>T: turnstile_lookup(): chain lock taken
+  O->>M: MUTEX_RELEASE()
+  O->>O: turnstile_unlendpri()
+  O->>W: turnstile_wakeup(): all waiters, a turnstile back to each
+  W->>M: tries again, may lose to another
+```
+
+*Level 3 ([diagrams](Diagrams)).  A mutex whose owner is off its CPU:
+who sleeps on what, and who lends to whom?*  The chain lock joins the
+two halves: the waiter holds it from before it sets the bit until it
+is off its CPU, and the owner needs it to wake anyone.
+
+**A mutex wakes everyone, an rwlock hands over.**  `mutex_vector_exit()`
+releases the word first and then wakes *all* waiters, which compete
+again.  `rw_vector_exit()` decides under the chain lock who is next and
+writes the new owner into the lock word *before* it wakes anyone:
+
+| Released by | Waiting | What happens |
+|---|---|---|
+| a writer | readers (and perhaps writers) | the lock goes to all waiting readers at once; if writers wait, `RW_WRITE_WANTED` keeps new readers out |
+| the last reader | readers and writers | the lock goes to one writer, the first in the queue |
+| either | writers only | all writers are woken to compete, with `RW_WRITE_WANTED` set |
+
+So a reader that wakes holds the lock already, and a writer looks
+whether the word names it.
+
+**Priority is lent to owners only.**  A mutex or a write-held rwlock
+has an owner (`sobj_owner`); readers are counted, not named, so a
+writer that waits for readers lends to nobody.  The turnstile records
+who inherits (`ts_inheritor`) and how much (`ts_eprio`), and hangs on
+the owner's list `l_pi_lenders`.  On release, `turnstile_unlendpri()`
+takes this turnstile off the list and gives the owner the highest of
+the loans that remain, since an owner can hold several contended
+locks.  These fields change only while the LWPs concerned are locked.
+
+**What an effective priority is made of.**  `lwp_eprio()` is the
+higher of the LWP's own priority and `l_auxprio`, which in turn is the
+higher of the loan (`l_inheritedprio`) and the ceiling of a
+priority-protected user mutex (`l_protectprio`).  A time-sharing LWP
+that slept in the kernel has its priority raised by `l_boostpri`
+(taken from the sync object) until it is given a CPU in `nextlwp()`.
+
+**When the owner counts as running.**  A waiter spins only while the
+owner is on a CPU *and does not itself wait for the kernel lock*
+(`ci_biglock_wanted`): the waiter may be the one who holds the kernel
+lock, and spinning would then never end.  The test follows the owner
+pointer into an LWP that may be exiting; that is safe because LWPs
+come from a pool cache that is created with `PR_PSERIALIZE`, so their
+memory leaves the cache only after every CPU has passed a point where
+it reads no such pointer, and the test runs with preemption off.
+
+**The waiters bit and an unlocked release.**  On ports where
+`mutex_exit()` is a load, a compare and a plain store, the owner can
+overwrite a waiters bit that a waiter has just set.  The waiter
+therefore looks again after setting it, still holding the chain lock:
+if the owner is on a CPU, the bit cannot be trusted and the waiter
+spins; if the owner is off its CPU, the bit, read after a load fence,
+tells the truth, because a switch posts a store fence before
+`curlwp` changes (`cpu_switchto()`, and `_kernel_lock()` around
+`ci_biglock_wanted`).  The comment before the check in
+`mutex_vector_enter()` lists the cases.
+
+```mermaid
+sequenceDiagram
+  %% level: 4. Parent: a mutex whose owner is off its CPU (above). Children: none.
+  %% read: sys/kern/kern_mutex.c, the comment and code after MUTEX_SET_WAITERS in mutex_vector_enter
+  participant W as Waiter, CPU 1
+  participant M as mtx_owner
+  participant O as Owner, CPU 2
+  O->>M: mutex_exit(): load, no waiters
+  W->>M: MUTEX_SET_WAITERS(): bit set
+  O->>M: store 0: the bit is gone
+  Note over O: a store fence comes before curlwp changes
+  O->>O: switches away: ci_curlwp is another LWP
+  W->>O: mutex_oncpu(): not running
+  Note over W: membar_consumer()
+  W->>M: MUTEX_HAS_WAITERS(): clear
+  Note over W: does not sleep: turnstile_exit(), tries again
+```
+
+*Level 4 ([diagrams](Diagrams)).  How is a waiters bit that the owner
+overwrote noticed before the waiter sleeps?*  The fences that make the
+second check true stand in `cpu_switchto()` and `_kernel_lock()`, far
+from the code that relies on them.
+
 ## 6. Waking
 
 ### A wakeup and an unsleep
@@ -863,8 +1109,23 @@ says so), and goes on to the next LWP on the queue.
 
 ### `setrunnable()`
 
-`kern_synch.c:setrunnable` makes a stopped, suspended or sleeping LWP
-runnable and puts it on a run queue via `sched_setrunnable()`.
+`kern_synch.c:setrunnable` makes a stopped, suspended, sleeping or
+new LWP runnable.  It has three outcomes, which is why its callers
+need not care where the LWP is:
+
+1. **The LWP has a wait channel** (it is asleep, or stopped while
+   asleep): it is set to `LSSLEEP` and unslept (`lwp_unsleep()`), so
+   its own sleep call returns early and works out why.
+2. **It is still on its CPU** (`LP_RUNNING`), finishing a switch away:
+   it becomes `LSONPROC`, and the switch it is about to make counts as
+   a yield.
+3. **Otherwise** a CPU is chosen (`sched_takecpu()`) and the LWP goes
+   on that CPU's run queue, as below.
+
+Before that it raises `p_nrlwps` for a stopped or suspended LWP and
+clears `LW_WSUSPEND` for a suspended one.  It is never called for an
+LWP that a debugger suspended (`LW_DBGSUSPEND`, asserted): callers
+skip such LWPs or clear the flag first, as exit and SIGKILL do.
 
 ### Onto a run queue
 

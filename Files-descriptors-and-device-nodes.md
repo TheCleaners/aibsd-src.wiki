@@ -56,6 +56,114 @@ Descriptor functions (`kern/kern_descrip.c`):
 - `fd_getfile(fd)` / `fd_putfile(fd)` — look a descriptor up and
   hold it while using it; `fd_close(fd)` closes (after `fd_getfile`).
 
+### The table, and lookups without a lock
+
+**Two counts.**  `ff_refcnt` in the descriptor's `fdfile_t` counts the
+uses of the *descriptor* within the process at this moment; `f_count`
+in the `struct file` counts the descriptors (and messages in flight)
+that name the *open file*.  A system call takes only the first, with
+`fd_getfile()`.
+
+```mermaid
+classDiagram
+  %% level: 2. Parent: the level 1 map (to come). Child: close() while another thread reads, below.
+  %% read: sys/sys/filedesc.h, sys/sys/file.h, sys/kern/kern_descrip.c
+  class filedesc {
+    fd_lock
+    fd_dt: active table
+    fd_refcnt: sharers of the table
+    fd_knhash
+  }
+  class fdtab {
+    dt_nfiles
+    dt_ff: slots
+    dt_link: outgrown table
+  }
+  class fdfile {
+    ff_refcnt: uses now, FR_CLOSING
+    ff_file
+    ff_knlist
+    ff_closing
+  }
+  class file {
+    f_count: descriptors naming it
+    f_ops
+    f_data
+  }
+  filedesc --> fdtab : fd_dt
+  fdtab --> fdtab : dt_link
+  fdtab "1" --> "*" fdfile : dt_ff
+  fdfile --> file : ff_file
+```
+
+*Level 2 ([diagrams](Diagrams)).  What lies between a descriptor
+number and an open file?*  Reading goes from left to right without a
+lock; changes take `fd_lock`.  Old tables point at the same
+`fdfile_t`s, so a reader that still has one counts on the right
+object.
+
+**The lookup.**  `fd_getfile()` loads the table pointer, finds the
+slot's `fdfile_t`, raises its count, and only then reads `ff_file`.  A
+closer does the reverse: it clears `ff_file`, then lowers the count.
+The raise is an acquire and the lowering a release, so either the
+reader sees the cleared pointer and fails, or the closer sees the
+reader's count and waits for it (the comment in `fd_getfile()` goes
+through the four orders).  The `fdfile_t`s are not freed while the
+table is in use, and a table that was outgrown (`fd_tryexpand()`) is
+kept, linked behind the new one (`dt_link`), until the table itself is
+freed; that is what the lockless reader needs.  A table with one user
+(`fd_refcnt == 1`) is handled with plain operations throughout.
+
+### Closing a descriptor that others use
+
+1. The closer (`fd_close()`) clears `ff_file`, so that new lookups
+   fail, and drops its own count.
+2. If others remain, it sets `FR_CLOSING`, removes the knotes attached
+   to the descriptor (`knote_fdclose()`) and calls the file's
+   `fo_restart`, which wakes those asleep in it; their calls return
+   `ERESTART`.  It then sleeps on `ff_closing` until the count is
+   zero.
+3. Each of the others drops its count in `fd_putfile()`, sees
+   `FR_CLOSING`, and goes through `fd_close()`, where it finds the
+   file already gone and only wakes the closer.
+4. Each restarted system call looks the descriptor up again and gets
+   `EBADF`.
+5. The closer frees the slot and drops its reference to the open file
+   (`closef()`).
+
+A file system or a socket does not know through which descriptor a
+sleeper came (`dup`), so `fo_restart` wakes all, and those that came
+through another descriptor of the same file go on after their restart.
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: what lies between a number and an open file (above). Children: none.
+  %% read: sys/kern/kern_descrip.c fd_getfile, fd_close, fd_putfile; sys/kern/sys_pipe.c pipe_restart, pipe_read
+  participant R as Reader
+  participant D as fdfile
+  participant C as Closer
+  participant P as pipe
+  R->>D: fd_getfile(): ff_refcnt 1
+  R->>P: pipe_read(): sleeps on pipe_rcv
+  C->>D: fd_getfile(): ff_refcnt 2
+  C->>D: fd_close(): ff_file = NULL, ff_refcnt 1
+  C->>D: FR_CLOSING set
+  C->>P: fo_restart: PIPE_RESTART, wake all
+  C->>D: sleeps on ff_closing
+  P-->>R: pipe_read() returns ERESTART
+  R->>D: fd_putfile(): FR_CLOSING, so fd_close()
+  R->>D: ff_file is NULL: ff_refcnt 0, wakes ff_closing
+  C->>D: slot freed
+  C->>P: closef(): pipe_close()
+  R->>D: call restarted, fd_getfile(): EBADF
+```
+
+*Level 3 ([diagrams](Diagrams)).  How does a thread asleep in a read
+get out when another thread closes the descriptor?*  The file is an
+empty pipe.  By the time `pipe_close()` runs, nobody uses the pipe
+through this descriptor; it waits only for the other end
+([Pipes](Pipes-FIFOs-and-event-notification#pipes)).
+
 ### Close-on-fork and a shared table
 
 A descriptor marked close-on-fork (`O_CLOFORK` at open, `FD_CLOFORK`
@@ -473,6 +581,25 @@ or reinitialised**: a waiting LWP keeps a record of it, and only
 so a driver whose device goes away calls `selnotify()` first, then
 `seldestroy()` (as `wsevent_fini` does), and the waiter's poll returns
 with an error at once.
+
+**How select and poll sleep** (`sys_select.c`).  Each LWP uses a
+**cluster** (`selcluster_t`: a lock, a sleep queue and a collision
+counter): one per CPU, up to 64, the one of the CPU the call starts
+on.  A `selinfo` has room for *one* named waiter (`sel_lwp`); a second
+waiter only leaves a mark, its cluster's bit in `sel_collision`.
+`selnotify()` wakes the named waiter alone, and for each marked
+cluster *all* its sleepers, which look at their descriptors again.
+Many threads polling one object therefore cost all of them.
+
+The window between looking and sleeping is closed by a state in the
+waiter, `l_selflag`: `SEL_SCANNING` while it polls its descriptors,
+`SEL_BLOCKING` once it sleeps, and `SEL_RESET` when a notification
+arrived.  Before it sleeps, the waiter takes its cluster's lock and
+goes round again if the state was reset or the collision counter
+(`sc_ncoll`) moved since the scan began, so a notification during the
+scan is never lost, though the scan holds no lock across descriptors.
+With the sysctl `kern.direct_select` (off by default) the notifier
+fills in the result itself and the second scan is saved.
 
 ### kqueue (NetBSD)
 

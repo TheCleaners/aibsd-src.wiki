@@ -110,6 +110,13 @@ since it may have changed in between.  A read lock pays off only when
 reads are frequent, long and rarely overlap writes; otherwise a mutex
 is cheaper.
 
+A read hold is not recursive either.  Once a writer waits, the lock
+word carries `RW_WRITE_WANTED`, and a new reader waits behind it
+(`rw_vector_enter()`); a thread that already holds a read lock and
+asks for it again waits for a writer that waits for the first hold.
+How a release hands the lock to the next holders is in
+[Turnstiles](LWPs-their-locks-and-sleep-queues#turnstiles).
+
 ## Before the system is warm: who excludes whom
 
 While the kernel is `cold`, code often assumes one CPU and protects

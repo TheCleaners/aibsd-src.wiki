@@ -743,7 +743,8 @@ what that CPU runs, `sched_resched_cpu()` records in
   monitors);
 - the priority is at least `sched_kpreempt_pri` (`PRI_USER_RT`, 128,
   by default) and the port has kernel preemption
-  (`__HAVE_PREEMPTION`: x86, mips and riscv, not arm or aarch64): **kernel preemption**, the
+  (`__HAVE_PREEMPTION`: of the main ports only x86; mips and riscv have
+  the definition under `#if 0`, arm and aarch64 lack it): **kernel preemption**, the
   running LWP is switched out at the next point where it holds no spin
   lock and has not disabled preemption (`kpreempt()`); soft interrupt
   threads are not preempted;
@@ -755,8 +756,7 @@ on x86, while a time-sharing thread waits until the running thread
 returns to user mode or blocks.
 
 **Kernel threads give way between pieces of work.**  Where the port has
-no kernel preemption (aarch64 and arm among them; x86, mips and riscv
-have it), a kernel thread
+no kernel preemption (every main port but x86), a kernel thread
 keeps its CPU until it sleeps, whatever runs at higher priority.  A
 thread that serves a queue whose work is always queued again by the
 time it is done never sleeps, and then network threads, `init` and the
@@ -803,14 +803,32 @@ visible.  An LWP whose processor set keeps no other CPU it may run on
 stays where it is: taking the last CPU from a set in use leaves its
 bound LWPs there rather than finding them none.
 
+**Taking a CPU offline** (`cpu_setstate()`) is a low-priority
+cross-call *to that CPU* (`cpu_xc_offline()`).  What runs there at
+that moment is the cross-call thread, so no other LWP of that CPU is on
+a processor, and the case "is running" need not be handled.  If an LWP
+cannot be moved (its affinity leaves it no other online CPU), the
+offline flag is taken back and the request fails with `EBUSY`; so does
+a request to take the last online CPU of a processor set.
+
 `tests/models/kern/SchedMigrate.tla` covers the run queues while LWPs
 migrate, change priority, are stolen and lose CPUs; `t_pset` and
 `t_affinity` test the set and priority cases on a running kernel.
 
+**A request to reschedule is not lost.**  `sched_resched_cpu()`
+drops the run queue lock before it sets `ci_want_resched` (a CPU
+waiting in `mwait` wakes on the store and would otherwise block on the
+lock at once), and `nextlwp()` clears that word with a plain store
+under the lock.  A clear that overwrites a request does no harm: the
+LWP behind the request was queued under the same lock, before the
+clear, and `sched_nextlwp()` has already seen it.  A request that
+lands after the clear costs one needless pass through the scheduler.
+
 The other direction is **stealing**: an idle CPU, each time its idle
 loop goes round, looks for work on its SMT siblings and then, at most
 every `kern.sched.skim_interval` (10 ms), on other CPUs, package by
-package (`sched_idle()`, `sched_catchlwp()`).  The loop goes round
+package (`sched_idle()`, `sched_catchlwp()`), with both run queue
+locks held (`spc_dlock()`).  The loop goes round
 after every interrupt that ends `cpu_idle()`: on a CPU that ticks,
 each hardclock (every 10 ms at `hz` 100).  An idle CPU without a tick
 goes round only when something wakes it.

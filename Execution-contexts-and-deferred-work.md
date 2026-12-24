@@ -408,6 +408,103 @@ same lock.  rump kernels keep the rule as well: their high-priority
 cross-calls are scheduled as soft interrupts on the target CPUs
 (`rump_xc_highpri()`), not sent through the low-priority threads.
 
+### How the layers are built
+
+Three mechanisms reach another CPU, each built on the one below.
+
+```mermaid
+flowchart TD
+  %% level: 2. Parent: the level 1 map (to come). Children: none.
+  %% read: sys/kern/subr_xcall.c, subr_ipi.c, kern_softint.c, subr_pserialize.c, subr_localcount.c, subr_psref.c, kern_cpu.c
+  psz["pserialize_perform()"] --> hi["xc_broadcast(XC_HIGHPRI)"]
+  sdis["softint_disestablish()"] --> hi
+  ps["psref_target_destroy()"] -->|"at the class's IPL"| hi
+  lc["localcount_drain()"] --> lo["xc_broadcast(0)"]
+  off["cpu_setstate()"] --> lou["xc_unicast(0)"]
+  lo --> thr["xc_thread(), one per CPU"]
+  lou --> thr
+  hi --> xipi["xc_send_ipi()"]
+  xipi --> xh["xc_ipi_handler()"]
+  xh --> soft["softint at the level asked for"]
+  soft --> fn["xc__highpri_intr(): the function"]
+  thr --> fl["the function, in a thread"]
+  scpu["softint_schedule_cpu()"] --> trig["ipi_trigger()"]
+  uni["ipi_unicast()"] --> trig
+  trig --> h["ipi_cpu_handler()"]
+```
+
+*Level 2 ([diagrams](Diagrams)).  Reaching another CPU: which
+mechanism runs on top of which?*  The high-priority path goes through
+an interrupt *and* a soft interrupt; the second is what waits for read
+sections.
+
+**ipi(9)** (`subr_ipi.c`) turns the port's one generic interrupt into
+many.  Each CPU has a small bit set of pending requests
+(`ci_ipipend`).  `ipi_trigger()` sets a bit and sends the interrupt
+only if the bit was clear; the handler takes a whole word with one
+swap and calls the function of each bit.  Requests of one kind that
+come close together thus merge, as soft interrupts do, and a handler
+does all the work it finds.  On top sits a **mailbox** per CPU, a few
+slots that hold pointers to messages on the *senders'* stacks:
+`ipi_unicast()` puts its message in a free slot (compare-and-swap,
+spinning while all are full), and `ipi_wait()` spins until the
+handler has counted the message's `_pending` down.  The spin is why
+messages are short, and the sender's stack is why the wait may not be
+skipped.
+
+**xcall(9)** (`subr_xcall.c`) keeps, for each of its two kinds,
+**one** request: the function, two arguments and two counters.
+`xc_headp` counts the CPUs asked since boot, `xc_donep` those that
+have answered.  A new request waits until the two are equal, stores
+the function, and raises `xc_headp` by the number of CPUs asked.  The
+value after that is the **ticket**: `xc_wait()` returns when
+`xc_donep` has reached it.  So a ticket never expires and may be
+waited for late or never; the tickets of the two kinds differ in the
+top bit (`XC_PRI_BIT`); and each kind handles one request at a time,
+system-wide, unicasts included, so a slow function delays all others
+of its kind.
+
+- *Low priority*: a thread per CPU (`xc_thread()`), woken through a
+  per-CPU flag and condition variable.  A broadcast leaves out CPUs
+  whose scheduler does not run yet (`SPCF_RUNNING`).
+- *High priority*: the port's interrupt (`xc_send_ipi()`), whose
+  handler only schedules a soft interrupt at the level asked for (one
+  handler is established per level), and that runs the function.  The
+  two steps matter for pserialize: an interrupt can come in the middle
+  of a read section, a soft interrupt of that level cannot.  The
+  function is read without a lock, since the request cannot be
+  replaced before this CPU has answered.
+
+**softint(9)** (`kern_softint.c`): the cookie is not a pointer but an
+**offset** into a per-CPU block that is laid out the same on every
+CPU, so scheduling needs no lookup and no lock.  A handler for another
+CPU goes through ipi(9) (`softint_schedule_cpu()`, only for handlers
+established with `SOFTINT_RCPU`).
+
+- *Borrowing the CPU.*  `softint_dispatch()` remembers the interrupted
+  LWP in `l_switchto` and runs on the soft interrupt LWP's stack.  If
+  the handler blocks, `mi_switch()` finds `l_switchto` and goes
+  straight back to the interrupted LWP without looking at the run
+  queues; the soft interrupt LWP is then an ordinary sleeper.  When it
+  resumes and finishes, it has nobody to return to and switches as a
+  normal thread does.
+- *While it is blocked*, its level is marked active (`si_active`), and
+  no other handler of that level runs on that CPU.
+- `softint_disestablish()` waits with a high-priority cross-call at
+  the handler's level: once every CPU has run a soft interrupt of that
+  level, none is still inside the handler.
+
+**One idea behind several waits.**  `pserialize_perform()`,
+`softint_disestablish()`, `psref_target_destroy()` and
+`localcount_drain()` all make every CPU do something it can do only
+after it has left the section in question.  The kind of cross-call
+follows from what holds the readers off:
+
+| Readers are protected by | Wait with |
+|---|---|
+| a raised IPL: `pserialize_read_enter()` (`splsoftserial`), a psref class's IPL, a soft interrupt level | a high-priority cross-call at that level |
+| the cross-call thread's turn on each CPU | a low-priority cross-call (`localcount_drain()`, taking a CPU offline) |
+
 ## Walking the CPUs
 
 `CPU_INFO_FOREACH(cii, ci)` visits every CPU, but what `ci` holds

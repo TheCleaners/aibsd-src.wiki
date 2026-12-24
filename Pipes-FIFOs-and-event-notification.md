@@ -31,8 +31,11 @@ has none.
 Copying data to or from user space may fault and sleep, so it happens
 with the mutex dropped, under a long-term per-pipe lock
 (`pipelock()`, the `PIPE_LOCKFL` flag with the condition variable
-`pipe_lkcv`), which serialises readers among themselves and writers
-among themselves.  Readers wait on `pipe_rcv`, writers on `pipe_wcv`.
+`pipe_lkcv`).  Both `pipe_read()` and `pipe_write()` take the
+long-term lock of the **reading** end (`pipelock(rpipe, ...)`), so
+readers, writers, and a reader and a writer exclude each other while
+one of them copies; both give it up before they sleep for data or
+space.  Readers wait on `pipe_rcv`, writers on `pipe_wcv`.
 
 **Reading** (`pipe_read()`) copies what is in the buffer, up to the
 request; with nothing there it returns 0 if the write end is closed
@@ -44,8 +47,15 @@ kqueue waiters (`pipeselwakeup()`), and sends `SIGIO` to the owner if
 `O_ASYNC` is set.
 
 **Closing** an end (`pipeclose()`) sets `PIPE_EOF` on both, wakes
-everyone, waits for operations in progress to leave (`pipe_busy`,
-`pipe_draincv`), and frees the structure when the peer is gone too.
+everyone, and waits for the operations in progress on the **peer** to
+leave (`pipe_busy`, `pipe_draincv`); those on its own end were drained
+by `fd_close()` before `fo_close` runs
+([Files, descriptors and device nodes](Files-descriptors-and-device-nodes#closing-a-descriptor-that-others-use)).
+After each sleep on `pipe_draincv` it reads `pipe_peer` again, since
+the peer may have been closed and freed meanwhile.  Each end frees its
+own `struct pipe` at once; what the two share and what outlives the
+first close is the mutex, which is reference counted
+(`mutex_obj_free()`).
 
 ## FIFOs
 
@@ -140,9 +150,29 @@ follow children), `EVFILT_SIGNAL`, `EVFILT_TIMER`, `EVFILT_USER` and
 field: the file table's `fd_lock` for the descriptor lists, the
 kqueue's spin lock `kq_lock` for its queue and the status bits, and the
 **object's** lock for the klist (the pipe's mutex, the socket's lock,
-the vnode's interlock), which `KNOTE()` callers hold.  A knote being
+the vnode's interlock), which `KNOTE()` callers hold.  A fourth, the
+mutex `ki_foplock` in the knote's private part (`struct knote_impl`),
+is held around attach, detach, touch and a scan's call of `f_event`;
+`KNOTE()` does not take it, since it runs under the object's lock,
+which comes after the foplock in the order.  A knote being
 worked on outside `kq_lock` is marked **in flux** (`kn_enter_flux()`),
-and detaching waits until it has left flux (`kn_wait_flux()`).
+and detaching waits until it has left flux (`kn_wait_flux()`).  In
+flux is a count (`ki_influx`), not a bit, since several threads may
+work on one knote at once.
+
+**Removing a knote** passes through a state of its own.
+`KN_WILLDETACH` is a claim: the first to set it does the removal, and
+its identity is kept in the knote's `udata`, which is no longer
+needed.  Everyone else who finds the mark lets go of all locks and
+starts over without touching the knote again, and no one may put it in
+flux from then on.  The claimant waits until nobody works on the knote
+outside the lock (`knote_detach_quiesce()`), and then looks at
+everything again, since it slept.
+
+**A marker is a wall, not a bookmark.**  A `kqueue_scan()` that meets
+another scan's marker waits until it is gone, so two scans of one
+kqueue take turns where their events meet.  An epoll queue's scans are
+serialised by a lock of their own, `kq_scanlock` (`epoll_scan()`).
 `f_event` therefore runs with the object's lock held when called from
 `KNOTE()`, which callers mark by passing `NOTE_SUBMIT` in the hint, and
 takes the lock itself when called from a scan.

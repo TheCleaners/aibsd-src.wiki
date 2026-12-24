@@ -21,7 +21,12 @@ A signal whose default action is to dump core (`SA_CORE`: `SIGQUIT`,
 1. The process is marked as dumping (`PS_WCORE`), and every other LWP
    is told to exit and suspended (`lwp_suspend()`); the dumping LWP
    waits until it is the only one running, so memory and registers
-   hold still.
+   hold still.  It repeats the round (mark every other LWP, then wait
+   on `p_lwpcv`) until that holds, since an LWP may have been in the
+   middle of something, or new, when it was marked.  Each LWP
+   suspends itself on its way out of the kernel, and suspension comes
+   before exit there, so the registers stay in place until the dump is
+   written ([LWPs](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)).
 2. `coredump()` (`sys/kern/kern_core.c`, a module hook) names and
    creates the file, and the executable format's `es_coredump`
    function writes it.

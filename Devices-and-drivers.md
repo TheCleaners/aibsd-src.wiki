@@ -214,6 +214,55 @@ with `device_release(dev)`; detach waits for those (they are counted
 with localcount(9)).  Most drivers never need this: the parent/child
 order of attach and detach keeps things alive.
 
+**A lookup waits until an attach or a detach is decided.**
+`device_lookup_acquire()` does not fail when it meets a device that is
+attaching or detaching: it waits on `config_misc_cv`, since a detach
+may be refused (`EBUSY`) and the device then stays, and then looks
+everything up again.  It fails once the detach has **committed**
+(`dv_detach_committed`).
+
+**`config_detach_commit()`** is the driver's word that there is no way
+back.  A driver whose `ca_detach` waits for opens in progress calls it
+first; otherwise those opens would wait for the detach, and the detach
+for them.  `config_detach()` calls it for drivers that do not.  After
+it the driver's detach does not fail (asserted).
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: the level 1 map (to come). Children: none.
+  %% read: sys/kern/subr_autoconf.c config_detach, config_detach_enter, config_detach_commit, config_detach_exit, device_lookup_acquire
+  participant X as Detacher
+  participant V as device
+  participant U as open()
+  X->>V: config_detach_enter(): dv_detaching set
+  U->>V: device_lookup_acquire(): detaching, so wait
+  X->>X: ca_detach()
+  alt the driver refuses (EBUSY)
+    X->>V: config_detach_exit(): dv_detaching clear, wake
+    U->>V: looks up again: reference taken, open goes on
+  else the driver agrees
+    X->>V: config_detach_commit(): dv_detach_committed, wake
+    U-->>U: looks up again: NULL, the open fails
+    X->>V: localcount_drain(): earlier references gone
+    X->>V: config_detach_exit()
+    X->>V: off the list, or marked (dv_del_gen)
+  end
+```
+
+*Level 3 ([diagrams](Diagrams)).  Opening a device that is being
+detached: fail, or wait?*  "Detaching" is a question still open,
+"committed" is the answer.
+
+**Attach and detach of one device exclude each other**
+(`dv_pending`, `dv_attaching`, `dv_detaching`), all under
+`config_misc_lock` with one condition variable, `config_misc_cv`.
+
+**Walking the device list** is counted rather than locked (`deviter`,
+`alldevs_nread` and `alldevs_nwrite`), so that walkers can sleep.  A
+device detached meanwhile is marked with a generation (`dv_del_gen`):
+walks that began earlier still step over it, later ones skip it, and
+the last walker to leave frees it (`config_collect_garbage`).
+
 ### Driver-private data elsewhere
 
 Other subsystems hang data off a device with **device properties**
