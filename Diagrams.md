@@ -1,0 +1,63 @@
+*Appendix · [Glossary](Glossary) · [Source map](Source-map) · [Further reading](Further-reading) · [contents](Home)*
+
+# Diagrams
+
+The book draws what is hard to keep in one's head: life cycles, the
+order of events between CPUs, threads, interrupts and devices, and
+structures that point at each other.  The diagrams are Mermaid blocks
+in the chapters, which the wiki renders; this page explains how they
+are made and lists them by level.
+
+## Four levels
+
+Diagrams come at different scopes, like a map to zoom into.  A lower
+level shows a part of its parent in more detail, uses the same names,
+and does not repeat the parent.
+
+| Level | Shows | Kind of diagram |
+|---|---|---|
+| 1, the system | the large parts and who calls or feeds whom | `flowchart` |
+| 2, a subsystem | its components, main structures and the paths between them | `flowchart`, `classDiagram` |
+| 3, an object or a protocol | a life cycle or a handshake | `stateDiagram-v2`, `sequenceDiagram` |
+| 4, one critical step | a single window: which store must be seen before which load, the interleaving a check prevents | `sequenceDiagram` |
+
+Each diagram answers one question, which its caption states, and
+names its level, its parent and its children.  It has at most about
+15 nodes or 20 messages; a diagram that grows larger is a sign that a
+level is missing.  Names are those of the code: functions on the
+edges, field values as states.
+
+## Keeping a diagram true
+
+A diagram is drawn by hand and tied to its source by comment lines
+inside the Mermaid block, which do not show when it is rendered:
+
+- `%% level: 3. Parent: ... Children: ...` -- its place among the
+  others;
+- `%% model: usb/UsbDeviceReset.tla variable: rst` -- the model under
+  `tests/models` whose variable the states are, so that diagram and
+  model use the same state names and step labels;
+- `%% code: sys/dev/usb/usb_subr.c ud_reset USBD_RESET_` -- where the
+  code makes the changes: the file, the field and the prefix of its
+  values;
+- `%% read: ...` -- for a diagram with neither model nor field to
+  compare: the files it was read from.
+
+Levels 1 and 2 follow the code's call and include structure; levels 3
+and 4 follow a model where one exists, and the code's assignments to
+the field otherwise.  A diagram whose model or code changes is looked
+at again with it.
+
+## The diagrams
+
+**Level 1.**  The map of the kernel's large parts is still to be
+drawn.
+
+**Level 2.**
+- [How a model is kept in step with its code](Models-of-kernel-protocols#keeping-a-model-true-to-the-code)
+
+**Level 3.**
+- [Resetting a USB device in place](USB#resetting-a-device-with-its-driver-attached):
+  the request's states
+
+**Level 4.**  None yet.

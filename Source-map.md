@@ -1,4 +1,4 @@
-*Appendix · [Glossary](Glossary) · [Further reading](Further-reading) · [contents](Home)*
+*Appendix · [Glossary](Glossary) · [Further reading](Further-reading) · [Diagrams](Diagrams) · [contents](Home)*
 
 # Source map: what is where, and what was verified
 

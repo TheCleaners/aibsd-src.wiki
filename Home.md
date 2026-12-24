@@ -292,6 +292,7 @@ Standards in libc and its headers:
 - [Glossary](Glossary)
 - [Source map](Source-map)
 - [Further reading](Further-reading)
+- [Diagrams](Diagrams) — every diagram in the book, by level.
 
 This wiki is a git repository (`<repository>.wiki.git`); pages are
 Markdown files.

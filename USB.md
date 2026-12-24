@@ -267,6 +267,30 @@ later ones are refused.  A driver's detach brackets the wait for its
 own resetting thread with block and unblock, so a detach that is not
 the device's (drvctl(8)) does not wait for the event thread.
 
+```mermaid
+stateDiagram-v2
+    %% level: 3. Parent: USB stack (level 2). Children: none.
+    %% model: usb/UsbDeviceReset.tla variable: rst
+    %% code: sys/dev/usb/usb_subr.c ud_reset USBD_RESET_
+    [*] --> idle
+    idle --> req : D2 usbd_reset_device
+    req --> run : E0 usbd_reset_device_explore
+    run --> done : E1 refused, interface in use
+    run --> done : E5 usbd_reset_device_explore, result
+    req --> done : X0 usbd_reset_device_block
+    done --> idle : D3 usbd_reset_device
+```
+
+*Level 3 ([diagrams](Diagrams)).  Who moves a request to reset a
+device in place, and how does it end?*  The states are the values of
+`ud_reset`, the labels those of `UsbDeviceReset.tla`; every change is
+made under the bus lock (`ub_lock`).  Look at the two ways out of
+`req`: the event thread takes the request up, or a disconnect ends it
+with `USBD_CANCELLED`, so the driver is not left asleep.
+`usbd_reset_device_run` does the reset itself and changes no state;
+its caller, `usbd_reset_device_explore`, records the result, a refusal
+(E1) included.
+
 ### When the default pipe is lost
 
 The default pipe is the stack's, not a driver's: every request, every

@@ -1,4 +1,4 @@
-*Appendix · [Glossary](Glossary) · [Source map](Source-map) · [contents](Home)*
+*Appendix · [Glossary](Glossary) · [Source map](Source-map) · [Diagrams](Diagrams) · [contents](Home)*
 
 # Further reading
 

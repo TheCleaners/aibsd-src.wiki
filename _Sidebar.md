@@ -108,3 +108,4 @@
 - [Glossary](Glossary)
 - [Source map](Source-map)
 - [Further reading](Further-reading)
+- [Diagrams](Diagrams)
