@@ -54,7 +54,9 @@ node alive while a lookup without a vnode is under way (as in
 A directory is a list of `tmpfs_dirent_t` (name, length, node).
 `tmpfs_dir_lookup()` compares names along the list, which is linear in
 the size of the directory; the VFS name cache in front of it answers
-repeated lookups without reaching it.  `tn_dirent_hint` remembers the
+repeated lookups without reaching it.  An index per directory, and a
+lookup of nodes by number for file handles, are
+[Backlog](Backlog#netbsd-core-changes) row 148.  `tn_dirent_hint` remembers the
 entry that names a node (unique unless the node has several hard
 links), so that removing or renaming it needs no search.
 
