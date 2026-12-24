@@ -1,4 +1,4 @@
-*Part B7, chapter 6 (The kernel: devices) · previous: [Firmware](Firmware) · [contents](Home) · next: [Power management](Power-management)*
+*Part B7, chapter 6 (The kernel: devices) · previous: [Firmware](Firmware) · [contents](Home) · next: [Terminals and pseudo-terminals](Terminals-and-pseudo-terminals)*
 
 # The console: wscons, vcons, genfb and DRM
 

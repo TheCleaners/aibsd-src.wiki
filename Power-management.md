@@ -1,4 +1,4 @@
-*Part B7, chapter 7 (The kernel: devices) · previous: [The console](Console-and-display) · [contents](Home) · next: [System calls and other numbered ABIs](Numbered-ABI-spaces)*
+*Part B7, chapter 8 (The kernel: devices) · previous: [Terminals and pseudo-terminals](Terminals-and-pseudo-terminals) · [contents](Home) · next: [System calls and other numbered ABIs](Numbered-ABI-spaces)*
 
 # Power management
 

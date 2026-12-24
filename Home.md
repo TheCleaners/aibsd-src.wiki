@@ -149,7 +149,10 @@ only).  The project's plans are kept apart, under [Project](#project).
    firmware sets, the Raspberry Pi's VideoCore.
 6. [The console](Console-and-display) [written] — wscons, vcons,
    genfb, DRM's takeover, the network console.
-7. [Power management](Power-management) [written] — `pmf(9)` and
+7. [Terminals and pseudo-terminals](Terminals-and-pseudo-terminals)
+   [written] — `struct tty`, line disciplines, input and job control,
+   sessions and the controlling terminal, ptm and ptys.
+8. [Power management](Power-management) [written] — `pmf(9)` and
    Linux's runtime PM.
 
 ### B8. The user boundary
