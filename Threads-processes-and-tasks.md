@@ -210,6 +210,50 @@ the caller's process group" belongs to `wait`, `waitpid`, `wait3` and
 `wait4` only, and `do_sys_wait()` maps it there.  The Linux emulation's
 `waitid` keeps Linux's rules ([Linux binary emulation](Linux-binary-emulation)).
 
+**Which child is reported first.**  A process's children are on one
+list (`p_children`, a tail queue in `struct proc`): the dead ones at
+its head, **in the order in which they died**, then the others.
+`p_lastdead` points at the last dead child, so a child that dies is
+put after it and one that is collected is taken from the front, in
+constant time however many children there are (`proc_addchild()`,
+`proc_remchild()`, `sys/kern/kern_exit.c`).  A child that a tracer or
+an exiting parent hands back counts as dying when it arrives.  So
+`wait` returns the oldest death first: a parent that starts a new child
+for every one it collects cannot leave an early one uncollected while
+later ones keep exiting.
+
+**When the scan may stop early.**  `p_nstopchild` counts the children
+that `wait` has something to report about: those that are dead
+(`SZOMB`, `SDEAD`) and those that are stopped and not yet reported
+(`SSTOP` with `p_waited` clear).  The rule is stated at its declaration
+in `sys/sys/proc.h`: the count changes with a child's `p_stat`,
+`p_waited` and `p_pptr`, under `proc_lock`, and whoever raises it wakes
+the parent's `p_waitcv`.  `wait` without `WCONTINUED` stops scanning
+when the count is zero.  Continued children (`PS_CONTINUED`) are not
+counted, so `WCONTINUED` always looks at every child.  Some fine
+points follow from the rule:
+
+- a child that starts stopped counts for its tracer, not for the
+  process that forked it;
+- a stopped child that `ptrace(2)` makes reportable again is counted
+  again;
+- the stop that `posix_spawn` uses internally is never reported.
+
+**When the parent is woken.**  A parent sleeping in `wait` is woken
+for every change that gives it something to report, not only for a
+child's exit: a dead child coming back from a tracer that exits
+without collecting it (which also sends the parent its `SIGCHLD`, as a
+collecting tracer would), a child that is continued while `SIGCHLD` is
+ignored or has its default action, and a child stopping at fork, exec
+or exit or stopped again by `ptrace` while another thread of the parent
+is the one in `wait`.
+
+`tests/models/kern/ChildList.run.c` runs every sequence of fork, exit,
+wait, stop, continue and the `ptrace` calls over three processes, and
+checks the list's links and order, `p_lastdead` and the count after
+each call; `tests/lib/libc/sys/t_wait.c` has the cases for order and
+wakeups.
+
 ### Process groups, sessions and signal permission
 
 A process belongs to a **process group**, and a group to a **session**;
