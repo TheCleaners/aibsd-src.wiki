@@ -101,7 +101,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 3. [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)
    [written] — UBC and the buffer cache, `struct buf`, strategy
    routines, physio, nested buffers, vnd as a worked example.
-4. [Disks, partitions and wedges](Disks-partitions-and-wedges) [todo]
+4. [Disks, partitions and wedges](Disks-partitions-and-wedges) [written]
    — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, bufq
    strategies.
 5. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
