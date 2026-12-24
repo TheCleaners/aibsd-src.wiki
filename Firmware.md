@@ -1,4 +1,4 @@
-*Part B7, chapter 5 (The kernel: devices) · previous: [USB](USB) · [contents](Home) · next: [The console](Console-and-display)*
+*Part B7, chapter 5 (The kernel: devices) · previous: [Device tree and ACPI](Device-tree-and-ACPI) · [contents](Home) · next: [The console](Console-and-display)*
 
 # Firmware
 

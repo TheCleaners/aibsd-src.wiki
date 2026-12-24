@@ -137,9 +137,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    matching, attach and detach, Linux's driver model beside it.
 2. [PCI](PCI) [written] — PCI Express, config space, BARs, MSI.
 3. [USB](USB) [written] — enumeration, pipes, resets, xHCI, usbnet.
-4. Device tree and ACPI [todo] — described hardware: FDT drivers and
-   ACPI's namespace.  Pointers: `sys/dev/fdt/`, `sys/dev/acpi/`,
-   `sys/external/bsd/acpica/`.
+4. [Device tree and ACPI](Device-tree-and-ACPI) [written] — described
+   hardware: FDT nodes, providers and attach passes, ACPI's namespace,
+   resources and events, devhandles.
 5. [Firmware](Firmware) [written] — `firmload`, compressed images,
    firmware sets, the Raspberry Pi's VideoCore.
 6. [The console](Console-and-display) [written] — wscons, vcons,

@@ -1,4 +1,4 @@
-*Part B7, chapter 3 (The kernel: devices) · previous: [PCI](PCI) · [contents](Home) · next: [Firmware](Firmware)*
+*Part B7, chapter 3 (The kernel: devices) · previous: [PCI](PCI) · [contents](Home) · next: [Device tree and ACPI](Device-tree-and-ACPI)*
 
 # USB
 
