@@ -1,4 +1,4 @@
-*Part B5, chapter 2 (The kernel: files and storage) · previous: [VFS, vnodes and namei](VFS-vnodes-and-namei) · [contents](Home) · next: [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)*
+*Part B5, chapter 2 (The kernel: files and storage) · previous: [VFS, vnodes and namei](VFS-vnodes-and-namei) · [contents](Home) · next: [Pipes, FIFOs and event notification](Pipes-FIFOs-and-event-notification)*
 
 # Files, descriptors and device nodes
 
@@ -492,6 +492,9 @@ the knote.  Two rules matter:
   every level-triggered knote by calling `f_event(kn, 0)` again, in
   thread context.  A notification can therefore be an over-approximation
   — "something may have changed" — as long as the re-check is exact.
+
+The knote's life, its locks and the scan are in
+[Pipes, FIFOs and event notification](Pipes-FIFOs-and-event-notification#kqueue).
 
 ### epoll (Linux)
 

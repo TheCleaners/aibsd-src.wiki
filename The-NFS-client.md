@@ -1,4 +1,4 @@
-*Part B5, chapter 7 (The kernel: files and storage) · previous: [tmpfs](tmpfs) · [contents](Home) · next: [vnd, cgd and fss](Disk-pseudo-devices)*
+*Part B5, chapter 8 (The kernel: files and storage) · previous: [tmpfs](tmpfs) · [contents](Home) · next: [vnd, cgd and fss](Disk-pseudo-devices)*
 
 # The NFS client
 

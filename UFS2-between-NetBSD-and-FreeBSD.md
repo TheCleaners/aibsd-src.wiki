@@ -1,4 +1,4 @@
-*Part B5, chapter 5 (The kernel: files and storage) · previous: [Disks, partitions and wedges](Disks-partitions-and-wedges) · [contents](Home) · next: [tmpfs](tmpfs)*
+*Part B5, chapter 6 (The kernel: files and storage) · previous: [Disks, partitions and wedges](Disks-partitions-and-wedges) · [contents](Home) · next: [tmpfs](tmpfs)*
 
 # UFS2 between NetBSD and FreeBSD
 

@@ -1,4 +1,4 @@
-*Part B5, chapter 3 (The kernel: files and storage) · previous: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes) · [contents](Home) · next: [Disks, partitions and wedges](Disks-partitions-and-wedges)*
+*Part B5, chapter 4 (The kernel: files and storage) · previous: [Pipes, FIFOs and event notification](Pipes-FIFOs-and-event-notification) · [contents](Home) · next: [Disks, partitions and wedges](Disks-partitions-and-wedges)*
 
 # Block I/O: the page cache, the buffer cache and struct buf
 

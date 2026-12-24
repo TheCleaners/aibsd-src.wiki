@@ -104,22 +104,25 @@ only).  The project's plans are kept apart, under [Project](#project).
 2. [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)
    [written] — `struct file`, descriptors, the cdevsw and bdevsw,
    cloning devices, select, poll and kqueue.
-3. [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)
+3. [Pipes, FIFOs and event notification](Pipes-FIFOs-and-event-notification)
+   [written] — pipe buffers and locks, FIFOs on local sockets, select
+   and poll, kqueue's knotes and filters, epoll on kqueue.
+4. [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)
    [written] — UBC and the buffer cache, `struct buf`, strategy
    routines, physio, nested buffers, vnd as a worked example.
-4. [Disks, partitions and wedges](Disks-partitions-and-wedges) [written]
+5. [Disks, partitions and wedges](Disks-partitions-and-wedges) [written]
    — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, bufq
    strategies.
-5. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
+6. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
    [partial] — the `fs_flags` bits that diverged; FFS's allocation,
    WAPBL and soft dependencies are still to come.
-6. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
+7. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
    objects.
-7. [The NFS client](The-NFS-client) [written] — mounts and transfer
+8. [The NFS client](The-NFS-client) [written] — mounts and transfer
    sizes, the nfsnode, attribute and access caches, close-to-open
    consistency, names and directories, `nfsiod`, unstable writes and
    the write verifier, the kernel lock.
-8. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
+9. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
    files, encrypted disks, snapshots.
 
 ### B6. Networking
