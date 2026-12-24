@@ -108,9 +108,10 @@ only).  The project's plans are kept apart, under [Project](#project).
    WAPBL and soft dependencies are still to come.
 6. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
    objects.
-7. [The NFS client](The-NFS-client) [stub] — `nfsiod` and
-   asynchronous I/O, unstable writes and commits, read faults under
-   the read lock, the kernel lock and the work to remove it.
+7. [The NFS client](The-NFS-client) [written] — mounts and transfer
+   sizes, the nfsnode, attribute and access caches, close-to-open
+   consistency, names and directories, `nfsiod`, unstable writes and
+   the write verifier, the kernel lock.
 8. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
    files, encrypted disks, snapshots.
 

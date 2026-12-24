@@ -2,16 +2,139 @@
 
 # The NFS client
 
-*Status: stub — verified facts and source pointers, to be written
-out into a full chapter.*
+NetBSD's NFS client speaks NFSv2 and NFSv3 (`sys/nfs/`).  A file on an
+NFS mount is a vnode like any other: its data lives in the page cache,
+its I/O goes through the buffer and strategy interfaces of
+[Block I/O and caches](Block-I-O-and-caches), and every operation the
+server must see becomes a [kernel RPC](Kernel-RPC).  The client's work
+is mostly caching: of attributes, of permissions, of names and of
+data, each with its own rule for when to ask the server again.
 
-NetBSD's NFS client speaks NFSv2 and NFSv3.  Its file data lives in
-the page cache like any file system's, its I/O runs through the
-buffer and strategy interfaces of
-[Block I/O and caches](Block-I-O-and-caches), and each read or write
-on the wire is a [kernel RPC](Kernel-RPC).
+## The mount
 
-## Facts
+`mount_nfs(8)` fills a `struct nfs_args` and `nfs_mount()` builds the
+`struct nfsmount` (`sys/nfs/nfsmount.h`) for it: the server's socket
+and transport state (the RPC side is in [Kernel RPC](Kernel-RPC)),
+the root file handle, the version, and the transfer sizes.
+
+| Setting | Default | Option |
+|---|---|---|
+| version | NFSv3, NFSv2 if the server lacks it | `-2`, `-3` |
+| transport | TCP | `-u` (UDP) |
+| read and write size | 8 KiB (`NFS_RSIZE`, `NFS_WSIZE`), at most 64 KiB (`MAXBSIZE`) | `-r`, `-w` |
+| readdir size | 8 KiB | `-I` |
+| read-ahead | 2 blocks (`NFS_DEFRAHEAD`) | `-a` |
+| hard or soft | hard: retry for ever | `-s` (soft, `-x` retries) |
+| interruptible | no | `-i` |
+| attribute cache | on | `-A` (off) |
+| READDIRPLUS | off | `-l` |
+
+For NFSv3, the first operation on the mount fetches FSINFO
+(`nfs_fsinfo()`), and the read and write sizes are lowered to the
+server's maximum and, unless set by hand, to its preferred size.  A
+hard mount retries a request until the server answers; a soft one
+fails the call after its retransmissions run out; an interruptible one lets a
+signal end the wait with `EINTR`.
+
+## The nfsnode
+
+Each file the client has seen has a `struct nfsnode`
+(`sys/nfs/nfsnode.h`) as its vnode's private data, found through the
+vnode cache keyed by the **file handle** (`nfs_nget1()`, `vcache_get()`
+with the handle as key).  A handle is the server's opaque name for the
+file, valid until the file is removed (then the server answers
+`ESTALE`).  The node holds:
+
+- `n_fhp` / `n_fh`: the handle (small ones inline);
+- `n_vattr`, `n_attrstamp`: the cached attributes and when they were
+  loaded;
+- `n_size`, `n_mtime`: the size the client works with and the
+  modification time its cached data belongs to;
+- `n_accstamp`, `n_accuid`, `n_accmode`, `n_accerror`: the access
+  cache;
+- `n_rcred`, `n_wcred`: credentials for I/O on behalf of the file
+  (below);
+- `n_flag`: `NMODIFIED` (data written here, not yet known to the
+  server's attributes), `NWRITEERR` (an asynchronous write failed),
+  `NREMOVED`, `NUSEOPENCRED`, and others;
+- per type: for regular files the commit range and the silly-rename
+  record; for directories the readdir cookie verifier, the directory
+  cache and the name-cache timestamp `n_nctime`.
+
+## Attributes and close-to-open consistency
+
+Attributes come back with almost every NFSv3 reply (post-operation
+attributes) and are loaded into the node (`nfs_loadattrcache()`).
+`nfs_getattrcache()` serves them from the node while they are fresh;
+**fresh** means younger than `nfs_attrtimeo()`:
+
+- 0 on a mount without the attribute cache (`-A`);
+- 5 seconds (`NFS_MINATTRTIMO`) while the file has local
+  modifications (`NMODIFIED`);
+- otherwise a tenth of the time since the file was last modified,
+  between 5 and 60 seconds (`NFS_MAXATTRTIMO`): a file that has not
+  changed for ten minutes is trusted for a minute.
+
+Cached data is trusted as long as the file's modification time is the
+one the data belongs to.  The client checks it at the points where
+POSIX programs expect to see others' changes, the **close-to-open**
+rule:
+
+- `nfs_open()` calls `nfs_flushstalebuf()`: it fetches the attributes
+  and, if the modification time differs from `n_mtime`, throws away
+  the file's cached pages (and for a directory its directory cache).
+- `nfs_close()` writes back modified data before it returns (for
+  NFSv3, `nfs_flush()` with a COMMIT), invalidates the attributes, and
+  returns any error an asynchronous write left in `NWRITEERR`.
+- `nfs_bioread()` does the same check before a read, with cached
+  attributes, so a reader notices a change within the attribute
+  timeout.
+
+So a client that opens a file after another client closed it sees the
+other's data; two clients with the file open at once see each other's
+changes only within the attribute timeout, and writes may interleave
+by page.
+
+## Permissions: the access cache
+
+The server decides permissions.  For NFSv3, `nfs_access()` sends an
+ACCESS call for the mode bits asked and keeps the answer in the node
+for one user at a time, for the attribute timeout.  For the same user,
+a granted mode answers requests for any subset of it, and a refusal
+answers requests for any superset.
+For NFSv2 the client checks the cached attributes itself.  How the
+client sends credentials, and why servers map root, is under
+[Credentials](#credentials-on-buffers-and-where-they-went).
+
+## Names and directories
+
+**Lookups** go through the system [name cache](VFS-vnodes-and-namei),
+positive and negative entries alike, but an entry is used only if the
+directory's modification time still equals `n_nctime`, the time
+recorded when the entries were made (`nfs_lookup()`).  A different
+time purges the directory's children from the cache and asks the
+server (LOOKUP).
+
+**Reading a directory** uses READDIR, or READDIRPLUS with `-l`, which
+returns attributes and handles with the names and fills the caches
+ahead.  The server's position in a directory is a 64-bit **cookie**
+and, for NFSv3, a cookie verifier the client sends back with it; the
+client keeps the cookies it hands out as directory offsets in a
+per-directory cache (`n_dircache`), so that an offset given back to it
+(`seekdir`, a later `getdents`) finds its block and entry again.  With
+`-X` the cache also translates the server's 64-bit cookies to 32-bit
+offsets for programs that cannot take larger ones (`n_dirgens`).  A
+directory whose modification time changes has its cache dropped.
+
+**Removing an open file.**  NFS has no notion of an open file: a
+REMOVE on the server frees it at once, and the client's open
+descriptors would then get `ESTALE`.  So `nfs_remove()` and
+`nfs_rename()`, when the target vnode is still in use, rename it to
+`.nfsAxxxx4.4` instead (`nfs_sillyrename()`, the four `x` being the
+caller's PID in hex), and `nfs_inactive()` removes that name, from a
+work queue, when the last reference goes.
+
+## Reading and writing
 
 - **The strategy routine is the network.**  `nfs_bmap()` maps a block
   to the file's own vnode, so genfs sends its nested buffers to
@@ -31,8 +154,16 @@ on the wire is a [kernel RPC](Kernel-RPC).
   that check exists, and how it outlived its reason, is the
   [case study below](#case-study-raw-buffers-credentials-and-an-invariant-that-outlived-its-reason).
 - **Writes are unstable, then committed.**  NFSv3 writes go out
-  UNSTABLE; their pages are write-protected and marked
-  `PG_NEEDCOMMIT` until a COMMIT makes them stable on the server.
+  UNSTABLE: the server may keep them in memory.  Their pages are
+  write-protected and marked `PG_NEEDCOMMIT`, and the node records the
+  range to commit; a COMMIT (from `nfs_flush()`, at close or `fsync`)
+  makes them stable.
+- **The write verifier detects a server reboot.**  Every WRITE and
+  COMMIT reply carries the server's write verifier, which changes when
+  the server restarts.  The mount keeps the last one (`nm_writeverf`);
+  a different one means uncommitted data may be lost, so
+  `nfs_clearcommit()` clears `PG_NEEDCOMMIT` on every page of the
+  mount and the data is written again.
 - **Read faults under the read lock (aiBSD).**  A read fault arrives
   with the object only read-locked; `nfs_getpages()` serves it from
   that lookup when every page found is already marked `PG_RDONLY`
@@ -40,27 +171,48 @@ on the wire is a [kernel RPC](Kernel-RPC).
   faults do not serialize on the object's write lock.  Write faults
   and unmarked pages take the I/O path under the write lock.  The
   rule this rests on is in [UVM internals](UVM-internals).
-- **The kernel lock.**  NFS mounts lack `IMNT_MPSAFE`, so every vnode
-  operation on them runs under the
-  [kernel lock](Locks-and-synchronization#the-kernel-lock).  Removing
-  it is core change 88 in the [Backlog](Backlog#netbsd-core-changes)
-  and part of the [Roadmap's](Roadmap#storage-and-networking-gaps)
-  kernel-lock work; NFSv4 and pNFS come with the distributed storage
-  track (K17, [phase 4](Roadmap#phase-4--depth)).
-- **"Now" versus a given time in SETATTR.**  NFSv3's SETATTR sets each
-  time either to a value the client sends (`SET_TO_CLIENT_TIME`) or to
-  the server's current time (`SET_TO_SERVER_TIME`), and servers, as
-  local file systems do, let anyone with write permission set the
-  current time but only the owner a given one.  The client chooses by
-  what the caller asked for: `utimes(path, NULL)` and the like arrive
-  with `VA_UTIMES_NULL` set, and only then is the server's time asked
-  for (`nfsm_v3attrbuild`, `sys/nfs/nfsm_subs.h`); a given time is sent
-  as given, even one in the current second.  (Comparing the time with
-  the client's clock instead fails for a writer who is not the owner
-  whenever a new second begins in between.)  `tests/fs/vfs/t_unpriv.c`
-  has the cases (`times_given`).
-- `sys/fs/nfs/` holds a second, newer NFS implementation from FreeBSD
-  that no kernel configuration or module builds.
+
+## Locks and events
+
+**Advisory locks** (`fcntl(F_SETLK)`, `flock`) are handled by
+`nfs_advlock()` with the local lock code, `lf_advlock()`: they hold
+between processes of the same client only.  NetBSD has no NLM or
+NFSv4 locking in the kernel.
+
+**kqueue** on NFS files (`sys/nfs/nfs_kq.c`) cannot be told about
+changes by the server; a kernel thread, started with the first watched
+vnode, polls the watched files every `NFS_MINATTRTIMO/2` seconds
+through `VOP_GETATTR()` (which goes to the server only when the cached
+attributes are stale) and posts `NOTE_WRITE`, `NOTE_EXTEND`,
+`NOTE_ATTRIB` or `NOTE_LINK` for changes in modification time, size,
+change time or link count.
+
+## The kernel lock
+
+NFS mounts lack `IMNT_MPSAFE`, so every vnode operation on them runs
+under the [kernel lock](Locks-and-synchronization#the-kernel-lock).
+Removing it is core change 88 in the [Backlog](Backlog#netbsd-core-changes)
+and part of the [Roadmap's](Roadmap#storage-and-networking-gaps)
+kernel-lock work; NFSv4 and pNFS come with the distributed storage
+track (K17, [phase 4](Roadmap#phase-4--depth)).
+
+`sys/fs/nfs/` holds a second, newer NFS implementation from FreeBSD
+that no kernel configuration or module builds.
+
+## Rules
+
+1. Trust cached data only as long as the modification time it belongs
+   to; check it at open and before reads, and write everything back at
+   close.
+2. Attributes from a reply always go into the node; a reply's
+   attributes are fresher than any cached ones.
+3. Unstable writes are not done until a COMMIT under the same write
+   verifier; a changed verifier means write again.
+4. A file in use is never removed on the server; it is renamed and
+   removed at last release.
+5. The server decides permissions; the client's checks are a cache of
+   its answers.
+6. Credentials for I/O come from the nfsnode, never from the buffer.
 
 ## Case study: raw buffers, credentials, and an invariant that outlived its reason
 
@@ -239,11 +391,17 @@ same name, so that a change on either side meets it.
 
 ## Source pointers
 
+- `sys/nfs/nfs_vfsops.c` (`nfs_mount`, `nfs_fsinfo`), `nfsmount.h`,
+  `nfs_node.c` (`nfs_nget1`, `nfs_inactive`), `nfsnode.h`
+- `sys/nfs/nfs_clntsubs.c` (`nfs_loadattrcache`, `nfs_getattrcache`,
+  `nfs_attrtimeo`), `nfs_subs.c` (`nfs_clearcommit`)
+- `sys/nfs/nfs_vnops.c` (`nfs_open`, `nfs_close`, `nfs_access`,
+  `nfs_lookup`, `nfs_readdirrpc`, `nfs_remove`, `nfs_sillyrename`,
+  `nfs_bmap`, `nfs_strategy`, `nfs_flush`, `nfs_advlock`)
 - `sys/nfs/nfs_bio.c` (`nfs_bioread`, `nfs_write`, `nfs_asyncio`,
-  `nfs_doio`, `nfs_doio_phys`, `nfs_getpages`), `nfs_vnops.c` (`nfs_bmap`,
-  `nfs_strategy`, `nfs_flush`), `nfs_iod.c` (`nfssvc_iod`,
-  `nfs_set_niothreads`), `nfs_vfsops.c`, `nfs_node.c`,
-  `nfs_clntsocket.c` (`nfs_request`), `nfsnode.h`
+  `nfs_doio`, `nfs_doio_phys`, `nfs_getpages`, `nfs_flushstalebuf`),
+  `nfs_iod.c` (`nfssvc_iod`, `nfs_set_niothreads`), `nfs_kq.c`,
+  `nfs_clntsocket.c` (`nfs_request`)
 - `sys/kern/kern_physio.c`, `sys/dev/vnd.c` (`vndthread`,
   `handle_with_strategy`, `vndiodone`), `sys/kern/vfs_bio.c`
   (`nestiobuf_setup`, `nestiobuf_iodone`)
