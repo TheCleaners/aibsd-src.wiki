@@ -140,6 +140,11 @@ Two changes in GCC's code generation are answered in the makefiles:
   in their casts: base is compiled with `-Wcast-qual -Wsystem-headers`,
   and the headers as released warn under them.
 
+On amd64 the userland can be built for a higher x86-64 level
+(`X86_64_LEVEL`); what x86-64-v3 changes in the generated code, and
+where it pays, is in
+[Building](Building#x86-64-v3-what-it-is-and-when-it-pays).
+
 The C++ library follows the standard's newer parts as upstream ships
 them: the `std` and `std.compat` modules are installed with
 `libstdc++.modules.json`, by which build tools find them;

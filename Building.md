@@ -179,6 +179,75 @@ loaders and the rump kernels -- and the 32-bit libraries stay at the
 baseline: a kernel that starts on any processor can still say what is
 wrong with a userland that does not.
 
+### x86-64-v3: what it is, and when it pays
+
+The psABI levels group instructions by processor generation.
+**x86-64-v3** is what processors since about 2013–2015 have: AVX and
+AVX2 (256-bit vector registers, `ymm`), FMA3 (fused multiply-add),
+BMI1 and BMI2, `lzcnt`, `movbe`, F16C, and everything of v2 (SSE3,
+SSSE3, SSE4.1, SSE4.2, `popcnt`, `cmpxchg16b`).  A program built for
+it dies with `SIGILL` on an older processor.
+
+To build a v3 userland, set it in `mk.conf` or on the command line,
+in a clean object directory (objects are not rebuilt when the level
+changes):
+
+```sh
+./build.sh -V X86_64_LEVEL=3 -m amd64 -O $OBJ -T $TOOLS distribution
+```
+
+**Measured.**  Baseline programs against v3 programs, median change in
+time, on a recent desktop processor; every combination of a baseline or
+v3 kernel with baseline or v3 programs, two boots each, two runs per
+boot:
+
+| Change | Benchmarks |
+|---|---|
+| much faster | `fma` −98 %, `floor` −75 %, bit counting −52 %, matrix multiply −47 %, `sinf` −33 %, `snprintf` with `%g` −24 % |
+| somewhat faster | `cbrt` −11 %, a SHA-256 tool −10 %, n-body −7 %, zstd −7 %, `pow` −7 %, gzip −4 % |
+| within about 2 % | GCC and clang compiling, xz, bzip2, sort, awk, grep, tar extraction; OpenSSL, which picks its code paths at run time anyway |
+| slower | sqlite +7 %, `log` +10 %; the causes are not known yet |
+
+**Why the big wins are big**: they come from single instructions that
+replace a library call or a long sequence, as the generated code shows:
+
+- **`fma`**: at the baseline, `fma()` in libm is a software emulation
+  that changes the rounding mode, splits its operands and calls
+  further helpers, since the hardware has no fused operation.  With
+  v3 the compiler turns the call into one `vfmadd` instruction.
+- **`floor`** (and `ceil`, `trunc`, `rint`, `nearbyint`): `roundsd` is SSE4.1, so
+  at the baseline these are calls into libm, which rounds by
+  manipulating the bits; with v3 the call becomes one `vroundsd`.
+- **Bit counting**: `__builtin_popcount` is one `popcnt` with v3; at
+  the baseline GCC calls a libgcc helper and clang expands a sequence
+  of shifts and masks.
+- **Matrix multiply**: the vectoriser works on four doubles per
+  instruction in `ymm` registers instead of two, and multiply and add
+  are one instruction.
+- **`sinf`** and other CORE-MATH float functions are written around
+  fused multiply-adds; at the baseline each is a call to `fmaf()`, and
+  rounding helpers such as `roundeven()` are calls too.  The functions
+  that gain most are already chosen at load time even on a baseline
+  system: libm builds them twice and an indirect function picks the v3
+  copy on a processor that has it (`lib/libm/arch/x86_64/core_math_fma.c`).
+  A v3 userland gives the rest the same instructions.
+
+libm itself is compiled with `-ffp-contract=off` at every level: the
+compiler may use FMA where the source calls `fma()`, never by fusing
+a multiplication and an addition the source wrote separately
+([Compiler hazards](Compiler-hazards-in-numerical-code)).  Programs get
+such contraction by default on v3 (GCC across statements in GNU C
+modes, clang within an expression), which can change results in the
+last bit.
+
+**The kernel gains nothing.**  A kernel built for v3 showed no
+difference beyond noise in any system call, pipe, socket, fork, file
+or application test.  The kernel is compiled without SSE and AVX
+registers (`-mno-sse -mno-avx`), so the level could change only a few
+integer instructions (BMI, `popcnt`, `movbe`).  The rule is
+therefore one baseline kernel that starts on every amd64 processor,
+with v3 for the programs where the hardware allows.
+
 ## Known noise
 
 `ld: bootx64.efi.so.tmp: error: PHDR segment not covered by LOAD
