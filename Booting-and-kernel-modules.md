@@ -140,6 +140,32 @@ owner.  The rule: a module's name, its device-switch names and its
 global symbols must not collide with another module's, unless the two
 are meant to be alternatives and never loaded together.
 
+## Loading a module, step by step
+
+Loading, unloading and autoconfiguration exclude each other under
+`kernconfig_lock`; its holder may take it again, since a module's
+initialisation may load another module (`kern_module.c`).
+`module_do_load()` looks for the module among the disabled built-in
+ones, then among those the boot loader brought, then in the file
+system; reads and maps the object; checks version, name and class;
+loads the modules it requires, by recursion, with a list of pending
+names to detect circles; binds symbols; merges properties; creates its
+sysctl nodes and event counters; calls `MODULE_CMD_INIT`; and puts it
+on the active list with a reference on each module it requires.
+
+**Two stages of linking** (`subr_kobj.c`).  `kobj_load()` maps the
+sections and resolves the references within the module;
+`kobj_affix()` resolves those to the kernel and to other modules, adds
+the symbols to ksyms, and only then makes text executable and
+read-only.  The required modules are loaded between the two, since
+their symbols must exist first.
+
+**Unloading asks the module**: `MODULE_CMD_FINI` may refuse.
+Autoloaded modules that have been idle for a while are asked by a
+thread with `MODULE_CMD_AUTOUNLOAD`; a module that answers `ENOTTY`, as
+one that does not know the command does, stays loaded unless
+`kern.module.autounload_unsafe` is set.
+
 ## Settings for modules: properties
 
 `MODULE_CMD_INIT` receives a proplib dictionary (`void *arg`), or

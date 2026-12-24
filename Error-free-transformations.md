@@ -1,4 +1,4 @@
-*Part C, chapter 8 (Userland foundations) · previous: [Rounding modes and exceptions](Rounding-modes-and-exceptions) · [contents](Home) · next: [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)*
+*Part C, chapter 10 (Userland foundations) · previous: [Rounding modes and exceptions](Rounding-modes-and-exceptions) · [contents](Home) · next: [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)*
 
 # Error-free transformations and double-word arithmetic
 

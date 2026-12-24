@@ -1,4 +1,4 @@
-*Part B8, chapter 7 (The kernel: the user boundary) · previous: [Linux binary emulation](Linux-binary-emulation) · [contents](Home) · next: [The boot loader](The-boot-loader)*
+*Part B8, chapter 8 (The kernel: the user boundary) · previous: [Linux binary emulation](Linux-binary-emulation) · [contents](Home) · next: [The boot loader](The-boot-loader)*
 
 # Security: kauth and secmodel
 

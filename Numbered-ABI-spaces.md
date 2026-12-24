@@ -1,4 +1,4 @@
-*Part B8, chapter 1 (The kernel: the user boundary) · previous: [Random numbers](Random-numbers) · [contents](Home) · next: [exec and ELF loading](exec-and-ELF-loading)*
+*Part B8, chapter 1 (The kernel: the user boundary) · previous: [Random numbers](Random-numbers) · [contents](Home) · next: [System-call arguments and translation layers](System-call-arguments-and-translation)*
 
 # Numbered ABI spaces: system calls, sysconf names, library versions
 

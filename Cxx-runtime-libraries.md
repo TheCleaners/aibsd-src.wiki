@@ -1,4 +1,4 @@
-*Part C, chapter 4 (Userland foundations) · previous: [The dynamic linker](The-dynamic-linker) · [contents](Home) · next: [32-bit libraries on amd64](32-bit-libraries-on-amd64)*
+*Part C, chapter 6 (Userland foundations) · previous: [The dynamic linker](The-dynamic-linker) · [contents](Home) · next: [32-bit libraries on amd64](32-bit-libraries-on-amd64)*
 
 # C++ runtime libraries on ELF
 

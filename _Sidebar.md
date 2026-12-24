@@ -51,6 +51,7 @@
 - [B7 Power management](Power-management)
 - [B7 Random numbers](Random-numbers)
 - [B8 System calls, ABIs](Numbered-ABI-spaces)
+- [B8 Syscall arguments](System-call-arguments-and-translation)
 - [B8 exec, ELF loading](exec-and-ELF-loading)
 - [B8 Auxiliary vector](The-auxiliary-vector-and-CPU-features)
 - [B8 Signals, unwinding](Signals-and-stack-unwinding)
@@ -66,6 +67,8 @@
 **C. Userland foundations**
 - [Locales in libc](Locales-in-libc)
 - [Userland atomics](Atomic-operations-in-userland)
+- [libpthread](Threads-in-user-space-libpthread)
+- [stdio, malloc](stdio-and-malloc-in-libc)
 - [Dynamic linker](The-dynamic-linker)
 - [C++ runtimes](Cxx-runtime-libraries)
 - [32-bit libraries](32-bit-libraries-on-amd64)

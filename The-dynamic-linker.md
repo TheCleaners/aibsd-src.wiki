@@ -1,4 +1,4 @@
-*Part C, chapter 3 (Userland foundations) · previous: [Atomic operations in userland](Atomic-operations-in-userland) · [contents](Home) · next: [C++ runtime libraries](Cxx-runtime-libraries)*
+*Part C, chapter 5 (Userland foundations) · previous: [stdio and malloc in libc](stdio-and-malloc-in-libc) · [contents](Home) · next: [C++ runtime libraries](Cxx-runtime-libraries)*
 
 # The dynamic linker
 
@@ -6,8 +6,9 @@ A dynamically linked program is not complete when the kernel starts
 it.  Its calls into libc are unresolved, its pointers to library data
 are placeholders, and the libraries themselves are not yet in memory.
 The dynamic linker, `ld.elf_so` (`libexec/ld.elf_so`; programs name
-`/usr/libexec/ld.elf_so` as their interpreter, and a copy in
-`/libexec` serves the dynamically linked root programs), finishes the link at run time: it maps the libraries, applies their
+`/usr/libexec/ld.elf_so` as their interpreter when GCC linked them
+and `/libexec/ld.elf_so` when clang did; the copy in `/libexec` also
+serves the dynamically linked root programs), finishes the link at run time: it maps the libraries, applies their
 relocations, runs their constructors, and only then lets the program's
 own startup code run.
 
@@ -207,6 +208,11 @@ Symbol versions narrow a lookup: a reference that carries a version
 binds only to a definition of that version (`symver.c`).  An undefined
 weak reference that finds nothing resolves to address zero.
 
+**The GNU hash table** has a Bloom filter in front of it: most
+libraries are ruled out by reading one word.  The division by the
+number of buckets is a multiplication prepared at load
+(`fast_remainder32`, `symbol.c`).
+
 ## Relocations
 
 Each object's relocation table says which words to fill in and how.
@@ -263,6 +269,40 @@ amd64 it links integer versions of the string functions instead of
 libc's SSE2 ones ([String functions in libc](String-functions-in-libc#amd64-the-sse2-versions-aibsd)).
 `tests/libexec/ld.elf_so/t_lazy_args.c` checks that six integer and
 eight double arguments of a first call arrive.
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: what ld.elf_so keeps (What keeps an object loaded). Children: none.
+  %% read: libexec/ld.elf_so/arch/x86_64/rtld_start.S _rtld_bind_start, mdreloc.c _rtld_bind, rtld.c, symbol.c
+  participant C as caller
+  participant P as PLT
+  participant G as GOT slot
+  participant B as _rtld_bind_start
+  participant R as _rtld_bind
+  participant F as function
+  C->>P: call foo@plt
+  P->>G: jump through the slot
+  G-->>P: still points back into the PLT
+  P->>P: push the index, push GOT[1] (the Obj_Entry)
+  P->>B: jump through GOT[2]
+  B->>B: save flags and integer registers
+  B->>R: _rtld_bind(obj, reloff)
+  R->>R: _rtld_shared_enter
+  R->>R: _rtld_find_plt_symdef
+  R->>G: store the function's address
+  R->>R: _rtld_shared_exit
+  R-->>B: the address
+  B->>B: put it on the stack, restore registers
+  B->>F: ret, with the caller's arguments and return address
+  F-->>C: return
+  C->>F: later calls: the PLT jumps through the slot directly
+```
+
+*Level 3 ([diagrams](Diagrams)).  What happens on the first call
+through a PLT entry (x86_64)?*  The binder is entered by a jump and left
+by a `ret` into the function, so the function sees the stack as if it
+had been called directly.  Two threads may bind the same slot at once
+under the shared lock; both store the same value.
 
 `LD_BIND_NOW` in the environment, or an object linked with
 `-z now` (`DF_1_NOW` in `DT_FLAGS_1`), binds every slot at load time
@@ -464,6 +504,108 @@ The tests are in `tests/libexec/ld.elf_so/t_dlclose_atexit.c`: an
 handle, which gets its argument (`dlclose_cxa_atexit_arg`).  The
 helper object is `tests/libexec/ld.elf_so/helper_atexit_dso`.
 
+## What keeps an object loaded
+
+Two counts: `refcount` counts the references from every graph of
+`dlopen`ed objects an object belongs to, `dl_refcount` only the `dlopen`
+calls on the object itself.  `dagmembers` lists what a library opened
+with `dlopen` brought with it, and `dldags` the reverse.  `dlclosing`,
+`neededrefcount` and `initfinilock` keep an object without references
+from being unmapped while a thread still works on it.
+
+```mermaid
+classDiagram
+  %% level: 2. Parent: the level 1 map (to come). Children: the life of a loaded object, the first call through a PLT entry (below).
+  %% read: libexec/ld.elf_so/rtld.h Obj_Entry, Needed_Entry, Objlist_Entry; rtld.c _rtld_mutex, _rtld_waiter_shared, _rtld_waiter_exclusive; sys/sys/tls.h struct tls_tcb
+  class Obj_Entry {
+    next
+    refcount
+    dl_refcount
+    relocstate
+    dlclosing
+    neededrefcount
+    initfinilock
+    tlsindex
+    tlsoffset
+  }
+  class Needed_Entry {
+    name
+    obj
+    next
+  }
+  class Objlist_Entry {
+    obj
+    link
+  }
+  class tls_tcb {
+    tcb_dtv
+    tcb_pthread
+  }
+  class rtld_lock {
+    _rtld_mutex
+    _rtld_waiter_shared
+    _rtld_waiter_exclusive
+  }
+  Obj_Entry --> Obj_Entry : next, from _rtld_objlist
+  Obj_Entry --> Needed_Entry : needed
+  Needed_Entry --> Obj_Entry : obj, once loaded
+  Obj_Entry --> Objlist_Entry : dagmembers, dldags
+  Objlist_Entry --> Obj_Entry : obj
+  tls_tcb ..> Obj_Entry : tcb_dtv is indexed by tlsindex
+  rtld_lock ..> Obj_Entry : guards every field
+```
+
+*Level 2 ([diagrams](Diagrams)).  What does ld.elf_so keep about the
+loaded objects?*  `rtld_lock` stands for three variables, not a
+structure.
+
+```mermaid
+stateDiagram-v2
+  %% level: 3. Parent: what ld.elf_so keeps (above). Children: none.
+  %% code: libexec/ld.elf_so/rtld.h relocstate OBJRELOC_
+  %% read: rtld.c load.c reloc.c; every edge is made with the exclusive lock held
+  state "OBJRELOC_NOTYET" as NOTYET
+  state "OBJRELOC_READY" as READY
+  state "OBJRELOC_DONE" as DONE
+  state "OBJRELOC_FAILED" as FAILED
+  state "init_called" as INIT
+  state "refcount 0, dlclosing > 0" as CLOSING
+  state "refcount 0, dlclosing 0" as GARBAGE
+  [*] --> NOTYET: #95;rtld_load_object
+  NOTYET --> READY: #95;rtld_init_dag, dependencies are loaded
+  READY --> DONE: #95;rtld_relocate_objects
+  READY --> FAILED: #95;rtld_relocate_objects
+  DONE --> INIT: #95;rtld_call_init_functions, lock dropped around each call
+  INIT --> INIT: dlopen, dlclose with references left
+  INIT --> CLOSING: #95;rtld_unload_object, last reference
+  CLOSING --> GARBAGE: finalizers done, lock dropped around each call
+  FAILED --> GARBAGE: #95;rtld_unload_object, no finalizers
+  GARBAGE --> [*]: munmap, once neededrefcount and initfinilock are 0
+```
+
+*Level 3 ([diagrams](Diagrams)).  What is the life of a loaded object,
+and what keeps it mapped?*  `dlclosing` protects the object while the
+lock is dropped for its finalizers.  A thread that finds an object with
+`refcount` 0 waits in `_rtld_wait_for_fini()` until it has gone, and
+then loads it afresh: there is no way back from `CLOSING`.
+
+## Thread-local storage
+
+Each object with TLS gets an index and, if it is loaded at start, an
+offset in the *static* block that every thread has (`tls.c`).  Variant
+II (x86, sparc and others) puts the block below the thread pointer,
+variant I (Arm, RISC-V, PowerPC, MIPS and others) above the control
+block; ports that define `__HAVE___LWP_SETTCB` bias the pointer.
+
+Beside it stands the **DTV**: an array of block pointers by index, with
+a generation in slot 0 and its size in slot -1.  `__tls_get_addr` takes
+no lock if the entry is there.  Otherwise `_rtld_tls_get_addr` takes
+the exclusive lock, replaces an outdated DTV, and allocates the
+module's block on first use.  A library opened later may use the static
+block only if it fits in what was reserved and has no initial data,
+since the other threads' blocks exist already.  ld.elf_so allocates
+with its own `xmalloc.c`: it cannot call the program's `malloc`.
+
 ## Threads and the loader's lock
 
 The dynamic linker's state (the object list, reference counts, the
@@ -481,7 +623,20 @@ symbol tables it searches) is guarded by one lock of its own, in
   while it is held, so a signal handler cannot reenter the linker on
   the same thread.
 - A waiter records its LWP id in a waiter slot and parks on the lock
-  word; whoever releases the lock unparks it.  A thread that asks for
+  word; whoever releases the lock unparks it.  There are two single
+  slots, `_rtld_waiter_shared` and `_rtld_waiter_exclusive`, not
+  queues: a waiter swaps its id in and keeps the id it displaced on its
+  stack, and when it wakes it unparks that thread, so the queue is a
+  chain through the waiters' stacks.  After entering a slot it looks at
+  the lock again before parking, and the releaser stores first and
+  reads the slots afterwards, with a full barrier on both sides.  New
+  readers may enter while a writer waits; only a reader that has
+  already queued defers to it.
+- `_rtld_shared_exit()` does nothing while the lock is held
+  exclusively: a lookup inside `dlopen` counts as part of it
+  (`_rtld_mutex_may_recurse`).  An IFUNC resolver is program code, so
+  the shared lock is dropped around it (`_rtld_resolve_ifunc()`), as
+  the exclusive one is around constructors.  A thread that asks for
   the lock it already holds exclusively is stopped with "dead lock
   detected" rather than left asleep.
 

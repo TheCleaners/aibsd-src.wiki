@@ -1,4 +1,4 @@
-*Part C, chapter 14 (Userland foundations) · previous: [Software binary128](Software-binary128) · [contents](Home) · next: [Testing numerical code](Testing-numerical-code)*
+*Part C, chapter 16 (Userland foundations) · previous: [Software binary128](Software-binary128) · [contents](Home) · next: [Testing numerical code](Testing-numerical-code)*
 
 # Bit operations in libc and libm
 

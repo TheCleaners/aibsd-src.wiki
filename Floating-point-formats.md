@@ -1,4 +1,4 @@
-*Part C, chapter 6 (Userland foundations) · previous: [32-bit libraries on amd64](32-bit-libraries-on-amd64) · [contents](Home) · next: [Rounding modes and exceptions](Rounding-modes-and-exceptions)*
+*Part C, chapter 8 (Userland foundations) · previous: [32-bit libraries on amd64](32-bit-libraries-on-amd64) · [contents](Home) · next: [Rounding modes and exceptions](Rounding-modes-and-exceptions)*
 
 # Floating-point formats
 

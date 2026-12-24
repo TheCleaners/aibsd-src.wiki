@@ -68,6 +68,11 @@ drawn.
 - [What an outgoing packet passes](The-IP-stack#ipv4-output)
 - [Which USB structure refers to which](USB#which-structure-refers-to-which)
 - [What can wait on a fence](Linux-compatibility-layer#fences--linuxdma-fenceh-linux_dma_fencec)
+- [How libpthread's objects sleep](Threads-in-user-space-libpthread#two-ways-to-sleep)
+- [What ld.elf_so keeps about the loaded objects](The-dynamic-linker#what-keeps-an-object-loaded)
+- [The stages of exec](exec-and-ELF-loading#before-the-point-of-no-return)
+- [Where a stream's state lives](stdio-and-malloc-in-libc#where-a-stream-lives)
+- [How one system call serves three kinds of program](System-call-arguments-and-translation#thin-entries-one-common-function)
 
 **Level 3.**
 - [When is a process stopped, and who decides it](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)
@@ -87,9 +92,15 @@ drawn.
 - [Who ends a USB transfer](USB#a-transfers-timeout)
 - [What happens to other NFS waiters when the connection breaks](Kernel-RPC#a-connection-that-breaks)
 - [What keeps a TCP connection alive after close(2)](Sockets#the-end-of-a-connection)
+- [In what order kernel, loader and libc run between execve and main](exec-and-ELF-loading#from-the-entry-point-to-main)
+- [How a signalled thread gets from the condition variable to the mutex](Threads-in-user-space-libpthread#condition-variables)
+- [The life of a loaded object, and what keeps it mapped](The-dynamic-linker#what-keeps-an-object-loaded)
+- [When a cancellation request takes effect](Threads-in-user-space-libpthread#cancellation)
+- [The first call through a PLT entry (x86_64)](The-dynamic-linker#lazy-binding-and-the-plt)
 
 **Level 4.**
 - [How an overwritten waiters bit is noticed](LWPs-their-locks-and-sleep-queues#turnstiles)
 - [Why the page daemon cannot sleep through a wakeup](Swap-and-the-page-daemon#waking-the-daemon-and-the-waiters)
 - [How a lookup without a lock does not lose a vnode](VFS-vnodes-and-namei#life-of-a-vnode)
 - [A USB timeout fires while the transfer completes and is submitted again](USB#a-transfers-timeout)
+- [Why a thread looks at the owner again after queueing on a mutex](Threads-in-user-space-libpthread#the-mutex)

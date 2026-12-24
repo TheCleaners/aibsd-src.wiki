@@ -1,4 +1,4 @@
-*Part C, chapter 2 (Userland foundations) · previous: [Locales in libc](Locales-in-libc) · [contents](Home) · next: [The dynamic linker](The-dynamic-linker)*
+*Part C, chapter 2 (Userland foundations) · previous: [Locales in libc](Locales-in-libc) · [contents](Home) · next: [Threads in user space: libpthread](Threads-in-user-space-libpthread)*
 
 # Atomic operations in userland: i386's 64-bit compare-and-swap
 

@@ -1,4 +1,4 @@
-*Part C, chapter 16 (Userland foundations) · previous: [Testing numerical code](Testing-numerical-code) · [contents](Home) · next: [Regular expressions in libc](Regular-expressions-in-libc)*
+*Part C, chapter 18 (Userland foundations) · previous: [Testing numerical code](Testing-numerical-code) · [contents](Home) · next: [Regular expressions in libc](Regular-expressions-in-libc)*
 
 # String functions in libc
 

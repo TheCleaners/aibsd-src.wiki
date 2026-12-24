@@ -1,4 +1,4 @@
-*Part C, chapter 12 (Userland foundations) · previous: [Splitting and scaling tricks](Splitting-and-scaling-tricks) · [contents](Home) · next: [Software binary128](Software-binary128)*
+*Part C, chapter 14 (Userland foundations) · previous: [Splitting and scaling tricks](Splitting-and-scaling-tricks) · [contents](Home) · next: [Software binary128](Software-binary128)*
 
 # Compiler hazards in numerical code
 

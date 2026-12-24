@@ -179,17 +179,20 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 1. [System calls and other numbered ABIs](Numbered-ABI-spaces)
    [written] — `syscalls.master`, compat, library versions.
-2. [exec and ELF loading](exec-and-ELF-loading) [written] — `execve`,
+2. [System-call arguments and translation layers](System-call-arguments-and-translation)
+   [written] — thin entries and common functions, netbsd32's
+   layouts and ioctls, Linux's values.
+3. [exec and ELF loading](exec-and-ELF-loading) [written] — `execve`,
    the exec switch, the point of no return, ELF loading, the stack.
-3. [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
+4. [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
    [written].
-4. [Signals and stack unwinding](Signals-and-stack-unwinding)
+5. [Signals and stack unwinding](Signals-and-stack-unwinding)
    [written].
-5. [Core dumps and process inspection](Core-dumps-and-process-inspection)
+6. [Core dumps and process inspection](Core-dumps-and-process-inspection)
    [written] — when a core is written, the ELF core format and which
    memory goes in, ptrace's requests and stops, sysctl and procfs.
-6. [Linux binary emulation](Linux-binary-emulation) [written].
-7. [Security: kauth and secmodel](Security-kauth-and-secmodel)
+7. [Linux binary emulation](Linux-binary-emulation) [written].
+8. [Security: kauth and secmodel](Security-kauth-and-secmodel)
    [written] — credentials, authorization scopes and listeners, the
    security models.
 
@@ -213,47 +216,52 @@ only).  The project's plans are kept apart, under [Project](#project).
 1. [Locales in libc](Locales-in-libc) [written]
 2. [Atomic operations in userland](Atomic-operations-in-userland)
    [written]
-3. [The dynamic linker](The-dynamic-linker) [written]
-4. [C++ runtime libraries](Cxx-runtime-libraries) [written]
-5. [32-bit libraries on amd64](32-bit-libraries-on-amd64) [written]
+3. [Threads in user space: libpthread](Threads-in-user-space-libpthread)
+   [written] — parking and futexes, the mutex and condition variable,
+   rwlocks, robust mutexes, cancellation, a thread's exit.
+4. [stdio and malloc in libc](stdio-and-malloc-in-libc) [written] —
+   stream slots and their lock, flushing, jemalloc, fork.
+5. [The dynamic linker](The-dynamic-linker) [written]
+6. [C++ runtime libraries](Cxx-runtime-libraries) [written]
+7. [32-bit libraries on amd64](32-bit-libraries-on-amd64) [written]
 
 Floating point and bits in libc and libm, the numerical craft:
 
-6. [Floating-point formats](Floating-point-formats) [written] —
+8. [Floating-point formats](Floating-point-formats) [written] —
    binary16 to binary128 and the x87 format, ulps, hex floats.
-7. [Rounding modes and exceptions](Rounding-modes-and-exceptions)
+9. [Rounding modes and exceptions](Rounding-modes-and-exceptions)
    [written] — the four modes, the five flags, tininess, Annex F,
    correct rounding.
-8. [Error-free transformations](Error-free-transformations) [written]
+10. [Error-free transformations](Error-free-transformations) [written]
    — Fast2Sum, TwoSum, the exact product, double-word arithmetic.
-9. [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)
+11. [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)
    [written] — the x87 on i386, the narrowing operations.
-10. [Directed rounding in composite functions](Directed-rounding-in-composite-functions)
+12. [Directed rounding in composite functions](Directed-rounding-in-composite-functions)
     [written] — evaluating in round-to-nearest, the range ends.
-11. [Splitting and scaling tricks](Splitting-and-scaling-tricks)
+13. [Splitting and scaling tricks](Splitting-and-scaling-tricks)
     [written] — exact scaling, parity, Newton steps, exactness tests.
-12. [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)
+14. [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)
     [written] — contraction, excess precision, `volatile`,
     `-frounding-math`.
-13. [Software binary128](Software-binary128) [written] — the helper
+15. [Software binary128](Software-binary128) [written] — the helper
     ABI, honouring the environment, which runtime a process gets.
-14. [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)
+16. [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)
     [written] — `<stdbit.h>`, `nextup`, `totalorder`, payloads.
-15. [Testing numerical code](Testing-numerical-code) [written] — ulp
+17. [Testing numerical code](Testing-numerical-code) [written] — ulp
     tables, every mode, markers, failing variants.
 
 Standards in libc and its headers:
 
-16. [String functions in libc](String-functions-in-libc) [written] —
+18. [String functions in libc](String-functions-in-libc) [written] —
     reading past the end without faulting, amd64's SSE2 versions, no
     overlapping copies, huge sizes and the bytes after a string.
-17. [Regular expressions in libc](Regular-expressions-in-libc)
+19. [Regular expressions in libc](Regular-expressions-in-libc)
     [written] — TRE behind `regcomp`, the required-literal prefilter,
     the rule for what POSIX leaves undefined.
-18. [Headers and the standards modes](Headers-and-standards-modes)
+20. [Headers and the standards modes](Headers-and-standards-modes)
     [written] — feature-test macros, hiding an extension without
     changing a layout, the header name tests.
-19. [Name and address lookup](Name-and-address-lookup) [written] —
+21. [Name and address lookup](Name-and-address-lookup) [written] —
     the name service switch, `getaddrinfo`, the DNS resolver,
     `getnameinfo`.
 
