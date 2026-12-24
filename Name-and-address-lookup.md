@@ -61,7 +61,8 @@ ready for `socket()` and `connect()` or `bind()`.  The steps:
    entry of its table of families and socket types that matches the
    hints; with `AF_UNSPEC` one call covers both families.  With `AI_ADDRCONFIG`, a family is only
    asked for if some interface that is up has an address of it
-   (`addrconfig()`, from getifaddrs(3)).
+   (`addrconfig()`, from getifaddrs(3)), the loopback interface
+   included.
 5. **Order.**  For a connecting caller (not `AI_PASSIVE`) and a
    name that was looked up, the list is sorted by the destination
    address selection rules of RFC 6724 (`reorder()`, `comp_dst()`):
@@ -72,7 +73,10 @@ ready for `socket()` and `connect()` or `bind()`.  The steps:
    connecting a UDP socket to it and reading its local address.  The
    sort needs the policy table, which ip6addrctl(8) installs
    (`ip6addrctl=YES` in rc.conf(5)); without one the list stays in the
-   order the sources returned, IPv6 before IPv4.
+   order the sources returned, IPv6 before IPv4.  Sorting by default,
+   parallel AAAA and A queries and an `AI_ADDRCONFIG` that ignores
+   loopback addresses are [Backlog](Backlog#netbsd-core-changes) row
+   147.
 6. **Canonical name.**  With `AI_CANONNAME` the first entry carries
    the name the lookup ended on (after CNAMEs).
 
