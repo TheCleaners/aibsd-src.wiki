@@ -384,6 +384,30 @@ workqueue_destroy(sc->sc_reset_wq);
   either but should leave hard-interrupt context (lower IPL, no
   interrupted thread underneath); it cannot help when the work sleeps.
 
+## Cross-calls
+
+A cross-call (xcall(9), `sys/kern/subr_xcall.c`) runs a function on
+one CPU or on all of them and lets the caller wait for it, for work
+that must happen on a particular CPU: its local timer, per-CPU state
+that is read without locks.  There are two kinds, and they are
+independent of each other:
+
+- **Low priority** (`xc_broadcast(0, ...)`, `xc_unicast(0, ...)`): the
+  function runs in a bound kernel thread per CPU, in thread context,
+  one cross-call at a time in the whole system.  It may block briefly,
+  must not allocate memory (the page daemon uses cross-calls, and an
+  allocation may wait for the page daemon), and has the CPU to itself.
+- **High priority** (`XC_HIGHPRI`, with an IPL from `XC_HIGHPRI_IPL`):
+  the function runs from a soft interrupt at that level, and must be
+  short and not block.
+
+Neither kind waits for the other.  That is a rule callers rely on: a
+caller may hold a lock while it sends a high-priority cross-call, and
+must not find it queued behind a low-priority one that waits for the
+same lock.  rump kernels keep the rule as well: their high-priority
+cross-calls are scheduled as soft interrupts on the target CPUs
+(`rump_xc_highpri()`), not sent through the low-priority threads.
+
 ## Walking the CPUs
 
 `CPU_INFO_FOREACH(cii, ci)` visits every CPU, but what `ci` holds

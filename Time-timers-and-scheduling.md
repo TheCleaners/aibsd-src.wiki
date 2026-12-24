@@ -726,7 +726,7 @@ what that CPU runs, `sched_resched_cpu()` records in
   monitors);
 - the priority is at least `sched_kpreempt_pri` (`PRI_USER_RT`, 128,
   by default) and the port has kernel preemption
-  (`__HAVE_PREEMPTION`: x86, not aarch64): **kernel preemption**, the
+  (`__HAVE_PREEMPTION`: x86, mips and riscv, not arm or aarch64): **kernel preemption**, the
   running LWP is switched out at the next point where it holds no spin
   lock and has not disabled preemption (`kpreempt()`); soft interrupt
   threads are not preempted;
@@ -736,6 +736,18 @@ what that CPU runs, `sched_resched_cpu()` records in
 So a real-time thread woken by a timer preempts kernel code at once
 on x86, while a time-sharing thread waits until the running thread
 returns to user mode or blocks.
+
+**Kernel threads give way between pieces of work.**  Where the port has
+no kernel preemption (aarch64 and arm among them; x86, mips and riscv
+have it), a kernel thread
+keeps its CPU until it sleeps, whatever runs at higher priority.  A
+thread that serves a queue whose work is always queued again by the
+time it is done never sleeps, and then network threads, `init` and the
+program that would end the work wait on that CPU for good.  So such a
+thread calls `preempt_point()` between two pieces of work: it switches
+if a switch is wanted (`ci_want_resched`), and costs a load otherwise.
+The Linux workqueue thread does (`linux_work.c`); the work-queue models
+cover the yield, which happens with the queue's lock free.
 
 ### Placement and migration
 
@@ -747,6 +759,36 @@ it would run there at once or is still cache-hot (ran within the last
 to the CPU with the lowest priority, searching from its last package
 (`sched_bestcpu()`).  A new LWP is spread across packages.  A preempted
 LWP may be sent to a better CPU (`sched_preempted()`).
+
+**Moving an LWP that runs.**  A running LWP cannot be moved at once:
+`lwp_migrate()` notes the CPU it is to go to in `l_target_cpu`.  When it
+next switches away it goes on its own CPU's run queue as usual,
+`spc_migrating` points at it, and while that is set the CPU runs only
+its idle LWP, which moves it (`sched_idle_migrate()`).  Until then the
+LWP is an ordinary member of a run queue, and two things can happen to
+it:
+
+- **Its priority changes**, which takes it off the queue and puts it
+  back.  The migration stays under way: the LWP goes back on the same
+  queue and the idle LWP still moves it.  (Losing the migration here
+  would leave the LWP where it was, even outside its affinity set.)
+- **Another CPU takes it** (stealing, `sched_catchlwp()`).  That CPU
+  will do: the migration is cancelled wholly, `spc_migrating` and
+  `l_target_cpu` both cleared.
+
+**Nothing migrates to a CPU that goes offline.**  Taking a CPU away
+moves every LWP that *belongs* on it: one that is there and may leave,
+and one elsewhere whose `l_target_cpu` is that CPU
+(`sched_goes_to()`), in `cpu_xc_offline()` and in `pset_assign(2)`.
+After that, `sched_takecpu()` and the rest no longer choose the CPU,
+and whoever chose it before held the LWP's lock until the choice was
+visible.  An LWP whose processor set keeps no other CPU it may run on
+stays where it is: taking the last CPU from a set in use leaves its
+bound LWPs there rather than finding them none.
+
+`tests/models/kern/SchedMigrate.tla` covers the run queues while LWPs
+migrate, change priority, are stolen and lose CPUs; `t_pset` and
+`t_affinity` test the set and priority cases on a running kernel.
 
 The other direction is **stealing**: an idle CPU, each time its idle
 loop goes round, looks for work on its SMT siblings and then, at most
@@ -802,6 +844,15 @@ stopping the tick buys
 ([Plan: CPU power and scheduling](Plan-CPU-power-and-scheduling)).
 When `cpu_idle()` returns, the loop switches to whatever became
 runnable, or idles again.
+
+`cpu_idle()` must look at `ci_want_resched` **with interrupts
+disabled** before it waits: an interrupt between the idle loop's own
+check and the wait instruction can make a thread runnable, and a CPU
+that then waits sleeps until its next timer.  With the tick that cost
+at most a tick; a CPU that has stopped its clock may sleep for its
+next timer, seconds or an hour away.  On arm, aarch64 and riscv the
+check comes right before `wfi`, which wakes for an interrupt that is
+pending even while interrupts are masked.
 
 ## Following an event end to end
 
