@@ -121,6 +121,21 @@ an exact 128-bit product beyond (`tc_mul128()`).  A 64-bit counter
 then lets the timecounter go unwound for hours
 ([the bound](Plan-high-resolution-timers-and-realtime#idle-cpus-without-a-tick)).
 
+**A reading a little behind the last windup is no time passed.**  The
+CPUs' counters need not agree to the count, so a CPU may read a value
+slightly older than the `th_offset_count` another CPU's windup stored.
+The masked difference is then a huge number.  At 32 bits that put the
+clock about one wrap ahead; at 64 bits it would be 2^64 counts,
+centuries: the uptime would jump for good if a windup met it, and a
+clock interrupt scheduled from it would never come, so the clock would
+stand still.  `tc_delta()` therefore takes a difference above half the
+range of a counter wider than 32 bits as zero: no such counter advances
+by half its range between two windups.  Narrower counters cannot tell
+the two cases apart and keep the masked value.  `vmstat -e` counts these
+readings under "timecounter went backwards", with the largest step seen
+("went backwards by, at most").  `tests/modules/t_timecounter` runs the
+clock from a test counter that steps back on every third reading.
+
 While no CPU ticks, nobody winds the timecounter, and a coarse read
 would return an old time.  So `getticks()`, the `get*time()` functions
 and the seconds counters first check whether every CPU has stopped its
