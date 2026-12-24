@@ -47,6 +47,18 @@ on the wire is a [kernel RPC](Kernel-RPC).
   and part of the [Roadmap's](Roadmap#storage-and-networking-gaps)
   kernel-lock work; NFSv4 and pNFS come with the distributed storage
   track (K17, [phase 4](Roadmap#phase-4--depth)).
+- **"Now" versus a given time in SETATTR.**  NFSv3's SETATTR sets each
+  time either to a value the client sends (`SET_TO_CLIENT_TIME`) or to
+  the server's current time (`SET_TO_SERVER_TIME`), and servers, as
+  local file systems do, let anyone with write permission set the
+  current time but only the owner a given one.  The client chooses by
+  what the caller asked for: `utimes(path, NULL)` and the like arrive
+  with `VA_UTIMES_NULL` set, and only then is the server's time asked
+  for (`nfsm_v3attrbuild`, `sys/nfs/nfsm_subs.h`); a given time is sent
+  as given, even one in the current second.  (Comparing the time with
+  the client's clock instead fails for a writer who is not the owner
+  whenever a new second begins in between.)  `tests/fs/vfs/t_unpriv.c`
+  has the cases (`times_given`).
 - `sys/fs/nfs/` holds a second, newer NFS implementation from FreeBSD
   that no kernel configuration or module builds.
 
