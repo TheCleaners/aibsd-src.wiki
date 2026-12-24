@@ -49,6 +49,57 @@ aiBSD aims at, and in which order, is the [Roadmap](Roadmap#targets).
 
 The X window system's sources live in a separate tree (xsrc).
 
+## Ports
+
+NetBSD runs on many machines, one `sys/arch/<port>` directory each,
+sharing the machine-independent kernel.  aiBSD keeps every port
+building, but develops and tests on a few:
+
+| Port | Machines | Status in aiBSD |
+|---|---|---|
+| amd64 | PCs and servers with x86-64 CPUs | the main target: desktop, GPU drivers, every test run |
+| evbarm, aarch64 | 64-bit Arm boards, the Raspberry Pi 4 and 5 among them | the second target, built with both toolchains; the Raspberry Pi has its own track ([Roadmap](Roadmap#raspberry-pi-track-evbarm)) |
+| i386 | 32-bit x86 | built with both toolchains; its libraries also run on amd64 ([32-bit libraries on amd64](32-bit-libraries-on-amd64)) |
+| evbarm, earmv7hf | 32-bit Arm boards | built with both toolchains |
+| riscv | 64-bit RISC-V | the GNU toolchain in progress |
+
+The others build as NetBSD left them and are not tested here.  A
+change in machine-independent code is checked on another port by
+compiling just the touched objects
+([Testing](Testing#cross-port-kernel-builds)).
+
+## From source to a running system
+
+1. [Building](Building): `build.sh` builds host tools, then the
+   toolchain, then the kernel and userland into a destination
+   directory, and packs them into **sets** (base, comp, etc, ...) with
+   their manifests ([set lists](Building#set-lists-and-mtree)).
+2. The sets are installed onto a disk image, a real disk, or a
+   directory served over the network; [The boot loader](The-boot-loader)
+   loads the kernel and modules from there, and
+   [Booting and kernel modules](Booting-and-kernel-modules) follows the
+   kernel up to `init`.
+3. [Testing](Testing) runs the ATF suites under `/usr/tests` with
+   kyua, unit tests in rump kernels, and
+   [System tests](System-tests) on booted machines; every change is
+   checked this way before it is pushed.
+
+## Where to start
+
+- **New to kernels in general**: this chapter, then
+  [Kernel programming basics](Kernel-programming-basics), then Part B
+  in order.
+- **Writing a driver**: [Devices and drivers](Devices-and-drivers),
+  [Memory and DMA](Memory-and-DMA), [Interrupts, traps and soft
+  interrupts](Interrupts-traps-and-soft-interrupts), then the bus
+  chapter ([PCI](PCI), [USB](USB), [Device tree and ACPI](Device-tree-and-ACPI)).
+- **Porting Linux code**: Part D, starting with
+  [The Linux compatibility layer](Linux-compatibility-layer).
+- **Fixing a crash**: [Debugging the kernel](Debugging-the-kernel).
+- **Changing libc or the toolchain**: Part C and
+  [The GNU toolchain](GNU-toolchain).
+- Unknown words are in the [Glossary](Glossary).
+
 ## Source control
 
 The tree is a git repository.  `trunk` carries aiBSD; NetBSD's own

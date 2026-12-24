@@ -19,9 +19,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ## A. Orientation
 
-1. [Orientation](Orientation) [partial] — aiBSD relative to NetBSD,
-   the source tree, source control, licensing, how chapters are
-   built, conventions.
+1. [Orientation](Orientation) [written] — aiBSD relative to NetBSD,
+   the source tree, ports, from source to a running system, where to
+   start, source control, licensing, how chapters are built,
+   conventions.
 2. [Kernel programming basics](Kernel-programming-basics) [written] —
    the first day in the kernel: what differs from user space, how
    control enters, style and checks, errors and teardown; it links
