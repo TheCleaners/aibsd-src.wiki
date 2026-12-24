@@ -79,8 +79,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    managed mappings.
 3. [Page tables, TLBs and memory types](Page-tables-TLBs-and-memory-types)
    [written] — x86-64 paging, shootdowns, PAT and MTRRs, the pmap.
-4. [Kernel memory allocation](Kernel-memory-allocation) [partial] —
-   kmem, pool and pool_cache, `uvm_km`, user memory through
+4. [Kernel memory allocation](Kernel-memory-allocation) [written] —
+   kmem, pool and pool_cache, vmem and `uvm_km`, malloc(9), finding
+   misuse, user memory through
    `copyin`/`copyout`.
 5. [Contiguous physical memory](Contiguous-physical-memory) [written]
    — physical runs, page relocation, fragmentation.
