@@ -4,7 +4,7 @@
 
 Suspending to RAM, hibernating and powering parts of a device down
 while idle all need every driver's cooperation: save state, stop the
-hardware, and bring it back.  Parts marked **(stub)** are abridged.
+hardware, and bring it back.  Parts marked **(abridged)** are short summaries.
 
 ## NetBSD: pmf(9)
 
@@ -37,7 +37,7 @@ System suspend (`pmf_system_suspend()`, `kern_pmf.c`):
    logged ("(failed)"): the suspend is not aborted (an `XXX` in the
    code).
 
-## Linux: dev_pm_ops (stub)
+## Linux: dev_pm_ops (abridged)
 
 - `struct dev_pm_ops` on the driver: `suspend`/`resume` for sleep;
   `freeze`/`thaw`/`poweroff`/`restore` for hibernation; `_late` and
