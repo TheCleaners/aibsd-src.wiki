@@ -2,20 +2,202 @@
 
 # VFS, vnodes and namei
 
-*Status: partial — the keys of the vnode cache and rename are written; the
-rest of the layer is still to do.*
+The **virtual file system** layer sits between the system calls and
+the file systems.  A system call works on **vnodes**, one per active
+file, and asks the file system through **vnode operations** (`VOP_*`);
+path names become vnodes through **namei**, helped by the **name
+cache**; and each mounted file system is a `struct mount` with its own
+operations.  [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)
+covers the layer above (descriptors and `struct file`),
+[Block I/O and caches](Block-I-O-and-caches) the layer below.
 
-The layer between system calls and file systems: the vnode, its
-reference counts and life cycle (`vcache`, reclaim), the vnode
-operations vector and how `VOP_*` calls dispatch through
-`vnode_if.c`, vnode locking and `vop_pre()`'s kernel lock for file
-systems without `IMNT_MPSAFE`, path lookup (`namei`, the name cache,
-shared lookups), mount points and `struct mount`, and genfs, the code
-file systems share.
+## The vnode
 
-Until it is written: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)
-for the layer above, [Block I/O and caches](Block-I-O-and-caches) for
-the layer below.
+`struct vnode` (`sys/sys/vnode.h`) is the file system-independent
+part of an active file; the file system's own node (an inode, a tmpfs
+node, an nfsnode) hangs off `v_data`.  Each field is marked in the
+header with the lock that protects it.
+
+| Field | Meaning |
+|---|---|
+| `v_uobj` | the UVM object holding the file's pages ([UVM internals](UVM-internals)); its lock (`vmobjlock`) guards the pages |
+| `v_interlock` | a mutex for the vnode's counts, state and flags |
+| `v_usecount` | references: open files, current directories, mount points, lookups in progress |
+| `v_holdcnt` | holds by buffers and pages, which keep the vnode from being recycled but not from being reclaimed |
+| `v_writecount` | opens for writing (see `VI_TEXT` in [exec](exec-and-ELF-loading#the-elf-loader)) |
+| `v_type`, `v_tag` | `VREG`, `VDIR`, `VLNK`, `VCHR`, `VBLK`, `VSOCK`, `VFIFO`; which file system |
+| `v_op` | the operations vector |
+| `v_mount` | the mount it belongs to |
+| `v_mountedhere` / `v_socket` / `v_specnode` / `v_fifoinfo` | by type: what is mounted on a directory, the socket bound to a local socket's name, the device, the FIFO state |
+| `v_iflag`, `v_vflag`, `v_uflag` | flags under the interlock, the vnode lock, or the owner (`VV_ROOT` a mount's root, `VV_MPSAFE`, `VI_TEXT`, ...) |
+
+The rest lives in `struct vnode_impl` (`sys/sys/vnode_impl.h`), private
+to the VFS: the cache key, the state, the LRU links, the name-cache
+tree and the vnode lock.
+
+## Life of a vnode
+
+Vnodes are found and made by the **vnode cache** (`sys/kern/vfs_vnode.c`).
+A file system looks a node up by a key of its own (an inode number, a
+file handle) with `vcache_get(mp, key, keylen, &vp)`: if the vnode is
+cached it gets a reference; if not, a new vnode is allocated in state
+`LOADING` and the file system's `VFS_LOADVNODE` fills it from disk.
+New files get theirs from `vcache_new()` (`VFS_NEWVNODE`).
+
+| State | Meaning |
+|---|---|
+| `LOADING` | being attached to its file system's node; others wait |
+| `LOADED` | in use |
+| `BLOCKED` | active, but new references wait: during a rekey or while `VOP_INACTIVE` runs |
+| `RECLAIMING` | being detached from its file system (`VOP_RECLAIM`) |
+| `RECLAIMED` | dead: its operations are deadfs's, which fail |
+
+The state changes under `v_interlock`; leaving `LOADING` also takes
+`vcache_lock`, so `LOADING` can be tested without the interlock.
+
+**References.**  `vref()` adds one to a vnode that already has one;
+`vcache_vget()` revives a cached vnode with none; `vrele()` drops one,
+and `vput()` unlocks and drops.  `v_usecount` changes atomically, but
+going to zero takes the interlock.  When the last reference goes,
+`VOP_INACTIVE` runs (with the vnode locked and `BLOCKED`), and the file
+system says whether the vnode can be kept or must be reclaimed now (a
+removed file with no links must).  Kept vnodes go on an LRU list.
+
+**Recycling.**  A thread pool job (`vdrain`) keeps the number of
+vnodes below `kern.maxvnodes` (`desiredvnodes`): it takes vnodes from
+the LRU lists, those without buffer or page holds first, and reclaims
+them (`vcache_reclaim()`: `VOP_RECLAIM`, free the node, leave the
+cache).  Releases from contexts that cannot run `VOP_INACTIVE` go to a
+third list and are finished by the same job.
+
+**Revoking.**  `vrevoke()` (`revoke(2)`, a terminal's hang-up, a device
+detach) reclaims every vnode for the object at once, while others still
+hold references: their vnodes turn into deadfs vnodes, and every
+operation on them fails, so no process keeps access through an old
+descriptor.
+
+## Vnode operations
+
+Every operation is declared in `sys/kern/vnode_if.src`, with its
+arguments and, above each, its **locking protocol**: the lock state of
+each vnode on entry, on success and on error (`L`, `U`, `=` the same,
+`-` does not exist), and the `namei` flags its component name needs.
+`vnode_if.sh` generates `vnode_if.c` and `vnode_if.h` from it: an
+argument structure per operation (`struct vop_lookup_v2_args`), a
+descriptor (`vop_lookup_desc`), and a `VOP_LOOKUP()` function that
+packs the arguments and calls through the vnode's vector.
+
+A file system supplies a `struct vnodeopv_desc` listing `(descriptor,
+function)` pairs; at attach the VFS turns it into the `v_op` vector,
+filling unlisted operations with a default (often a genfs function or
+`vn_default_error`).  Every `VOP_*` call runs `vop_pre()` and
+`vop_post()` around the file system's function:
+
+- a vnode without `VV_MPSAFE` (on a mount without `IMNT_MPSAFE`) takes
+  the **kernel lock** for the call;
+- **fstrans** (`sys/kern/vfs_trans.c`) marks the call as a transaction
+  on the mount, so that suspending the file system (`vfs_suspend()`,
+  for snapshots and unmount) waits for calls in progress and holds new
+  ones back.
+
+**The vnode lock** (`VOP_LOCK`, usually `genfs_lock()`) is a
+reader-writer lock in `vnode_impl`: `LK_SHARED` or `LK_EXCLUSIVE`,
+with `LK_NOWAIT`.  Take it with `vn_lock(vp, flags)`: without
+`LK_RETRY` it fails with `ENOENT` once the vnode has been reclaimed,
+with `LK_RETRY` it locks the dead vnode anyway.  Lock order: parent
+directory before child, and between unrelated vnodes no fixed order,
+so code that needs two takes the second with `LK_NOWAIT` or follows
+the rename rules below.
+
+**Layered file systems** (nullfs, umapfs, overlay; `sys/miscfs/genfs/layer_*`)
+pass operations to the vnode below them (`mnt_lower`) and share its
+lock and interlock.
+
+## namei: from a path to a vnode
+
+`namei(struct nameidata *ndp)` (`sys/kern/vfs_lookup.c`) turns a path
+into vnodes.  The caller fills the `nameidata` (`NDINIT()`): the path
+in a `pathbuf`, the operation (`LOOKUP`, `CREATE`, `DELETE`, `RENAME`)
+and flags (`FOLLOW` symbolic links at the end, `LOCKLEAF`,
+`LOCKPARENT`, `TRYEMULROOT` for emulations), and gets back `ni_vp` (the
+object, or NULL if it does not exist and is to be created) and, if
+asked, `ni_dvp` (its directory).
+
+1. Start at the root directory or the current directory of the process
+   (`cwdi`), or at a directory descriptor for the `*at()` calls; under
+   an emulation, try the emulation root first (`namei_tryemulroot()`,
+   `/emul/linux`).
+2. For each component (`struct componentname`: name, length, flags
+   such as `ISDOTDOT` and `ISLASTCN`):
+   - **Fast path** (`lookup_fastforward()`): walk as many components
+     as the name cache can answer, holding only the cache's
+     per-directory locks hand over hand and checking search permission
+     from identity cached with the directory (`cache_enter_id()`); no
+     vnode is referenced or locked except the last.  It stops at `..`,
+     at the last component of a `CREATE`, `DELETE` or `RENAME`, at a
+     cache miss, and at file systems that do not cache identity.
+   - **Slow path** (`lookup_once()`): lock the directory and call
+     `VOP_LOOKUP`, which consults the name cache and then the directory
+     itself, and enters what it found.
+   - **Mount points**: a directory with `v_mountedhere` is replaced by
+     the root of the file system mounted there; `..` from a mount's root
+     (`VV_ROOT`) goes first to the vnode it covers.
+   - **Symbolic links** are read and spliced into the path
+     (`namei_follow()`), at most `MAXSYMLINKS` (32) times per lookup,
+     then `ELOOP`.
+3. Return with the requested references and locks.
+
+**The name cache** (`sys/kern/vfs_cache.c`) remembers `(directory,
+name) → vnode` and also "no such name" (negative entries).  Since
+NetBSD 10 each directory keeps its names in its own red-black tree
+(`vi_nc_tree`) under its own lock (`vi_nc_lock`), and each vnode lists
+the names that point at it (`vi_nc_list`), which `getcwd` and the
+reverse lookup use (`cache_revlookup()`).  Entries are replaced with a
+two-list clock, like pages.  An entry is never changed in place: when a
+name or a vnode changes, the entries are purged (`cache_purge()`,
+`cache_purge1()`), by remove, rename, rmdir and reclaim.  File systems
+enter names from `VOP_LOOKUP` with `cache_enter()` when the caller set
+`MAKEENTRY`.
+
+## Mounts
+
+A `struct mount` (`sys/sys/mount.h`) is one mounted file system: its
+operations (`mnt_op`, a `struct vfsops`), the vnode it covers
+(`mnt_vnodecovered`), flags (`mnt_flag`: `MNT_RDONLY`, `MNT_NOEXEC`,
+...; `mnt_iflag`: `IMNT_MPSAFE`, `IMNT_UNMOUNT`, ...), the statistics
+`statvfs` returns, the rename lock, and the file system's data
+(`mnt_data`).
+
+`struct vfsops` gives the file system's mount-level operations:
+`vfs_mount`, `vfs_unmount`, `vfs_root`, `vfs_statvfs`, `vfs_sync`,
+`vfs_vget`, `vfs_loadvnode` and `vfs_newvnode` (for the vnode cache),
+`vfs_fhtovp` and `vfs_vptofh` (file handles, for NFS export),
+`vfs_snapshot`, `vfs_suspendctl`, the rename lock, and module
+`vfs_init`/`vfs_done`.
+
+- **Mounting** (`mount_domount()`, `sys/kern/vfs_mount.c`) allocates
+  the mount, calls `VFS_MOUNT`, links it on `mountlist`, sets
+  `v_mountedhere` on the covered directory, and starts the syncer for
+  it.
+- **Busying**: code that walks mounts or works on one without a vnode
+  reference takes `vfs_busy(mp)` (a reference that also keeps unmount
+  away) and `vfs_unbusy()`.
+- **Unmounting** (`dounmount()`) suspends the mount, marks it
+  `IMNT_UNMOUNT`, syncs it and calls `VFS_UNMOUNT`; the file system
+  flushes its vnodes there with `vflush()`, which fails with `EBUSY` if
+  any is still in use, unless the unmount is forced, when they are
+  revoked.  On success the mount is unlinked and freed.
+
+## genfs: code file systems share
+
+`sys/miscfs/genfs/` holds default implementations: the vnode lock
+(`genfs_lock`, `genfs_unlock`, `genfs_islocked`), page I/O on top of
+`VOP_BMAP` and `VOP_STRATEGY` (`genfs_getpages`, `genfs_putpages`, in
+`genfs_io.c`; [Block I/O and caches](Block-I-O-and-caches)), the
+rename framework below, permission checks against owner, group and
+mode (`genfs_can_access()`), and no-op or error operations
+(`genfs_nullop`, `genfs_eopnotsupp`).  A file system's node starts with
+a `struct genfs_node` when it uses genfs's page I/O.
 
 ## Keys of the vnode cache
 
@@ -105,12 +287,29 @@ same directory writes it back over the rename's change.  And the
 hierarchy is checked before anything is changed: a move refused after
 the old target was removed leaves the rename half done.
 
+## Rules
+
+1. Take vnodes from the vnode cache (`vcache_get`, `vcache_new`),
+   never allocate them directly; a cache key stays unique as long as it
+   is in the cache.
+2. Follow each operation's locking protocol in `vnode_if.src`; lock a
+   parent before its child; take a second unrelated vnode only with
+   `LK_NOWAIT` or under the rename rules.
+3. A vnode may be revoked at any time: after `vn_lock()` without
+   `LK_RETRY` returns `ENOENT`, treat the vnode as gone.
+4. Purge name-cache entries whenever a name or what it names changes;
+   never edit an entry.
+5. Without `IMNT_MPSAFE`, every operation runs under the kernel lock;
+   with it, the file system protects itself.
+
 ## Source pointers
 
 - `sys/sys/vnode.h`, `sys/kern/vnode_if.src` (every operation and its
   locking), `sys/kern/vnode_if.c`
+- `sys/sys/vnode_impl.h`, `sys/sys/mount.h`, `sys/sys/namei.src`
 - `sys/kern/vfs_vnode.c` (life cycle), `vfs_lookup.c` (namei),
-  `vfs_cache.c` (name cache), `vfs_mount.c`, `vfs_syscalls.c`
+  `vfs_cache.c` (name cache), `vfs_mount.c`, `vfs_trans.c` (fstrans),
+  `vfs_vnops.c` (`vn_lock`), `vfs_syscalls.c`
 - `sys/miscfs/genfs/` (`genfs_rename.c`: rename for the file systems
   built on genfs)
 - vnode(9), vnodeops(9), vfsops(9), namei(9), namecache(9)
