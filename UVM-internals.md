@@ -150,6 +150,19 @@ which becomes `PG_RELEASED` when the write completes.  Every page
 busy page is skipped by the page daemon and must not be freed or
 moved by anyone but the holder.
 
+**A page on its way to swap has no readable contents.**  The page
+daemon keeps a page busy (`PG_PAGEOUT`) for the whole of its write to
+swap, and with swap encryption (`vm.swap_encrypt`, on unless the kernel
+has `VMSWAP_DEFAULT_PLAINTEXT`) the write encrypts the page **in place**,
+in the page's own memory, before the I/O starts
+(`uvm_swap_encrypt_pages()`, `sys/uvm/uvm_swap.c`).  Until the write is
+done and the page freed, its contents are ciphertext.  So code that
+wants a page's data -- a test comparing contents, a relocation check --
+looks only at pages that are not busy, and gets any other through its
+object (`pgo_get`), which waits for the write and reads the page back
+from swap.  `tests/modules/contig_tester` does so when the page daemon
+has written relocated pages out before the tester compares them.
+
 **Wired** (`wire_count > 0`) keeps the page in RAM and off the paging
 queues: `uvm_pagewire` dequeues the page on its first wiring and
 counts it in `uvmexp.wired`; `uvm_pageunwire` activates it again when
