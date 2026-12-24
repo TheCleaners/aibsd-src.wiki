@@ -198,6 +198,21 @@ parent's threads.
 So a driver closing a file at exit can see that the process is exiting,
 but not yet why.
 
+**Core dumps.**  A process killed by a signal whose default action
+dumps core writes its core file first (`coredump()`,
+`sys/kern/kern_core.c`), its other LWPs stopped.  The file's header
+lists the segments of the process's memory and the body holds their
+contents, so both must come from **one walk** of the address space:
+`uvm_coredump_getsegs()` (`sys/uvm/uvm_coredump.c`) records every
+segment once, and the ELF writer (`core_elf32.c`, also built for 64
+bits) and the old NetBSD format (`core_netbsd.c`) write header and
+contents from that record.  Walking twice is not safe even with the
+process stopped: another process reading its memory (`uvm_io()`, as
+`ps(1)` does for a process's arguments) clips map entries at the pages
+it reads, so a second walk can find more segments than the first
+counted.  `tests/kernel/t_coredump.c` dumps core while another process
+reads the dumping one's arguments in a loop.
+
 The parent collects the status with the `wait` family.  `waitid` and
 `wait6` select the children by an `idtype` and an id; the implemented
 idtypes are `P_ALL`, `P_PID`, `P_PGID`, `P_SID`, `P_UID` and `P_GID`.
