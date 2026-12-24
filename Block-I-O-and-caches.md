@@ -103,6 +103,27 @@ needs (`buf_drain()`, called from `uvmpd_pool_drain_thread()` before
 pools and reclaim hooks; see
 [Memory and DMA](Memory-and-DMA#memory-pressure)).
 
+**Three locks.**  `bufcache_lock` covers the hash, the free lists and
+`b_cflags`; `BC_BUSY` is a lock held for long, across I/O; and
+`b_objlock` covers completion (`b_oflags`, `v_numoutput`), and is the
+vnode's `v_interlock` for a cached buffer.  `bufcache_lock` comes
+before `b_objlock`.  A thread that waited in `bbusy()` for a busy
+buffer does not touch it when it wakes: the buffer may be gone or have
+become another block, so `bbusy()` returns `EPASSTHROUGH` and
+`getblk()` looks the block up again.  This is why `brelsel()` wakes one
+waiter normally, but all of them when the buffer changes its identity.
+`getnewbuf()` never waits for the write of a dirty buffer it finds on
+the LRU list: it starts the write (inside `fstrans_start_nowait()`),
+returns nothing, and its caller tries again.
+
+**Where the journal gets in.**  With a log on the mount, `bwrite()`
+becomes `bdwrite()`, and `bdwrite()` adds the buffer to the open
+transaction (`WAPBL_ADD_BUF`: `B_LOCKED`, on `BQ_LOCKED`, never reused
+while there).  Only writes whose `b_iodone` is the log's own
+(`wapbl_biodone`, the writes in place after a commit) pass.  A file
+system therefore needs no other call to journal a block
+([WAPBL](WAPBL-the-metadata-log)).
+
 ### Why two caches
 
 Before UBC, the buffer cache held file data too, and `mmap` went
@@ -119,6 +140,32 @@ USENIX Annual Technical Conference 2000).  Metadata stayed in the
 buffer cache because file systems address it by block, read it in
 block-sized pieces, and often need it in a buffer they hold busy
 while they change it.
+
+### Which way a write takes
+
+```mermaid
+flowchart TD
+  %% level: 2. Parent: the level 1 map (to come). Children: when does a vnode change its state (VFS), what is on the disk at each moment of a commit (WAPBL).
+  %% code: sys/ufs/ufs/ufs_readwrite.c ffs_write -> ubc_uiomove; sys/miscfs/genfs/genfs_io.c genfs_do_putpages, genfs_do_io; sys/kern/vfs_bio.c bwrite, bdwrite, biodone2; sys/kern/vfs_wapbl.c wapbl_flush, wapbl_biodone; sys/dev/dkwedge/dk.c dkstart, dkiodone
+  W["write(2) on FFS"] --> PC["page cache: v_uobj"]
+  W --> OP["wapbl_begin .. wapbl_end"]
+  OP --> BC["buffer cache: bdwrite()"]
+  PC -->|"genfs_putpages: VOP_BMAP, nested bufs"| DEV
+  BC -->|"log on mount: WAPBL_ADD_BUF, B_LOCKED"| TX["open transaction: wl_bufs"]
+  BC -->|"no log: later, by the syncer or getnewbuf()"| DEV
+  TX -->|"wapbl_flush: records and header"| DEV
+  TX -->|"after the header: bawrite(), in place"| DEV
+  DEV["VOP_STRATEGY on the device vnode"] --> DK["wedge: dkstart()"]
+  DEV --> DS["disk driver: dk_strategy, bufq"]
+  DK --> DS
+  DS --> HW["hardware"]
+  HW -->|"interrupt: dk_done, biodone"| DONE["softint: biodone2(), b_iodone"]
+```
+
+*Level 2 ([diagrams](Diagrams)).  Which way does a write to a file
+take?*  Data and metadata part at the top and meet again only in the
+disk's queue: nothing below orders one against the other.  With a log,
+metadata reach the disk twice.
 
 ## struct buf: one I/O request
 

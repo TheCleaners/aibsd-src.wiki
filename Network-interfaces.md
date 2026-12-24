@@ -285,6 +285,42 @@ session is published before the lock is taken to send the queue.
 `tests/net/if_wg/t_misc.sh` (`wg_early_packets`) sends a burst during a
 handshake.
 
+## wg: sessions
+
+A peer has two session slots: `wgp_session_stable`, used for sending,
+and `wgp_session_unstable`, which holds the handshake in progress or
+the session before.  Keys are replaced after `WG_REKEY_AFTER_TIME`
+(120 seconds), and packets under way still use the old ones, so for a
+time both sessions are valid for receiving.
+
+| State (`WGS_STATE_`) | Meaning |
+|---|---|
+| `INIT_ACTIVE` | we sent an initiation and wait for the response; no keys yet |
+| `INIT_PASSIVE` | we got an initiation and sent the response; keys are there, it may receive but must not send |
+| `ESTABLISHED` | both ways |
+| `DESTROYING` | replaced: receives what is still under way, never sends |
+| `UNKNOWN` | the slot is free |
+
+The responder must not send first: it does not know whether its
+response arrived.  The first valid data packet tells it so
+(`WGP_TASK_ESTABLISH_SESSION`).  That is why the initiator sends a
+keepalive if it has no data waiting.  On `ESTABLISHED`,
+`wg_swap_sessions()` exchanges the slots.
+
+If both peers start at once, each has an `INIT_ACTIVE` session and an
+initiation from the other.  `wg_initiator_priority()` compares the
+hashes of the two public keys, mixed with a bit derived from the
+current minute, so that exactly one of them gives way, and not always
+the same one.
+
+All changes of state are made in thread context under `wgp_lock`: by
+the receive job, or by the peer's work queue, to which timers and the
+data path only hand task bits (`wg_schedule_peer_task()`).  The data
+path takes no lock: it finds the session by the index in the packet in
+a lock-free map (`wg_sessions_byindex`, a thmap), and reads the stable
+session with a consume load that pairs with the release store made
+after the keys were written.
+
 ## bpf filters and the JIT
 
 bpf(4) filters, and the BPF rules npf(7) compiles its rule set into, are

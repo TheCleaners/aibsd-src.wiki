@@ -1,4 +1,4 @@
-*Part B5, chapter 7 (The kernel: files and storage) · previous: [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD) · [contents](Home) · next: [The NFS client](The-NFS-client)*
+*Part B5, chapter 8 (The kernel: files and storage) · previous: [WAPBL: the metadata log](WAPBL-the-metadata-log) · [contents](Home) · next: [The NFS client](The-NFS-client)*
 
 # tmpfs
 

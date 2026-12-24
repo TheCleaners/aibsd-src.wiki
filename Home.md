@@ -120,14 +120,19 @@ only).  The project's plans are kept apart, under [Project](#project).
    [written] — FFS's layout and allocation, the WAPBL log, soft
    dependencies and snapshots, the `fs_flags` bits that diverged and
    the rule for reading the other system's disks.
-7. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
+7. [WAPBL: the metadata log](WAPBL-the-metadata-log) [written] — the
+   lock that is the transaction, records, the order of a commit, the
+   tail, replay.
+8. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
    objects.
-8. [The NFS client](The-NFS-client) [written] — mounts and transfer
+9. [The NFS client](The-NFS-client) [written] — mounts and transfer
    sizes, the nfsnode, attribute and access caches, close-to-open
    consistency, names and directories, `nfsiod`, unstable writes and
    the write verifier, the kernel lock.
-9. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
-   files, encrypted disks, snapshots.
+10. The NFS server [todo] — `nfsd`, requests from the socket to VFS,
+    exports, the duplicate request cache.
+11. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
+    files, encrypted disks, snapshots.
 
 ### B6. Networking
 
@@ -145,6 +150,8 @@ only).  The project's plans are kept apart, under [Project](#project).
    host, virtual access points, the new stack beside the legacy one.
 7. [Bluetooth over a serial line](Bluetooth-over-a-serial-line)
    [written] — H4 and H5, netbt's credits and watchdogs, A2DP pacing.
+8. npf, the packet filter [todo] — rules compiled to BPF, the
+   connection table, NAT, how it hooks into IP (pfil).
 
 ### B7. Devices
 

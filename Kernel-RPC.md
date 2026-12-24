@@ -66,6 +66,29 @@ new xid as RFC 1813 requires.  The credential choice for READ, WRITE
 and COMMIT is covered in
 [The NFS client](The-NFS-client#credentials-on-buffers-and-where-they-went).
 
+```mermaid
+flowchart TD
+  %% level: 2. Parent: the level 1 map (to come). Child: what happens to other waiters when the connection breaks (below).
+  %% code: sys/nfs/nfs_bio.c nfs_strategy, nfs_asyncio, nfs_doio; sys/nfs/nfs_clntsocket.c nfs_request, nfs_reply, nfs_receive; sys/nfs/nfs_socket.c nfs_sndlock, nfs_rcvlock, nfs_timer
+  P["process: VOP_*"] --> RQ["nfs_request()"]
+  PG["page cache, genfs"] --> ST["nfs_strategy()"]
+  ST -->|"asynchronous: nfs_asyncio"| IOD["nfsiod threads"]
+  ST -->|synchronous| DO["nfs_doio()"]
+  IOD --> DO
+  DO --> RQ
+  RQ -->|"nfs_reqq_lock"| Q[("nfs_reqq: all requests of all mounts")]
+  RQ -->|"send lock (TCP)"| SO["nm_so"]
+  RQ --> RP["nfs_reply()"]
+  RP -->|"receive lock: one reader per mount"| SO
+  RP -->|"finds the owner by xid, sets r_mrep"| Q
+  T["nfs_timer() callout"] -->|"UDP: resends; TCP: counts r_rexmit"| Q
+  T -->|"UDP"| SO
+```
+
+*Level 2 ([diagrams](Diagrams)).  Who reads the NFS socket, and who
+sends?*  There is no receiving thread: one of the waiters reads for all.
+The timer sends only on UDP.
+
 ## Timers, retransmission and congestion
 
 One callout, `nfs_timer()`, runs every 5 ms (`NFS_TICKINTVL`, at least
@@ -115,7 +138,58 @@ socket (`nfs_connect()`) binds to a reserved port (mount_nfs asks for
 one by default), sets `SO_KEEPALIVE` and `TCP_NODELAY` on TCP, and reserves
 socket buffer space for a few requests of the mount's read and write
 size.  On TCP a broken connection makes `nfs_receive()` reconnect,
-and the requests of the mount are sent again.
+and the requests of the mount are sent again, each by its own waiter
+([below](#a-connection-that-breaks)).
+
+### A connection that breaks
+
+There are two reasons to reconnect.  The socket reports an error or its
+end.  Or it reports nothing: on TCP `nfs_timer()` sends nothing but
+counts `r_rexmit`, and when that reaches the mount's `nm_retry` the
+reader gives up on the connection itself (`EPIPE`); a server that
+accepted a request and then died would otherwise be waited for as long
+as TCP cares to.
+
+`nfs_reconnect()` runs under the send lock.  It closes the old socket,
+connects until that works (once a second), and marks every request of
+the mount `R_MUSTRESEND`.  It sends none of them.  Each waiter sends
+its own when it next gets into `nfs_receive()`, and for that it needs
+the receive lock.  So after a reconnect the requests go out one by one,
+each after the reply to the one before.  A request sent again keeps its
+xid, so that the server can tell a repeat.
+
+`nfs_disconnect()` sets `nm_so` to NULL first: whoever finds it so
+knows that a reconnect is due, or that the mount is going away
+(`NFSMNT_DISMNT`).
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: who reads the NFS socket, and who sends (above). Children: none.
+  %% code: sys/nfs/nfs_clntsocket.c nfs_reply, nfs_receive; sys/nfs/nfs_socket.c nfs_reconnect, nfs_disconnect, nfs_send, nfs_rcvlock
+  participant A as LWP A
+  participant B as LWP B
+  participant S as server
+  A->>S: nfs_send, xid 1
+  B->>S: nfs_send, xid 2
+  A->>A: nfs_rcvlock: A reads for the mount
+  B->>B: nfs_rcvlock: sleeps
+  S--xA: connection lost (or r_rexmit reached nm_retry)
+  A->>A: nfs_sndlock, nfs_reconnect: nm_so = NULL, close
+  A->>S: nfs_connect, once a second until it works
+  A->>A: all requests of the mount: R_MUSTRESEND
+  A->>S: nfs_send, xid 1 again
+  A->>A: nfs_sndunlock
+  S-->>A: reply to xid 1
+  A->>A: nfs_rcvunlock
+  B->>B: gets the receive lock, sees R_MUSTRESEND
+  B->>S: nfs_send, xid 2 again
+  S-->>B: reply to xid 2
+```
+
+*Level 3 ([diagrams](Diagrams)).  What happens to other waiters when
+the NFS connection breaks?*  A repairs the connection for all but sends
+only its own request.  The xids stay the same, since the server may
+have executed the first copies.
 
 ## Locks and the kernel lock
 

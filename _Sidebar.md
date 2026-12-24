@@ -30,6 +30,7 @@
 - [B5 Block I/O, caches](Block-I-O-and-caches)
 - [B5 Disks, wedges](Disks-partitions-and-wedges)
 - [B5 UFS2](UFS2-between-NetBSD-and-FreeBSD)
+- [B5 WAPBL](WAPBL-the-metadata-log)
 - [B5 tmpfs](tmpfs)
 - [B5 NFS client](The-NFS-client)
 - [B5 vnd, cgd, fss](Disk-pseudo-devices)

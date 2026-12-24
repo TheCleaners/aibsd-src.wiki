@@ -63,6 +63,11 @@ drawn.
 - [What each port does with a changed mapping](Page-tables-TLBs-and-memory-types#inside-the-pmaps)
 - [From a device interrupt to a soft interrupt](Interrupts-traps-and-soft-interrupts#device-interrupts)
 - [How a model is kept in step with its code](Models-of-kernel-protocols#keeping-a-model-true-to-the-code)
+- [Which way a write to a file takes](Block-I-O-and-caches#which-way-a-write-takes)
+- [Who reads the NFS socket, and who sends](Kernel-RPC#sending-waiting-and-matching)
+- [What an outgoing packet passes](The-IP-stack#ipv4-output)
+- [Which USB structure refers to which](USB#which-structure-refers-to-which)
+- [What can wait on a fence](Linux-compatibility-layer#fences--linuxdma-fenceh-linux_dma_fencec)
 
 **Level 3.**
 - [When is a process stopped, and who decides it](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)
@@ -77,7 +82,14 @@ drawn.
 - [What happens to the interrupted thread when a soft interrupt blocks](Interrupts-traps-and-soft-interrupts#soft-interrupts)
 - [Resetting a USB device in place](USB#resetting-a-device-with-its-driver-attached):
   the request's states
+- [When a vnode changes its state, and who does it](VFS-vnodes-and-namei#life-of-a-vnode)
+- [What is on the disk at each moment of a commit](WAPBL-the-metadata-log#a-commit)
+- [Who ends a USB transfer](USB#a-transfers-timeout)
+- [What happens to other NFS waiters when the connection breaks](Kernel-RPC#a-connection-that-breaks)
+- [What keeps a TCP connection alive after close(2)](Sockets#the-end-of-a-connection)
 
 **Level 4.**
 - [How an overwritten waiters bit is noticed](LWPs-their-locks-and-sleep-queues#turnstiles)
 - [Why the page daemon cannot sleep through a wakeup](Swap-and-the-page-daemon#waking-the-daemon-and-the-waiters)
+- [How a lookup without a lock does not lose a vnode](VFS-vnodes-and-namei#life-of-a-vnode)
+- [A USB timeout fires while the transfer completes and is submitted again](USB#a-transfers-timeout)

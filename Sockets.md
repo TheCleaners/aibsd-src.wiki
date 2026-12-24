@@ -103,6 +103,55 @@ only UDP is `SOCK_DGRAM`.  `tests/lib/libc/sys/t_shutdown.c` checks
 each kind, including that the shutdown took effect (a `recv` returns
 end of file) where `ENOTCONN` is reported.
 
+## The end of a connection
+
+A socket has two owners: the descriptor and the protocol's control
+block.  The one that leaves last frees it.  `soclose()` sets
+`SS_NOFDREF`, the protocol's detach clears `so_pcb`, and both call
+`sofree()`, which does nothing until both are true.  A connection that
+is complete and waiting on a listener's accept queue is not freed even
+then, since `select` may already have announced it.
+
+So close(2) on an established TCP socket does not end the connection.
+TCP (`tcp_disconnect1()`) drops
+what was received and not read, moves its state on
+(`tcp_usrclosed()`), and sends the rest and a FIN.  The descriptor is
+gone and `soclose()` has returned, but the socket lives on for as long
+as TCP needs it: through `FIN_WAIT_1` and `FIN_WAIT_2` until its FIN is
+acknowledged and the other side's has come.  A connection in
+`FIN_WAIT_2` whose process has gone would wait for ever for a peer that
+never closes, so it gets the 2MSL timer with the idle time
+(`t_maxidle`) as well; the comment in `tcp_input.c` notes that this is
+contrary to the specification.
+
+**TIME_WAIT can be kept without a socket.**  With
+`net.inet.tcp.vtw.enable` (`net.inet6.tcp6.vtw.enable` for IPv6) a
+small record takes over (`vtw_add()`), and the control block is
+freed at once.
+
+```mermaid
+stateDiagram-v2
+  %% level: 3. Parent: what does an outgoing packet pass (The IP stack). Children: none.
+  %% code: sys/netinet/tcp_usrreq.c tcp_disconnect1, tcp_usrclosed; sys/netinet/tcp_input.c ACK of our FIN, FIN processing; sys/netinet/tcp_timer.c tcp_timer_2msl; sys/netinet/tcp_subr.c tcp_close
+  state "socket freed (sofree)" as FREED
+  ESTABLISHED --> FIN_WAIT_1: close, tcp_usrclosed
+  ESTABLISHED --> CLOSE_WAIT: peer's FIN
+  CLOSE_WAIT --> LAST_ACK: close, tcp_usrclosed
+  FIN_WAIT_1 --> FIN_WAIT_2: our FIN acknowledged
+  FIN_WAIT_1 --> CLOSING: peer's FIN first
+  FIN_WAIT_2 --> TIME_WAIT: peer's FIN
+  CLOSING --> TIME_WAIT: our FIN acknowledged
+  LAST_ACK --> FREED: our FIN acknowledged, tcp_close
+  TIME_WAIT --> FREED: TCPT_2MSL, tcp_close
+  FIN_WAIT_2 --> FREED: TCPT_2MSL after t_maxidle without the peer
+```
+
+*Level 3 ([diagrams](Diagrams)).  What keeps a TCP connection alive
+after close(2)?*  Every way ends in `tcp_close()`, except that
+`vtw_add()` may take over `TIME_WAIT`.  With the descriptor gone
+(`SS_NOFDREF`), `tcp_close()` is also what frees the socket; before
+close(2) it only cuts the connection off.
+
 ## Passing descriptors
 
 Local sockets carry open files as `SCM_RIGHTS` control messages; how

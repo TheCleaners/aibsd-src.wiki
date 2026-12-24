@@ -48,7 +48,7 @@ New files get theirs from `vcache_new()` (`VFS_NEWVNODE`).
 |---|---|
 | `LOADING` | being attached to its file system's node; others wait |
 | `LOADED` | in use |
-| `BLOCKED` | active, but new references wait: during a rekey or while `VOP_INACTIVE` runs |
+| `BLOCKED` | new references wait: entered only to reclaim, by `vrecycle()`, `vgone()`, or `vrelel()` after `VOP_INACTIVE` asked for recycling |
 | `RECLAIMING` | being detached from its file system (`VOP_RECLAIM`) |
 | `RECLAIMED` | dead: its operations are deadfs's, which fail |
 
@@ -59,16 +59,131 @@ The state changes under `v_interlock`; leaving `LOADING` also takes
 `vcache_vget()` revives a cached vnode with none; `vrele()` drops one,
 and `vput()` unlocks and drops.  `v_usecount` changes atomically, but
 going to zero takes the interlock.  When the last reference goes,
-`VOP_INACTIVE` runs (with the vnode locked and `BLOCKED`), and the file
-system says whether the vnode can be kept or must be reclaimed now (a
-removed file with no links must).  Kept vnodes go on an LRU list.
+`VOP_INACTIVE` runs (with the vnode locked and still `LOADED`), and the
+file system says whether the vnode can be kept or must be reclaimed now
+(a removed file with no links must); only then does the vnode become
+`BLOCKED`, and only to be reclaimed.  A rename's change of key does not
+touch the vnode's state: `vcache_rekey_enter()` puts a placeholder in
+state `LOADING` under the new key, and `vcache_rekey_exit()` removes
+it.  Kept vnodes go on an LRU list.
 
 **Recycling.**  A thread pool job (`vdrain`) keeps the number of
 vnodes below `kern.maxvnodes` (`desiredvnodes`): it takes vnodes from
 the LRU lists, those without buffer or page holds first, and reclaims
 them (`vcache_reclaim()`: `VOP_RECLAIM`, free the node, leave the
 cache).  Releases from contexts that cannot run `VOP_INACTIVE` go to a
-third list and are finished by the same job.
+third list (`LRU_VRELE`), which a job of its own finishes (`vrele_task()`,
+thread pool job `vrele`); `vdrain_task()` walks only the other two.
+
+**The count is also a gate.**  The upper bits of `v_usecount` are two
+flags.  `VUSECOUNT_GATE` is set exactly while the state is `LOADED`
+(`vstate_change()` opens and closes it); `vcache_tryvget()` takes a
+reference with one compare-and-swap, without any lock, and only if the
+gate is open.  The name cache needs that: a lookup finds a vnode
+without holding a lock that would keep it alive.  `VUSECOUNT_VGET` is
+set by every such reference and cleared by `vrelel()`; it answers what
+the count cannot: has somebody taken a reference since I looked, even
+if it is gone again?
+
+`vrelel()` uses both.  Holding the last reference it clears VGET, takes
+the vnode lock and runs `VOP_INACTIVE`.  If the file is to be recycled
+it closes the gate and looks at VGET again: set means that somebody
+came by, and it starts over.  If not recycled, it drops the count to
+zero with a compare-and-swap that also fails when VGET is set, since
+`VOP_INACTIVE` must then run again for the visitor.  So no lookup
+blocks the release, and no release misses a lookup.
+
+```mermaid
+stateDiagram-v2
+  %% level: 3. Parent: the level 1 map (to come). Child: a lookup without a lock against the last release (below).
+  %% code: sys/kern/vfs_vnode.c vi_state VS_: vcache_alloc, vcache_get, vcache_new, vcache_dealloc, vrelel, vrecycle, vgone, vcache_reclaim, vcache_free
+  [*] --> LOADING: vcache_alloc
+  LOADING --> LOADED: vcache_get, vcache_new
+  LOADING --> RECLAIMED: vcache_dealloc (load failed, or a rekey's placeholder)
+  LOADED --> BLOCKED: vrecycle, vgone, vrelel after VOP_INACTIVE
+  BLOCKED --> LOADED: vrecycle, vrelel (somebody else has a reference)
+  BLOCKED --> RECLAIMING: vcache_reclaim (vnode lock held)
+  RECLAIMING --> RECLAIMED: vcache_reclaim (node freed, key out of the hash)
+  RECLAIMED --> [*]: vcache_free (v_usecount and v_holdcnt zero)
+  note right of LOADED
+    The gate is open only here.
+    With no reference: on an LRU list.
+  end note
+```
+
+*Level 3 ([diagrams](Diagrams)).  When does a vnode change its state,
+and who does it?*  All changes are made under `v_interlock`; leaving
+`LOADING` also takes `vcache_lock`.  There is no state "unused": a
+cached vnode without users is `LOADED`, and only its count tells.
+
+```mermaid
+sequenceDiagram
+  %% level: 4. Parent: when does a vnode change its state (above). Children: none.
+  %% read: sys/kern/vfs_vnode.c vrelel, vstate_change, vcache_tryvget
+  participant R as vrelel, last reference
+  participant U as v_usecount
+  participant G as vcache_tryvget, no lock
+  R->>U: clear VGET (count is 1)
+  R->>R: VOP_INACTIVE: recycle
+  alt lookup comes first
+    G->>U: GATE set: CAS to count+1 and VGET
+    R->>U: BLOCKED: clear GATE
+    R->>U: read: VGET is set
+    R->>R: back to LOADED, start over
+  else release comes first
+    R->>U: BLOCKED: clear GATE
+    G->>U: GATE clear, or the CAS fails and then finds it clear
+    G->>G: EBUSY
+    R->>U: read: VGET is clear
+    R->>R: vcache_reclaim
+  end
+```
+
+*Level 4 ([diagrams](Diagrams)).  How can a lookup without a lock not
+lose a vnode?*  Flag and count are in one word, so there is no moment
+in which the gate is seen open and the reference comes too late.
+
+**Two counts keep a vnode**: `v_usecount` for users, `v_holdcnt` for
+those who need only the memory (buffers; threads waiting in
+`vcache_vget()` for the state to settle).  A dead vnode is freed by
+whoever brings the last of the two to zero, `vrelel()` or
+`vcache_vget()`.
+
+**Who may not release.**  The last release may sleep in the file
+system.  `vrele_async()`, the page daemon, and a caller that does not
+get the vnode lock at once put the vnode on `LRU_VRELE` with their
+reference still on it, and `vrele_task()` takes it over.  It enters the
+file system with `fstrans_start_nowait()` and leaves a suspended one
+for later, so a snapshot or an unmount does not stop the job for
+everybody else.
+
+**Reclaiming** (`vcache_reclaim()`) goes in an order that matters: post
+`NOTE_REVOKE`; purge the name cache; replace the key by a private copy,
+since `VOP_RECLAIM` frees the node the key lies in; write back and drop
+buffers and pages; `spec_node_revoke()` for a device; `VOP_INACTIVE`,
+`VOP_RECLAIM`; leave the hash; only then switch to deadfs's operations,
+become `RECLAIMED` and wake the waiters; last, move to the mount
+`dead_rootmount`.  The vnode stays in the hash until its node is gone,
+so a lookup of the same inode number waits instead of loading the inode
+a second time.
+
+**Suspension is the lock of last resort.**  `vgone()` requires that the
+calling thread has suspended the file system (`fstrans_is_owner()`).
+`vrevoke()` and `dounmount()` get there with `vfs_suspend()`: a new
+state is set, `pserialize_perform()` makes every CPU see it, and the
+thread waits until every operation under way has left.  An operation
+enters with `fstrans_start()`, usually without a shared write, and a
+thread that is inside already may enter again.  For a device,
+`vrevoke()` goes through all vnodes of the same device number and
+suspends each one's file system in turn.
+
+**Closing a device.**  `spec_close()` on the last close marks the
+device closing, calls the driver's `d_cancel` if it has one, waits for
+I/O to drain, calls `d_close`, and drains again.  `spec_node_revoke()`
+reduces the vnode's opens to one, closes it, and waits for a close
+already under way in another thread.  A driver's close must therefore
+be safe to call while an open is still blocked in it: that is how a
+tty's open is interrupted.
 
 **Revoking.**  `vrevoke()` (`revoke(2)`, a terminal's hang-up, a device
 detach) reclaims every vnode for the object at once, while others still
@@ -185,8 +300,10 @@ operations (`mnt_op`, a `struct vfsops`), the vnode it covers
 - **Unmounting** (`dounmount()`) suspends the mount, marks it
   `IMNT_UNMOUNT`, syncs it and calls `VFS_UNMOUNT`; the file system
   flushes its vnodes there with `vflush()`, which fails with `EBUSY` if
-  any is still in use, unless the unmount is forced, when they are
-  revoked.  On success the mount is unlinked and freed.
+  any is still in use, unless the unmount is forced, when each is ended
+  with `vgone()` -- except a device node that is still open, which
+  `vcache_make_anon()` takes out of the file system and leaves working,
+  so a forced unmount does not cut off an open terminal.  On success the mount is unlinked and freed.
 
 ## genfs: code file systems share
 

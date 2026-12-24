@@ -1,4 +1,4 @@
-*Part B5, chapter 8 (The kernel: files and storage) · previous: [tmpfs](tmpfs) · [contents](Home) · next: [vnd, cgd and fss](Disk-pseudo-devices)*
+*Part B5, chapter 9 (The kernel: files and storage) · previous: [tmpfs](tmpfs) · [contents](Home) · next: [vnd, cgd and fss](Disk-pseudo-devices)*
 
 # The NFS client
 
@@ -83,8 +83,10 @@ rule:
 - `nfs_open()` calls `nfs_flushstalebuf()`: it fetches the attributes
   and, if the modification time differs from `n_mtime`, throws away
   the file's cached pages (and for a directory its directory cache).
-- `nfs_close()` writes back modified data before it returns (for
-  NFSv3, `nfs_flush()` with a COMMIT), invalidates the attributes, and
+- `nfs_close()` writes back modified data before it returns
+  (`nfs_flush()`, a synchronous push of the pages, which also commits
+  pages written UNSTABLE before; see
+  [below](#writing-in-two-steps)), invalidates the attributes, and
   returns any error an asynchronous write left in `NWRITEERR`.
 - `nfs_bioread()` does the same check before a read, with cached
   attributes, so a reader notices a change within the attribute
@@ -153,11 +155,12 @@ work queue, when the last reference goes.
   itself and completes them with `biodone()` (PR kern/58760).  Why
   that check exists, and how it outlived its reason, is the
   [case study below](#case-study-raw-buffers-credentials-and-an-invariant-that-outlived-its-reason).
-- **Writes are unstable, then committed.**  NFSv3 writes go out
-  UNSTABLE: the server may keep them in memory.  Their pages are
+- **Writes are unstable, then committed.**  Asynchronous NFSv3 writes
+  go out UNSTABLE: the server may keep them in memory.  Their pages are
   write-protected and marked `PG_NEEDCOMMIT`, and the node records the
-  range to commit; a COMMIT (from `nfs_flush()`, at close or `fsync`)
-  makes them stable.
+  range to commit.  The COMMIT is sent by `nfs_doio_write()` when such
+  pages are pushed a second time ([below](#writing-in-two-steps));
+  `nfs_flush()` itself only pushes pages (`VOP_PUTPAGES`).
 - **The write verifier detects a server reboot.**  Every WRITE and
   COMMIT reply carries the server's write verifier, which changes when
   the server restarts.  The mount keeps the last one (`nm_writeverf`);
@@ -171,6 +174,33 @@ work queue, when the last reference goes.
   faults do not serialize on the object's write lock.  Write faults
   and unmarked pages take the I/O path under the write lock.  The
   rule this rests on is in [UVM internals](UVM-internals).
+
+### Writing in two steps
+
+After an UNSTABLE write its pages are **dirtied again**, although they
+were just sent: dirty is what makes the page daemon, the syncer or
+`fsync` come back for them.  When they are pushed the second time,
+`nfs_doio_write()` sees that every page of the buffer carries
+`PG_NEEDCOMMIT` and sends a COMMIT in place of the data.  When the
+range still to be committed grows past `nfs_commitsize`, part of it is
+committed at once instead.
+
+To save calls the node keeps two ranges: what is to be committed
+(`n_pushlo`..`n_pushhi`) and what has been.  The first buffer that
+comes back commits the whole first range; the others find themselves in
+the second and send nothing.  `n_commitlock` is held across the COMMIT
+for that.
+
+A page with the mark is also read-only (`PG_RDONLY`), so a store
+faults, and `nfs_getpages()` removes the mark and takes the page out of
+both ranges: it will be sent anew.  A synchronous write, and a page
+that is about to be freed (`PG_RELEASED` or `PG_PAGEOUT`), go out
+FILESYNC: a page that will not be there any more cannot be sent twice.
+Because the pages are write-protected while they are sent, the data go
+into the request without a copy, as external mbufs on the pages, and
+`nfs_writerpc()` waits at the end until the network has let go of all
+of them (`nfsmblk`), since a retransmitted mbuf may still point to a
+page.
 
 ## Locks and events
 

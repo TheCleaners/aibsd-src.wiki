@@ -97,6 +97,31 @@ is called by the transports, by forwarding and by ICMP:
    fails with `EMSGSIZE`, from which TCP's path-MTU discovery and
    ICMP "fragmentation needed" for forwarded packets follow.
 
+```mermaid
+flowchart TD
+  %% level: 2. Parent: the level 1 map (to come). Child: what keeps a TCP connection alive after close(2) (Sockets).
+  %% code: sys/netinet/tcp_output.c tcp_output; sys/netinet/ip_output.c ip_output; sys/net/route.c rtcache_validate; sys/net/nd.c nd_resolve, nd_timer; sys/net/if_wg.c wg_output, wg_send_data_msg
+  S["socket: so_snd"] --> T["TCP: tcp_output()"]
+  S --> U["UDP"]
+  T --> IP["ip_output()"]
+  U --> IP
+  IP -->|"rtcache_validate()"| R["route: rt_ifp, gateway"]
+  IP -->|"pfil hooks"| N["npf"]
+  IP --> IF["if_output of rt_ifp"]
+  IF -->|Ethernet| ND["nd_resolve() on the llentry"]
+  ND -->|"address known"| Q["interface send queue, driver"]
+  ND -->|"not known: packet waits on the entry"| H["ARP or ND6 request, nd_timer()"]
+  H -->|"answer"| Q
+  IF -->|"wg(4)"| WG["stable session: encrypt"]
+  WG -->|"UDP to the peer's endpoint"| IP
+  WG -->|"no session: wgp_pending"| HS["handshake"]
+```
+
+*Level 2 ([diagrams](Diagrams)).  What does an outgoing packet pass?*
+Two places hold packets back until somebody answers, the neighbour
+entry and the wg peer, and both limit how many.  A packet through wg
+goes through IP twice.
+
 ## IPv6
 
 The IPv6 path has the same shape in `sys/netinet6/`: `ip6intr()` /
@@ -145,6 +170,10 @@ is marked `RTF_UPDATING`: a lookup from a soft interrupt then fails
 thread waits for the update.  An entry is freed only after deletion
 from the table and after every reference and psref is gone; `rt_free()`
 from a soft interrupt hands the destruction to a workqueue.
+`rt_update_prepare()` sets the flag, waits for its turn (one update at
+a time in the whole system, `rt_update_global`), and then waits until
+only its own reference is left and every psref is gone.  So nobody sees
+an entry half changed, and readers need no lock per entry.
 
 Each destination has **one** route: there is no multipath.  That is a
 [Roadmap](Roadmap#storage-and-networking-gaps) gap and core change 90
@@ -187,6 +216,28 @@ could show as expired for up to a second before the timer fired and
 changed its state, and anyone waiting for the shown time and then
 looking found it unchanged.
 
+### One entry, one timer
+
+ARP and ND6 plug into `nd.c` through a `struct nd_domain`: limits,
+times, and functions to send a request, to report failure and to free
+the entry.  An entry has one callout for everything, and what it means
+depends on the state: ask again (`INCOMPLETE`, `PROBE`,
+`UNREACHABLE`), stop trusting (`REACHABLE`), start asking (`DELAY`),
+throw away (`STALE`, `WAITDELETE`).  `WAITDELETE` is where an entry
+stays that got no answer, for a time that grows with the number of
+requests sent.  A new packet starts asking again, but until an answer
+comes the sender is told `EHOSTDOWN` at once (`EHOSTUNREACH` behind a
+gateway; the entry carries `LLE_UNRESOLVED`).
+
+`STALE` is no fault: the address is used, and the first packet moves
+the entry to `DELAY`, which gives the reply to that packet time to
+confirm the neighbour before anything is asked.
+
+The pending callout owns one reference, so `nd_set_timertick()` drops
+one when it stops a pending callout and takes one when it sets it.  The
+table owns another (`LLE_LINKED`), and the handler returns at once if
+the entry has left the table.
+
 ## TCP and UDP
 
 **Protocol control blocks.**  Every TCP or UDP socket has an
@@ -216,6 +267,18 @@ callouts.  **Congestion control** is a pluggable module
 system-wide with `net.inet.tcp.congctl.selected`.  Received data is
 appended to the socket's receive buffer and the reader woken; out of
 order segments wait in the reassembly queue.
+
+**`tcp_close()` against its timers.**  The four timers and the delayed
+ACK are callouts that take `softnet_lock`.  `tcp_close()` holds that
+lock and must wait for them, which would deadlock.  So it sets
+`TF_DEAD`, takes the control block out of reach (`inpcb_destroy()`),
+and calls `callout_halt()` with the lock as interlock, which drops it
+while waiting.  A handler that gets the lock in between sees `TF_DEAD`
+and leaves.  A handler also asks `callout_expired()`, since between its
+firing and its getting the lock the timer may have been set again.
+This is the usual pattern for a callout that needs its owner's lock.
+How a connection ends after close(2) is in
+[Sockets](Sockets#the-end-of-a-connection).
 
 **UDP** (`udp_usrreq.c`, `udp6_usrreq.c`) finds the PCB, checks the
 checksum, delivers to one socket, or to every matching socket for

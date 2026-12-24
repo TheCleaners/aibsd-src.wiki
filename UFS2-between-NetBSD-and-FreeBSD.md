@@ -1,4 +1,4 @@
-*Part B5, chapter 6 (The kernel: files and storage) · previous: [Disks, partitions and wedges](Disks-partitions-and-wedges) · [contents](Home) · next: [tmpfs](tmpfs)*
+*Part B5, chapter 6 (The kernel: files and storage) · previous: [Disks, partitions and wedges](Disks-partitions-and-wedges) · [contents](Home) · next: [WAPBL: the metadata log](WAPBL-the-metadata-log)*
 
 # UFS2 between NetBSD and FreeBSD
 
@@ -96,7 +96,9 @@ physical block log (`sys/kern/vfs_wapbl.c`, glue in
   write cache is flushed (sysctl `vfs.wapbl.flush_disk_cache`), a
   commit header is written and flushed, and only then are the blocks
   written to their homes.  Freed blocks are returned to the bitmaps
-  only after the commit that freed them.
+  at the start of the commit that freed them, under the log's writer
+  lock, so the changed bitmaps travel in the same transaction; no
+  operation can use them again before the commit.
 - **Where the log lives** (`fs_journal_location`): at the end of the
   partition, after the file system, or inside the file system as
   reserved blocks; `fs_journallocs` holds the address, size and block
@@ -104,6 +106,9 @@ physical block log (`sys/kern/vfs_wapbl.c`, glue in
 - **Replay**: at mount, a log with committed transactions is replayed
   ([below](#what-netbsd-does-with-a-superblock-it-reads)); inodes
   recorded as unlinked-but-open are freed.
+
+How transactions, commits, the tail and replay work inside is in
+[WAPBL: the metadata log](WAPBL-the-metadata-log).
 
 A journal on a disk with a volatile write cache is only as good as the
 cache flushes; how a failed flush is handled is

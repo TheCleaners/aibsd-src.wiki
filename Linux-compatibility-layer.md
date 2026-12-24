@@ -467,6 +467,71 @@ stay private additions at the end.  Since 5.6:
 The conversion was done in place, keeping NetBSD's locking and race
 handling rather than rewriting from scratch.
 
+**Callbacks run under the fence's lock.**  `dma_fence_signal()` runs
+the callbacks with the lock held, so a callback must not signal or wait
+on the same fence, nor sleep, and whatever it locks comes after the
+fence's lock in the order.  In return `dma_fence_remove_callback()`,
+which takes the same lock, is a barrier: when it returns, the callback
+has finished or will never run.  That is why
+`dma_fence_wait_any_timeout()` may keep the record its callbacks write
+to on its own stack.
+
+**Signalling is enabled on demand**: the first waiter or callback calls
+the driver's `enable_signaling`.  A test with `dma_fence_is_signaled()`
+enables nothing, but it is not a pure test either: it asks the driver
+(`ops->signaled`) and, if the answer is yes, signals the fence and runs
+its callbacks there and then.
+
+**A sync file** registers one callback on its fence, for the first who
+polls it (`sf_fcb`), and wakes everyone who polls from there.
+
+```mermaid
+classDiagram
+  %% level: 2. Parent: the level 1 map (to come). Children: none.
+  %% code: sys/external/bsd/drm2/include/linux/dma-fence.h, dma-fence-array.h, dma-fence-chain.h, sync_file.h; sys/external/bsd/drm2/linux/linux_dma_resv.c; struct wait_any in linux_dma_fence.c
+  class dma_fence {
+    refcount
+    lock : extern_lock or inline_lock
+    flags : SIGNALED, ENABLE_SIGNAL
+    cb_list : until signalled
+    f_cv : dma_fence_default_wait
+  }
+  class dma_fence_array {
+    base : dma_fence
+    num_pending
+  }
+  class dma_fence_chain {
+    base : dma_fence
+    dfc_prev
+    dfc_fence
+  }
+  class dma_resv {
+    lock : ww_mutex
+    fences : RCU list
+  }
+  class sync_file {
+    sf_lock
+    sf_fcb : one callback
+    sf_selq
+  }
+  class wait_any {
+    fcb
+    common : lock, cv, done
+  }
+  dma_fence <|-- dma_fence_array : base
+  dma_fence <|-- dma_fence_chain : base
+  dma_fence_array o-- dma_fence : members, references
+  dma_fence_chain o-- dma_fence : dfc_prev, dfc_fence
+  dma_resv o-- dma_fence : references
+  sync_file --> dma_fence : sf_fence, reference
+  wait_any ..> dma_fence : callback while waiting
+```
+
+*Level 2 ([diagrams](Diagrams)).  What can wait on a fence?*  Arrays
+and chains are fences and hold fences, so a wait can fan out.  Only the
+dotted arrow has no reference of its own: the caller of the wait holds
+it.
+
 ### Fence arrays — `<linux/dma-fence-array.h>`
 
 One fence standing for several: it signals when all members have,
@@ -669,6 +734,11 @@ that, so, as in FreeBSD's LinuxKPI:
 - **Kthreads** made with `kthread_run` keep their state in a structure
   hung off the thread's task, which holds a reference so that
   `kthread_stop(task)` works after the thread has exited.
+  `kthread_park()` returns when the thread is in `kthread_parkme()`,
+  `kthread_stop()` when its function has returned; a stop also ends a
+  park.  Both wake the thread once, so its loop must test
+  `kthread_should_stop()` and `kthread_should_park()` before each
+  sleep.
 
 ### ACPI — `<linux/acpi.h>`, `linux_acpi.c`
 

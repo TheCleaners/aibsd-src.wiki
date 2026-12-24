@@ -150,6 +150,33 @@ matter to a driver writer:
   completed request, which updates the statistics, feeds the entropy
   pool and calls `biodone()`.
 
+### Who ends a request
+
+A request may pass several queues, each with its own rule for the end:
+
+- a **wedge** makes a header for the parent (`dkstart()`), and
+  `dkiodone()` ends the original.  The header is allocated with the
+  wedge's queue lock dropped, so the request then taken off the queue
+  need not be the one looked at before; `dkstart()` takes whatever it
+  gets;
+- **dksubr** counts nothing in flight: it knows the queue and the one
+  deferred request.  What is in the hardware is the driver's to count
+  (`sc_queuecnt` in ld(4));
+- the **hardware driver** calls `dk_done()` once per request.
+
+The wedge's detach shows the order to follow: refuse new opens
+(`disk_begindetach()`); stop the queue (`sc_iostop`: what is queued
+fails with `ENXIO`) and halt the restart callout; revoke the device's
+vnodes (`vdevgone()`), which closes them and waits for I/O; then the
+queue is empty, which is asserted; then leave the parent; free last.
+Stop the source, wait for what is under way, free last.
+
+**ATA** adds a freeze: `ata_channel_freeze()` counts reasons not to
+start anything new (a reset, error recovery, a thread at work).  Errors
+whose handling sleeps (a reset, reading the NCQ error log) are not
+handled in the interrupt: it freezes the channel and wakes the
+channel's thread.
+
 ## Buffer queues: bufq(9)
 
 Requests wait in a `struct bufq_state` (`sys/kern/subr_bufq.c`) whose

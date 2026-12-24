@@ -194,6 +194,126 @@ condition variable broadcast): it belongs to the thread asleep in
 hands an object to a callback: what the caller needs afterwards it
 copies before the call.
 
+### Which structure refers to which
+
+```mermaid
+classDiagram
+  %% level: 2. Parent: the level 1 map (to come). Children: who ends a USB transfer, a timeout against completion (below).
+  %% code: sys/dev/usb/usbdivar.h struct usbd_bus, usbd_device, usbd_pipe, usbd_xfer
+  class usbd_bus {
+    ub_lock : protects all below
+    ub_methods : ubm_abortx, ubm_dying
+  }
+  class usbd_device {
+    ud_bus
+  }
+  class usbd_pipe {
+    up_queue : first is with the controller
+    up_running
+    up_aborting
+    up_callingxfer : its callback runs
+    up_callingcv
+    up_abortlwp
+    up_methods : upm_transfer, upm_start, upm_abort
+  }
+  class usbd_xfer {
+    ux_status
+    ux_callback
+    ux_callout
+    ux_aborttask
+    ux_timeout_set
+    ux_timeout_reset
+  }
+  usbd_device --> usbd_bus : ud_bus
+  usbd_pipe --> usbd_device : up_dev
+  usbd_xfer --> usbd_pipe : ux_pipe
+  usbd_xfer --> usbd_bus : ux_bus
+  usbd_pipe o-- usbd_xfer : up_queue
+  usbd_pipe --> usbd_xfer : up_callingxfer
+```
+
+*Level 2 ([diagrams](Diagrams)).  Which USB structure refers to which?*
+A transfer belongs to its driver, not to the pipe: the queue borrows
+it, and once its callback has begun `up_callingxfer` may be compared
+but not followed.
+
+### A transfer's timeout
+
+Three can end a transfer: the controller, an abort, the timeout.
+Whoever changes `ux_status` from `USBD_IN_PROGRESS`, under the bus
+lock, has it, and the others do nothing (`usbd_xfer_trycomplete()`,
+`usbd_xfer_abort()`, `usbd_xfer_timeout_task()`).
+
+```mermaid
+stateDiagram-v2
+  %% level: 3. Parent: which USB structure refers to which (above). Child: a timeout against completion (below).
+  %% model: tests/models/usb/UsbPipeAbort.tla (there: queue, started, ending, calling)
+  %% code: sys/dev/usb/usbdi.c usbd_transfer, usbd_start_next, usbd_xfer_trycomplete, usbd_xfer_abort, usbd_xfer_timeout_task, usbd_xfer_end_unstarted, usb_transfer_complete; all under ub_lock
+  state "queued: USBD_NOT_STARTED" as queued
+  state "started: USBD_IN_PROGRESS" as started
+  state "ending: status set, still on the queue" as ending
+  state "calling: off the queue, callback runs without the lock" as calling
+  [*] --> queued: usbd_transfer
+  queued --> [*]: refused by upm_transfer (no callback)
+  queued --> started: upm_transfer, or usbd_start_next
+  queued --> calling: usbd_xfer_end_unstarted (pipe aborted)
+  started --> ending: controller done (usbd_xfer_trycomplete)
+  started --> ending: usbd_xfer_abort sets USBD_CANCELLED
+  started --> ending: usbd_xfer_timeout_task sets USBD_TIMEOUT
+  ending --> calling: usb_transfer_complete
+  calling --> [*]: callback returned
+```
+
+*Level 3 ([diagrams](Diagrams)).  Who ends a USB transfer?*  The three
+edges out of `started` compete, and the bus lock lets one win.  In
+`ending` an abort or a timeout may drop the lock while the controller
+stops: the transfer is then on the queue and belongs to nobody else.
+
+The timeout takes two steps, because aborting in the controller may
+sleep: a callout (`usbd_xfer_timeout()`), then a USB task that does the
+abort.  Completion cannot wait for either, as it holds the lock they
+need.  So a callout or task may run late and find the transfer
+finished, or finished **and submitted again**.  Two flags settle it.
+`ux_timeout_set`: a callout or task is on its way.  `ux_timeout_reset`:
+since then the transfer has been submitted anew.  Submitting while the
+first flag is set only sets the second
+(`usbd_xfer_schedule_timeout()`); the late callout or task then starts
+the callout again (`usbd_xfer_probe_timeout()`) and does nothing else.
+There is never more than one of them, and no completion waits.
+
+```mermaid
+sequenceDiagram
+  %% level: 4. Parent: who ends a USB transfer (above), the timeout's edge. Children: none.
+  %% model: not in UsbPipeAbort, whose timeout task always finds the transfer in progress
+  %% code: sys/dev/usb/usbdi.c usbd_xfer_timeout, usbd_xfer_cancel_timeout_async, usbd_xfer_schedule_timeout, usbd_xfer_probe_timeout
+  participant C as callout: usbd_xfer_timeout
+  participant H as controller's softint
+  participant X as xfer, under ub_lock
+  Note over X: ux_timeout_set
+  H->>X: takes ub_lock
+  C->>C: fires, waits for ub_lock
+  H->>X: usbd_xfer_trycomplete: callout_stop comes too late
+  Note over X: ux_timeout_set stays
+  H->>X: completes, and the driver submits it again
+  H->>X: usbd_xfer_schedule_timeout: ux_timeout_reset
+  H->>X: releases ub_lock
+  C->>X: usbd_xfer_probe_timeout: reset is set
+  C->>X: clear reset, callout_schedule, full time again
+  Note over C,X: the new submission is not timed out by the old callout
+```
+
+*Level 4 ([diagrams](Diagrams)).  What if a USB timeout fires while the
+transfer completes and is submitted again?*  The second flag is the
+message from the submitter to a callout it could not stop.
+
+**Commands of xhci(4)** (address a device, configure an endpoint, stop
+one) go through a ring of their own, one at a time: `sc_command_addr`
+is the address of the command in progress, and `sc_cmdbusy_cv` is
+where those who want to be next wait.  The completion event names the
+command by that address.  A thread that gives a command sleeps with the
+bus lock released, so what it knew before the command it reads again
+after.
+
 ### The state of a pipe
 
 `usbd_get_pipe_info()` tells a driver how a pipe stands: the
