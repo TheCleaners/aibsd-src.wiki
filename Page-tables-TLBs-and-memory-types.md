@@ -12,7 +12,7 @@ while they are mapped.
 
 The running example is aiBSD's per-page cache attributes
 (`sys/arch/x86/x86/pmap_cacheattr.c`), which the last section walks
-through, including a bug that taught a lesson about the TLB.
+through, together with what it shows about stale TLB entries.
 
 Prerequisites: [Memory and DMA](Memory-and-DMA) (pages, UVM objects,
 mapping memory into a process).
@@ -103,8 +103,10 @@ explicitly invalidated.
 In NetBSD, `pmap_tlb_shootdown(pmap, va, pte, why)` queues an
 invalidation of `va` for every CPU that may hold it (`x86/x86/x86_tlb.c`;
 up to 16 addresses per batch, beyond that everything is flushed), and
-`pmap_update(pmap)` sends the interrupts and waits until all CPUs are
-done.  The `pte` argument tells it whether the entry was global (then
+`pmap_update(pmap)` sends the interrupts and waits until all CPUs have
+*answered*: a target takes its copy of the request, answers, and
+invalidates afterwards, still inside its handler
+([what pmap_page_protect promises](#what-pmap_page_protect-promises)).  The `pte` argument tells it whether the entry was global (then
 all CPUs, not only those running the pmap) and whether it was a large
 page.  The rule of thumb: **after changing or removing a live entry,
 shoot down every address whose translation went through it** — the
@@ -273,7 +275,7 @@ page tables (pmap(9)).  Its interface is machine-independent:
   shootdowns queued so far.  Changes are not guaranteed visible
   everywhere before it.
 
-The x86 implementation (`x86/x86/pmap.c`, ~6000 lines) adds two
+The x86 implementation (`x86/x86/pmap.c`) adds two
 structures every reader of it needs to know.
 
 ### What pmap_page_protect promises
@@ -360,10 +362,10 @@ of RAM**.  That is harmless for ordinary memory, and exactly what the
 aliasing rule forbids for a page a driver maps write-combining.  Two
 consequences in aiBSD:
 
-- Since M0 the direct map covers **only RAM** (the memory clusters
-  from the firmware memory map).  It used to cover everything up to
-  the end of RAM — with more than 4 GiB of RAM, that included the PCI
-  window and firmware areas, a write-back alias of device registers.
+- The direct map covers **only RAM** (the memory clusters from the
+  firmware memory map).  Covering everything up to the end of RAM
+  would, with more than 4 GiB of RAM, take in the PCI window and
+  firmware areas: a write-back alias of device registers.
   `mm_md_direct_mapped_phys()` (used by `/dev/mem`, EFI and physmap)
   now answers yes only for RAM; everything else is mapped through
   `bus_space(9)` with the right type.
@@ -385,6 +387,188 @@ programs that parse firmware tables through `/dev/mem` read unaligned,
 which is why firmware memory is not mapped as a device.
 Access to what is not RAM through `/dev/mem` needs securelevel 0 or
 lower.
+
+## Inside the pmaps
+
+Each port has its own page-table code, and they differ most in how a
+change reaches the other CPUs:
+
+| Port | Code | Who else must be told of a change |
+|---|---|---|
+| amd64, i386 | `arch/x86/x86/pmap.c`, `x86_tlb.c` | an IPI to each CPU in the pmap's set |
+| aarch64 | `arch/aarch64/aarch64/pmap.c`; the shared pmap with option `PMAP_MI` | nobody: `tlbi ...is` reaches every CPU of the inner-shareable domain |
+| 32-bit Arm | `arch/arm/arm32/pmap.c` | broadcast by the hardware on multiprocessors |
+| riscv | the shared pmap, `uvm/pmap/` | an SBI call, the remote `sfence.vma` |
+| mips, PowerPC Book E | the shared pmap | the TLB is filled by software |
+
+aarch64's own pmap and 32-bit Arm use the shared code's address-space
+identifiers (`uvm/pmap/pmap_tlb.c`) and nothing else of it.
+
+```mermaid
+flowchart LR
+    %% level: 2. Parent: the level 1 map (to come). Children: when may the CPU that removed a mapping go on, when can a CPU keep its TLB (below).
+    %% read: sys/arch/x86/x86/pmap.c, x86_tlb.c; sys/arch/aarch64/aarch64/pmap.c; sys/uvm/pmap/pmap.c, pmap_tlb.c
+    uvm["UVM"] --> x86["x86 pmap<br/>pm_lock, pp_lock"]
+    uvm --> a64["aarch64 pmap<br/>pm_lock, pp_pvlock"]
+    uvm --> mi["shared pmap<br/>uvm/pmap/pmap.c"]
+    x86 --> q["pmap_tlb_shootdown()<br/>gathers up to 16 addresses"]
+    q --> now["pmap_tlb_shootnow()<br/>from pmap_update()"]
+    now --> ipi["IPI to the CPUs in pm_cpus"]
+    ipi --> tlb["TLBs of other CPUs"]
+    a64 --> tlbi["tlbi by address and ASID<br/>broadcast by hardware"]
+    tlbi --> tlb
+    mi --> rv["riscv: SBI remote sfence"]
+    rv --> tlb
+    a64 -.-> asid["ASID allocator<br/>pmap_tlb.c, ti_lock"]
+    mi -.-> asid
+```
+
+*Level 2 ([diagrams](Diagrams)).  What does each port do with a
+changed mapping?*  Only x86 gathers and waits in software, which is
+why `pmap_update()` matters most there.  The dotted edges are the
+allocation of identifiers.
+
+**Reverse maps.**  Every pmap keeps, for each managed page, a list of
+its mappings, used by `pmap_page_protect()` and for the modified and
+referenced bits:
+
+- x86: `struct pmap_page` in the `vm_page`.  The first mapping is
+  stored inside it (`pp_pte`), more go on `pp_pvlist`; most pages are
+  mapped once and need no allocation.
+- aarch64: `pp_pv` embedded as the first entry, then a chain.  The low
+  bits of its `pv_va`, free as addresses are page-aligned, hold the
+  referenced and modified state.
+- the shared pmap: the first entry embedded in `vm_page_md`, the
+  attributes in a word beside it, and a generation number that lets a
+  walk notice that the list changed while it had dropped the lock.
+
+**The lock order** is the same problem everywhere: `pmap_enter` goes
+from the pmap to the page, `pmap_page_protect` from the page to the
+pmaps.  x86 resolves it in `pmap_pp_remove()`: with `pp_lock` held it
+takes a reference on the pmap and *tries* its `pm_lock`.  If it gets
+the lock, it drops `pp_lock` and owns the pv entry through the pmap; if
+not, it drops `pp_lock`, waits for the pmap's lock once, and starts
+again from the head of the list.
+
+**Referenced and modified bits.**
+
+- x86 hardware sets the bits in the entry.  Software collects them
+  whenever it replaces or removes an entry, with an atomic exchange,
+  since another CPU may set them at the same moment.
+- aarch64 without hardware help: a new entry can lack the access flag,
+  and a writable page that is clean is mapped read-only with `DBM`
+  set, meaning "writable by right".  The first access or first write
+  faults, and `pmap_fault_fixup()` sets the flag or makes the entry
+  writable and records it in the page, without entering UVM.  A write
+  to a clean page thus costs one trap.
+- riscv: the hardware sets the bits if it has Svadu; else the first
+  access or write faults and `trap_pagefault_fixup()` sets them in the
+  entry and in the page's attributes.
+
+`pmap_clear_modify()` must therefore also make the entries clean or
+read-only and flush them: a TLB entry that already allows writes would
+let a store pass unseen.
+
+### The x86 shootdown
+
+```mermaid
+sequenceDiagram
+    %% level: 3. Parent: what does each port do with a changed mapping (above). Children: none.
+    %% model: x86/TlbShoot.tla labels S2 to S6
+    %% read: sys/arch/x86/x86/x86_tlb.c pmap_tlb_shootdown, pmap_tlb_shootnow, pmap_tlb_intr
+    participant A as CPU A
+    participant M as pmap_tlb_packet, pmap_tlb_pendcount
+    participant B as CPU B
+    participant C as CPU C
+    Note over A: PTE cleared, pmap_tlb_shootdown() noted the address
+    A->>M: S2 atomic_cas_ptr(NULL to its packet), spins while taken
+    A->>M: S3 pendcount = 2
+    A->>B: S4 IPI
+    A->>C: S4 IPI
+    A->>A: invalidate its own TLB
+    B->>M: copy the packet
+    B->>M: dec, pendcount 1
+    C->>M: copy the packet
+    C->>M: dec, pendcount 0
+    C->>M: clear, packet pointer = NULL
+    C->>A: done, TP_DONE in A's packet
+    Note over A: S5 saw TP_DONE, S6 returns
+    B->>B: flush
+    C->>C: flush
+```
+
+*Level 3 ([diagrams](Diagrams)).  When may the CPU that removed a
+mapping go on?*  B and C answer before they flush; that is safe
+because they are in the handler with interrupts off and touch nothing
+through the old mapping.  The pointer is cleared before the done bit,
+so A can start another request at once.  The packet lies on A's
+stack, and nobody reads it after the done bit: hence the copies.  The
+labels are those of `tests/models/x86/TlbShoot.tla`.
+
+### Lazy switching on x86
+
+A switch to a kernel thread does not load another page table, since
+the kernel's half is in all of them.  `pmap_deactivate()` sets
+`ci_tlbstate` from VALID to LAZY, and the CPU stays in the old pmap's
+set `pm_cpus`.  If a shootdown for that pmap arrives, the handler takes
+the CPU out of the set and sets STALE, so a CPU that only runs kernel
+threads is bothered once.  On return to the same process
+`pmap_reactivate()` needs a full flush only if the CPU has left the
+set.  `pmap_activate()` itself loads nothing: it sets
+`ci_want_pmapload`, and `pmap_load()` runs on the way back to user mode
+or when the kernel touches user memory.
+
+```mermaid
+stateDiagram-v2
+    %% level: 3. Parent: what does each port do with a changed mapping (above). Children: none.
+    %% code: sys/arch/x86/x86/pmap.c ci_tlbstate TLBSTATE_: pmap_load1, pmap_reactivate, pmap_deactivate; x86_tlb.c pmap_tlb_intr
+    state "VALID, in pm_cpus" as VALID
+    state "LAZY, in pm_cpus" as LAZY
+    state "STALE, not in pm_cpus" as STALE
+    [*] --> VALID : pmap_load1(), other pmap, cr3 loaded
+    VALID --> VALID : pmap_tlb_intr(), invalidates
+    VALID --> LAZY : pmap_deactivate()
+    LAZY --> VALID : pmap_reactivate(), no flush
+    LAZY --> STALE : pmap_tlb_intr(), user packet, leaves pm_cpus
+    STALE --> VALID : pmap_reactivate(), joins pm_cpus and flushes
+    LAZY --> [*] : pmap_load1(), another pmap
+    STALE --> [*] : pmap_load1(), another pmap
+```
+
+*Level 3 ([diagrams](Diagrams)).  When can a CPU keep its TLB across a
+kernel thread?*  All changes are made on the CPU itself with
+preemption off; the only other party is its own IPI handler.  So
+`pmap_reactivate()` writes VALID *first* and tests the set second:
+from that store on, the handler no longer takes the CPU out.
+
+**aarch64's empty lower half.**  While no user pmap is active,
+`TCR_EL1.EPD0` forbids walks through TTBR0, so a kernel thread cannot
+fill the TLB from a process's tables, not even by speculation.
+`pmap_md_asid_activate()` sets TTBR0 with the identifier in its upper
+bits, then allows walks, then issues `isb`.
+
+### Address-space identifiers
+
+An ASID tags TLB entries with the address space they belong to, so a
+switch needs no flush.  Identifiers are few (256 or 65536 on Arm, up to
+65536 on riscv), processes are not.  `struct pmap_tlb_info`
+(`uvm/pmap/pmap_tlb.c`) stands for one TLB, or for all of them where a
+broadcast reaches them all: a bitmap of identifiers in use, a hint
+where to look next, the number of free ones, and a list of the pmaps
+that hold one, all under `ti_lock`.  `struct pmap_asid_info` in the
+pmap holds its identifier for that TLB; identifier 0 is the kernel's.
+
+The rule behind the design: an identifier may be given to an address
+space only when no TLB still holds entries that another made under
+it.  Two ways to meet it are chosen per port by
+`PMAP_TLB_FLUSH_ASID_ON_RESET`.  Where one identifier can be flushed
+cheaply (aarch64, riscv, 32-bit Arm with the per-ASID operation), a
+given-up identifier is free at once, and its old entries are flushed
+when it is handed out again.  Elsewhere (mips, Book E) identifiers are
+handed out in rising order and not reused until all are gone; then the
+allocator starts a new round with one flush, which pays for many
+processes.  x86 does not use this code; its pmap gives processes no
+identifiers.
 
 ## Linux, for comparison
 

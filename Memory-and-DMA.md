@@ -666,6 +666,26 @@ address; it needs a temporary mapping
 clears a bounce state left by an earlier load of the same map (a raw
 load never bounces).
 
+### What each sync does to the cache
+
+On Arm (`arch/arm/arm32/bus_dma.c`, used by aarch64 too),
+`bus_dmamap_sync()` on memory that is not coherent does this:
+
+| Operation | Cache | Why |
+|---|---|---|
+| `PREWRITE` | write back | the device must read what the CPU wrote |
+| `PREREAD` | invalidate; write back and invalidate the partial lines at both ends | a dirty line written out later would destroy what the device stored; a partial line holds a neighbour's data |
+| both | write back and invalidate | |
+| `POSTREAD` | invalidate again | the CPU may have loaded lines by speculation while the device wrote; they are clean, so dropping them loses nothing |
+| `POSTWRITE` | nothing | |
+
+For coherent memory only barriers remain.  If the map bounces,
+`PREWRITE` copies into the bounce buffer before its cache operation,
+and `POSTREAD` copies out after it.  A buffer that a device writes
+therefore starts and ends on a cache line: the write-back at the ends
+protects a neighbour's data only while nobody writes to the neighbour
+during the transfer, and `POSTREAD` drops the whole line.
+
 ### Why a skipped sync loses data on a non-coherent device
 
 A new page is zero-filled through the cached direct map, so its zeros

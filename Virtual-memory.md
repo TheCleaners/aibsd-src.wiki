@@ -127,8 +127,9 @@ comment at the top of `uvm/uvm_fault.c` draws the cases; in words:
 Faults also map neighbouring pages that are already resident ("fault
 ahead"), so a sequential reader faults far less than once per page.
 
-**Locking order** in UVM is maps, then amap, then object, then anon,
-then the page queues.  To read from disk, the fault handler marks the
+**Locking order** in UVM is maps, then amap (whose lock is also the
+lock of its anons), then object, then a page's interlock, then the page
+queues.  To read from disk, the fault handler marks the
 page busy (`PG_BUSY`), drops every lock and sleeps; afterwards the
 world may have changed (the entry unmapped, the page freed), so it
 starts over from the lookup (`ERESTART`, the *ReFault* loop).  Restart

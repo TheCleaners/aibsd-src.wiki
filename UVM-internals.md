@@ -629,12 +629,19 @@ same memory.
 
 ## Faults and mappings
 
-The fault handler (`uvm_fault.c`) follows the lock order maps, amap,
-object, anon, page queues.  It takes the map read-locked, then the
-amap's lock (for writing if the amap is not shared or the access is a
-write, else for reading), then the object's lock (for reading unless
-the fault will dirty the object), upgrading with `rw_tryupgrade` or
-restarting when it turns out to need more.  The owner's locks are held
+The fault handler (`uvm_fault.c`) follows the lock order maps, amap
+(an anon has no lock of its own: `an_lock` is the lock of the amap
+that holds it, asserted as `anon->an_lock == amap->am_lock`), object,
+a page's interlock, page queues.  It takes the map read-locked, then
+the amap's lock (for writing if the amap is not shared or the access
+is a write, else for reading), then the object's lock (for reading
+unless the fault will dirty the object), upgrading with
+`rw_tryupgrade` or restarting when it turns out to need more.  That
+holds where the pmap allows concurrent faults on one page (x86,
+32-bit Arm); ports that define `__HAVE_UNLOCKED_PMAP` (aarch64, riscv,
+mips, and powerpc but its IBM 4xx kernels) start both layers with a
+write lock, and what follows about faults in parallel applies to the
+first group only.  The owner's locks are held
 from the lookup of the page through `pmap_enter`.
 
 With the object only read-locked, the lookup of resident pages
@@ -685,6 +692,225 @@ object: its pages fault in on first touch (in kernel mode), are owned,
 sit on the paging queues and can go to swap like user memory.  Wired
 kernel memory (`UVM_KMF_WIRED`, and everything kmem(9) and pools use)
 is unowned pages entered with `pmap_kenter_pa`.
+
+### One attempt at a fault
+
+`uvm_fault_internal()` is a loop: it runs one attempt and repeats while
+the answer is `ERESTART`.  An attempt either succeeds, fails for good,
+or has dropped every lock and starts again from the map lookup.
+Nothing learned in a failed attempt is trusted later, with two
+exceptions kept in `struct uvm_faultctx`: the lock modes that turned
+out to be needed, and a spare anon.  One attempt:
+
+1. `uvm_fault_check()`: `uvmfault_lookup()` read-locks the map (and a
+   submap), and the protection is checked against the entry.  A write
+   to an entry marked *needs-copy* calls `uvmfault_amapcopy()` first
+   and restarts; a read of such an entry only maps without write
+   permission.  On the first attempt only, the range is widened to
+   neighbours by the entry's advice.  The amap is locked and its anons
+   looked up.
+2. `uvm_fault_upper_lookup()` maps resident neighbours found in the
+   amap, if they are neither busy nor lent.  If the faulting address
+   has an anon, `uvm_fault_upper()` handles it.
+3. Otherwise an object with its own `pgo_fault` takes over entirely;
+   else `uvm_fault_lower()` does.
+
+| Case | Condition | Result |
+|---|---|---|
+| 1A | an anon is there, and this is a read, or the anon has one reference | its page is mapped; read-only if the anon has more references |
+| 1B | an anon is there, a write, more than one reference | the page is copied to a new anon, which replaces the old one in the amap |
+| 2A | no anon; a shared mapping, or a read | the object's page is mapped; read-only if a write must copy |
+| 2B | no anon; a private mapping is written, or there is no object | copied, or zero-filled, into a new anon |
+
+```mermaid
+flowchart TD
+    %% level: 3. Parent: who points to whom in user memory (Amaps and anons, below). Children: none.
+    %% read: sys/uvm/uvm_fault.c uvm_fault_internal, uvm_fault_check, uvm_fault_upper, uvm_fault_lower, uvmfault_anonget, uvmfault_promote
+    start["uvm_fault_check()<br/>lookup, protection, needs-copy"] --> anon{"anon at the address?"}
+    anon -- yes --> get["uvmfault_anonget()"]
+    get -- "not in memory: uvm_swap_get()" --> get
+    get --> cow{"write, and<br/>an_ref above 1?"}
+    cow -- "yes: 1B" --> prom["uvmfault_promote()<br/>new anon, copy"]
+    cow -- "no: 1A" --> loan{"write to a lent page?"}
+    loan -- yes --> brk["uvm_loanbreak_anon()<br/>new page, same anon"]
+    loan -- no --> enter["pmap_enter(), pmap_update()"]
+    brk --> enter
+    anon -- no --> obj{"object?"}
+    obj -- "none: zero fill" --> prom
+    obj -- "has pgo_fault" --> own["the pager does it all"]
+    obj -- yes --> res["uvm_fault_lower_lookup()<br/>else uvm_fault_lower_io()"]
+    res --> priv{"write to a<br/>private mapping?"}
+    priv -- "yes: 2B" --> prom
+    priv -- "no: 2A" --> enter
+    prom --> enter
+```
+
+*Level 3 ([diagrams](Diagrams)).  Which page does a fault map?*  Left
+out: any box may drop all locks and return `ERESTART`, back to the
+top, after a sleep in which the map or the amap changed, for want of
+memory, or when a read lock could not be upgraded.
+
+**The lock mode climbs and never falls.**  The context keeps
+`upper_lock_type` and `lower_lock_type`.  An attempt starts with the
+weakest mode likely to do; when it needs more, `rw_tryupgrade()` is
+tried, and if another reader is there, everything is unlocked, the
+mode in the context raised, and the fault restarts.  As the mode is
+not lowered within one fault, the restarts end.
+
+**The old mapping goes before the copy.**  When a fault copies a page
+(1B or 2B), another thread of the process may have the old page mapped
+read-only.  `uvmfault_promote()` removes that mapping (`pmap_remove()`,
+`pmap_update()`) before it copies, so no thread writes to the new page
+while another still reads the old one at the same address.
+
+**Sleeping.**  A page that is not in memory is read with every lock
+dropped except what the pager needs, the page busy meanwhile.
+Afterwards `uvmfault_relock()` locks the maps again, which succeeds
+only if the map's timestamp has not moved; then the amap slot is
+checked to be as it was.  If not, the fault restarts; the page stays
+in memory, so the next attempt is short.  A new anon allocated by an
+attempt that must restart is kept in `anon_spare`, so an unlucky fault
+does not allocate again each time; the end of `uvm_fault_internal()`
+frees one that was not used.
+
+## Amaps and anons
+
+**The structure** (`uvm_amap.c`).  An amap has `am_nslot` slots, one
+per page of address space, and three arrays: `am_anon[slot]` is the
+anon or NULL; `am_slots[]` lists the used slots densely, `am_nused` of
+them; `am_bckptr[slot]` is a slot's position in `am_slots`.  Looking up
+a slot, adding and removing are constant time (removal moves the last
+entry of `am_slots` into the hole), and walking the anons costs what
+is used, not what is reserved.  A map entry reaches its part through
+its `aref`: the amap and a page offset into it.
+
+```mermaid
+classDiagram
+    %% level: 2. Parent: the level 1 map (to come). Children: which page does a fault map (above), where is the content of an anonymous page (below).
+    %% read: sys/uvm/uvm_map.h, uvm_amap.h, uvm_anon.h, uvm_page.h, uvm_object.h
+    class vm_map_entry {
+        start, end
+        offset
+        etype : needs-copy, copy-on-write
+        aref : ar_amap, ar_pageoff
+    }
+    class vm_amap {
+        am_lock
+        am_ref
+        am_nslot, am_nused
+        am_anon[]
+        am_slots[], am_bckptr[]
+        am_ppref[]
+    }
+    class vm_anon {
+        an_lock : same as am_lock
+        an_ref
+        an_page
+        an_swslot
+    }
+    class uvm_object {
+        vmobjlock
+        pgops
+        uo_pages : radix tree
+        uo_refs
+    }
+    class vm_page {
+        flags : owner's lock
+        pqflags : interlock
+        loan_count, wire_count
+        uobject, offset
+        uanon
+        mdpage : reverse map
+    }
+    class swap_slot
+    vm_map_entry --> "0..1" vm_amap : upper layer
+    vm_map_entry --> "0..1" uvm_object : lower layer
+    vm_amap --> "0..n" vm_anon : one per used slot
+    vm_anon --> "0..1" vm_page : in memory
+    vm_anon --> "0..1" swap_slot : on swap
+    uvm_object --> "0..n" vm_page
+```
+
+*Level 2 ([diagrams](Diagrams)).  Who points to whom in user memory?*
+A page has one owner, so one lock covers its `flags`: the object's or
+the amap's.  An anon shares the amap's lock, and so do all amaps
+copied from it.
+
+**Allocation is lazy and in pieces.**  A fresh private mapping has no
+amap, only the needs-copy flag.  The first write calls `amap_copy()`.
+For an entry of `UVM_AMAP_LARGE` (256) pages or more it clips the entry
+to the `UVM_AMAP_CHUNK` (16) pages around the fault, so a large sparse
+mapping does not pay for a large array.
+
+**Copy-on-write after fork.**  fork gives the child the same amap,
+marks both entries needs-copy and write-protects the parent.  Whoever
+writes first calls `amap_copy()`.  With only one reference left the
+entry takes the amap over; the count is looked at without the lock
+first, which is safe because a count of one means that this entry, in a
+map held locked, is the only user, and again under the lock before a
+copy.  Otherwise a new amap gets the same anons, each with one more
+reference; no page is copied yet, that is case 1B, page by page.
+
+**Why the copy shares the lock.**  An anon can now sit in two amaps
+but has one `an_lock`, so all amaps descended from one by copying share
+a reference-counted lock (`rw_obj_hold()`).  It is set before the new
+amap has a used slot, because swapoff walks the list of all amaps and
+looks at `am_nused` first.  A family of forked processes therefore
+works under one lock.
+
+**Partial references.**  When only part of a mapping goes away, some
+slots lose their last user while the rest stays.  `am_ppref` holds a
+count per slot, run-length encoded: a run is written in its first one
+or two elements, a positive value for a run of one, a negative value
+followed by the length for a longer run.  The array is made on the
+first partial unmap; if there is no memory for it, the amap is marked
+`PPREF_NONE` and keeps its anons until the whole amap goes.
+`amap_pp_adjref()` changes a range, splits and merges runs, and frees
+the anons of slots that reach zero.
+
+**An anon** (`uvm_anon.c`) has a reference count, a page or none, and
+a swap slot or none.  All four combinations of the last two occur:
+only a page (never paged out), only a slot (paged out), both (paged in
+and unchanged since), and neither, with the slot set to `SWSLOT_BAD`,
+after a read error.
+
+```mermaid
+stateDiagram-v2
+    %% level: 3. Parent: who points to whom in user memory (above). Children: none.
+    %% read: sys/uvm/uvm_fault.c uvmfault_promote, uvmfault_anonget; uvm_pdaemon.c uvmpd_scan_queue; uvm_pager.c; uvm_anon.c
+    state "Page only" as Page
+    state "Page being written, PG_PAGEOUT" as Writing
+    state "Slot only" as Slot
+    state "Page and slot" as Both
+    state "SWSLOT_BAD, content lost" as Bad
+    [*] --> Page : uvmfault_promote(), am_lock
+    Page --> Writing : uvmpd_scan_queue(), new slot, am_lock
+    Writing --> Slot : write done, uvm_page_unbusy() frees the page
+    Writing --> Page : write failed, slot taken away
+    Slot --> Both : uvmfault_anonget(), uvm_swap_get()
+    Slot --> Bad : read failed, uvm_swap_markbad()
+    Both --> Slot : uvmpd_scan_queue(), page clean, no I/O
+    Both --> Writing : uvmpd_scan_queue(), page dirty, old slot freed
+    Both --> Page : swapoff or wiring, slot freed
+    Page --> [*] : uvm_anfree()
+    Slot --> [*] : uvm_anfree()
+    Both --> [*] : uvm_anfree()
+    Bad --> [*] : uvm_anfree()
+```
+
+*Level 3 ([diagrams](Diagrams)).  Where is the content of an anonymous
+page?*  A store to a page in "Page and slot" changes nothing here: the
+slot becomes stale, and the page daemon finds out from the modified
+bit.  While the page is being written or read it is busy, and an anon
+freed meanwhile is released by whoever ends the I/O.
+
+**Loans.**  A page may be lent to the kernel (wired, `loan_count`
+raised) or to an anon (which then points at a page an object owns).
+While lent it is mapped read-only everywhere.  An owner that wants to
+write gets a new page and leaves the old one to the borrowers
+(`uvm_loanbreak()`, `uvm_loanbreak_anon()`).  An owner that goes away
+leaves an ownerless page; an anon that still borrows it becomes the
+owner when someone next looks, otherwise the last borrower frees it.
 
 ## An object's own bookkeeping
 

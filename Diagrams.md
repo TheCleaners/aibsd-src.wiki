@@ -58,6 +58,10 @@ drawn.
 - [Reaching another CPU: which mechanism runs on top of which](Execution-contexts-and-deferred-work#how-the-layers-are-built)
 - [Futexes: which structure points at which, under which lock](Futexes#the-object-exists-only-while-someone-uses-it)
 - [Descriptors: what lies between a number and an open file](Files-descriptors-and-device-nodes#the-table-and-lookups-without-a-lock)
+- [Who points to whom in user memory](UVM-internals#amaps-and-anons)
+- [How memory comes back when it runs short](Swap-and-the-page-daemon#paging-out)
+- [What each port does with a changed mapping](Page-tables-TLBs-and-memory-types#inside-the-pmaps)
+- [From a device interrupt to a soft interrupt](Interrupts-traps-and-soft-interrupts#device-interrupts)
 - [How a model is kept in step with its code](Models-of-kernel-protocols#keeping-a-model-true-to-the-code)
 
 **Level 3.**
@@ -66,8 +70,14 @@ drawn.
 - [A futex wait times out while another thread wakes](Futexes#who-drops-the-waiters-reference)
 - [close() while another thread reads](Files-descriptors-and-device-nodes#closing-a-descriptor-that-others-use)
 - [Opening a device that is being detached](Devices-and-drivers#references)
+- [Which page a fault maps](UVM-internals#one-attempt-at-a-fault)
+- [Where the content of an anonymous page is](UVM-internals#amaps-and-anons)
+- [When the CPU that removed a mapping may go on (x86)](Page-tables-TLBs-and-memory-types#the-x86-shootdown)
+- [When a CPU can keep its TLB across a kernel thread (x86)](Page-tables-TLBs-and-memory-types#lazy-switching-on-x86)
+- [What happens to the interrupted thread when a soft interrupt blocks](Interrupts-traps-and-soft-interrupts#soft-interrupts)
 - [Resetting a USB device in place](USB#resetting-a-device-with-its-driver-attached):
   the request's states
 
 **Level 4.**
 - [How an overwritten waiters bit is noticed](LWPs-their-locks-and-sleep-queues#turnstiles)
+- [Why the page daemon cannot sleep through a wakeup](Swap-and-the-page-daemon#waking-the-daemon-and-the-waiters)

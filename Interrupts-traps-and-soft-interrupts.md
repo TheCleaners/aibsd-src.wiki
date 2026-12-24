@@ -85,6 +85,38 @@ bits share one 64-bit word (`ci_istate`), updated with one
 compare-and-swap.  Raising the IPL is thus a single store, which
 matters because every spin mutex raises it.
 
+`Xspllower` and `Xdoreti` (the end of an outer interrupt) run the same
+loop: interrupts off, look for a pending source that the target level
+allows, take the highest, run it, and look again.  Only when the look
+finds nothing is the level lowered, still with interrupts off, so
+nothing pending is left behind a lowered level.
+
+```mermaid
+flowchart TD
+    %% level: 2. Parent: the level 1 map (to come). Child: what happens to the interrupted thread when a soft interrupt blocks (below).
+    %% read: sys/arch/amd64/amd64/spl.S spllower, Xdoreti, Xsoftintr; sys/kern/kern_softint.c softint_schedule
+    irq["device interrupt"] --> masked{"source's level above<br/>ci_ilevel?"}
+    masked -- no --> pend["bit set in ci_ipending"]
+    masked -- yes --> h["driver's handler"]
+    h --> sched["softint_schedule()<br/>queue on si_q"]
+    sched --> trig["softint_trigger()<br/>bit set in ci_ipending"]
+    pend --> look
+    trig --> look
+    h --> doreti["Xdoreti, end of interrupt"]
+    splx["splx() lowers the level"] --> spllower["Xspllower"]
+    doreti --> look{"pending and allowed<br/>at the target level?"}
+    spllower --> look
+    look -- "highest is a device" --> h
+    look -- "highest is a soft interrupt" --> soft["Xsoftintr<br/>softint_dispatch()"]
+    soft --> look
+    look -- none --> back["ci_ilevel lowered,<br/>return"]
+```
+
+*Level 2 ([diagrams](Diagrams)).  From a device interrupt to a soft
+interrupt, on amd64.*  The loop at the bottom is the point: the level
+is lowered only after a look, with interrupts off, that found nothing
+more to run.
+
 **Handlers** return 1 if their device interrupted and 0 if not, by
 convention, since several may share a line.  A source can be masked by
 software (`intr_mask()`, counted in `is_mask_count`) while a thread
@@ -142,6 +174,59 @@ current CPU soon.  The rules come from the design:
 Callouts run from the `SOFTINT_CLOCK` softint, network protocol input
 from `SOFTINT_NET` ones.
 
+**How the borrowed context is given back** (amd64).  `Xsoftintr`
+pushes a switch frame whose return address is `softintr_ret`, saves
+the stack pointer in the interrupted thread's pcb, sets `curlwp` to the
+soft interrupt LWP and calls `softint_dispatch(pinned, ipl)` on that
+LWP's stack.  The interrupted thread is *pinned*: it is on no run
+queue, and the soft LWP's `l_switchto` points to it; the address space
+is untouched.  If the handlers return, the stub restores the stack
+pointer and `curlwp` and goes on, and the scheduler never knew.  If a
+handler blocks, `mi_switch()` finds `l_switchto`, takes the pinned
+thread without looking at the run queues, clears `l_switchto`, and
+calls `cpu_switchto()` with `returning` true: no change of address
+space, no accounting for the pinned thread, whose saved frame returns
+to `softintr_ret`; that corrects `ci_mtx_count` and goes back into the
+loop.  The soft LWP, woken later as an ordinary kernel thread, finishes
+its handlers, finds nobody pinned, and calls `mi_switch()` instead of
+returning.  During a soft interrupt `ci_curlwp` and `ci_onproc` differ:
+the second still names the interrupted thread, for time accounting and
+for making a user thread give way.  aarch64 and riscv have the same
+three outcomes, with `cpu_switchto_softint` and `cpu_fast_switchto` in
+place of the stub.
+
+```mermaid
+sequenceDiagram
+    %% level: 3. Parent: from a device interrupt to a soft interrupt (above). Children: none.
+    %% read: sys/arch/amd64/amd64/spl.S Xsoftintr, softintr_ret; sys/kern/kern_softint.c softint_dispatch; sys/kern/kern_synch.c mi_switch
+    participant T as interrupted LWP
+    participant E as Xsoftintr, softintr_ret
+    participant S as soft-interrupt LWP
+    participant K as mi_switch
+    T->>E: interrupt or splx(), interrupts off
+    E->>E: push frame returning to softintr_ret, save rsp in T's pcb
+    E->>S: curlwp = S, S's stack, softint_dispatch(T, ipl)
+    S->>S: l_switchto = T, run handlers from si_q
+    alt handlers return
+        S->>E: return
+        E->>T: rsp and curlwp restored, level loop goes on
+    else a handler blocks
+        S->>K: sleeps
+        K->>K: newl = l_switchto, l_switchto = NULL, returning = true
+        K->>E: cpu_switchto(S, T, true) returns to softintr_ret
+        E->>T: ci_mtx_count corrected, level loop goes on
+        Note over S: woken later, runs as an ordinary thread
+        S->>K: handlers done, l_switchto is NULL, mi_switch()
+    end
+```
+
+*Level 3 ([diagrams](Diagrams)).  What happens to the interrupted
+thread when a soft interrupt blocks?*  T's frame is prepared *before*
+the handler runs, though it is needed only if the handler blocks.  T is
+on no run queue meanwhile, and the address space is switched in
+neither branch.  ([Execution contexts](Execution-contexts-and-deferred-work#how-the-layers-are-built)
+shows the same from the machine-independent side.)
+
 ## aarch64
 
 aarch64 takes every exception and interrupt through one vector table
@@ -149,10 +234,16 @@ per exception level (`sys/arch/aarch64/aarch64/vectors.S`); the
 syndrome register says which exception it was, and `trap.c` decodes
 it.  Interrupts come from the GIC (`sys/arch/arm/cortex/gicv3.c`,
 `gic.c`) through the ARM interrupt framework (`sys/arch/arm/pic/pic.c`).
-There `spl` does use hardware: the IPL is written to the GIC's
-priority mask register, so masked interrupts stay at the controller;
-the framework still records pending IPLs for interrupts it had to hold
-and soft interrupts.  Kernel preemption is not enabled on aarch64: the
+There `spl` uses the hardware lazily.  Each CPU keeps two levels,
+`ci_cpl` (what software wants) and `ci_hwpl` (what the GIC's priority
+mask register holds).  Raising changes `ci_cpl` only.  If an
+interrupt then arrives that the software level masks, the handler
+writes the mask register and returns, and the interrupt stays pending
+at the controller.  Lowering writes the register only if it is
+stricter than the new level.  So a raise and lower pair that meets no
+interrupt never touches the controller.  The framework still records
+pending IPLs for interrupts it had to hold and for soft
+interrupts.  Kernel preemption is not enabled on aarch64: the
 port does not define `__HAVE_PREEMPTION` ([Backlog](Backlog#netbsd-core-changes),
 row 149).
 

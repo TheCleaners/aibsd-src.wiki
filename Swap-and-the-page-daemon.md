@@ -98,10 +98,91 @@ swap-backed page in these steps:
 3. A full cluster is written with one asynchronous I/O
    (`uvm_swap_put()` → `uvm_swap_io()`).  When the write completes
    (`uvm_aio_aiodone_pages()`, `sys/uvm/uvm_pager.c`), the pages are
-   unbusied, clean and backed by their slots, and a later pass frees
-   them without I/O.  On an error the owners give the slots back, the
-   slots are marked bad (or just freed if the error was `ENOMEM`), and
-   the pages are made dirty and reactivated.
+   freed at once: `uvm_page_unbusy()` finds `PG_PAGEOUT`, turns it
+   into `PG_RELEASED`, frees the page and counts it with
+   `uvm_pageout_done()`.  Completion handles the pages one at a time,
+   since each may have another owner and lock.  On an error the owners
+   give the slots back, the slots are marked bad (or just freed if the
+   error was `ENOMEM`, which is transient), and the pages are made
+   dirty and reactivated.  If the owner went away during the write (an
+   anon with no references left), completion frees the anon.
+
+A dirty page's old slot is given back rather than reused so that the
+daemon can place pages found together next to each other on the
+device, and one write takes them all.
+
+```mermaid
+flowchart TD
+    %% level: 2. Parent: the level 1 map (to come). Children: where is the content of an anonymous page (UVM internals), why the daemon does not sleep through a wakeup (below).
+    %% read: sys/uvm/uvm_pdaemon.c uvm_pageout, uvmpd_scan, uvmpd_scan_queue; uvm_pager.c uvm_aio_aiodone_pages; uvm_page.c uvm_page_unbusy
+    kick["uvm_kick_pdaemon()<br/>free memory below the target"] --> pd["page daemon<br/>uvm_pageout()"]
+    pd --> scan["uvmpd_scan_queue()"]
+    scan --> victim["uvmpdpol_selectvictim()<br/>owner write-locked by try"]
+    victim --> kind{"swap-backed?"}
+    kind -- no --> put["pgo_put(CLEANIT, FREE)<br/>vnode pager"]
+    kind -- yes --> prot["pmap_page_protect(NONE)<br/>state is now final"]
+    prot --> dirty{"dirty?"}
+    dirty -- no --> free["uvm_pagefree()"]
+    dirty -- yes --> slot{"slot from the cluster?"}
+    slot -- "no, swap is full" --> react["uvm_pageactivate()"]
+    slot -- yes --> io["uvm_swap_put()<br/>PG_BUSY, PG_PAGEOUT"]
+    io --> done["uvm_aio_aiodone_pages()"]
+    done -- error --> react
+    done -- success --> free
+    pd --> waiters["uvmpd_wake_waiters()<br/>uvm_wait() returns"]
+    done -- "uvm_pageout_done()" --> waiters
+    pd --> drain["pool drainer thread"]
+```
+
+*Level 2 ([diagrams](Diagrams)).  How does memory come back when it
+runs short?*  Look at the two ways into `uvm_pagefree()`: a clean page
+goes at once, a dirty one when its write completes.  The owner of a
+victim is locked by *try* only, since the daemon comes from the queue
+to the owner, against the lock order.  When free memory is still at or
+below the kernel's reserve, `uvm_pageout_done()` wakes the daemon
+instead of the waiters.
+
+## Waking the daemon and the waiters
+
+`uvm_kick_pdaemon()` and `uvm_pageout_done()` wake the daemon; the
+daemon after a pass, and completion when free memory is above the
+kernel's reserve, wake the threads waiting in `uvm_wait()`.  Both sides
+avoid the lock on the fast path.  The sleeper announces itself and
+then looks for a wakeup; the waker records the wakeup and then looks
+for a sleeper.  With a full barrier (`membar_sync()`) between the store
+and the load on each side, at least one of them sees the other.  The
+variables are `uvmpd_wakeup` and `uvmpd_sleeping` for the daemon,
+`uvm_waiter_wakeup` and `uvm_pagedaemon_waiters` for the waiters.
+
+```mermaid
+sequenceDiagram
+    %% level: 4. Parent: how does memory come back (above). Children: none.
+    %% read: sys/uvm/uvm_pdaemon.c uvmpd_wake_pagedaemon, uvm_pageout
+    participant W as uvmpd_wake_pagedaemon()
+    participant V as shared variables
+    participant D as uvm_pageout()
+    Note over D: holds uvmpd_kick_lock
+    W->>V: swap uvmpd_wakeup = 1 (if it was 1, return)
+    D->>V: uvmpd_sleeping = 1
+    Note over W: membar_sync()
+    Note over D: membar_sync()
+    V->>D: swap uvmpd_wakeup = 0, was it 1?
+    V->>W: load uvmpd_sleeping
+    alt D saw 1
+        D->>D: release the lock, do not sleep
+    else D saw 0
+        D->>D: UVM_UNLOCK_AND_WAIT()
+        W->>D: saw sleeping = 1, takes uvmpd_kick_lock, wakeup()
+    end
+    D->>V: uvmpd_sleeping = 0, then work
+```
+
+*Level 4 ([diagrams](Diagrams)).  Why can the page daemon not sleep
+through a wakeup?*  Each side stores, then loads what the other
+stored; without the barriers both loads could return the old values.
+The lock covers the rest: the daemon holds it from the announcement
+until it is on the sleep queue, so `wakeup()` cannot come too early.
+The waiters in `uvm_wait()` follow the same pattern.
 
 **Encryption.**  With `vm.swap_encrypt` (on by default; off in
 kernels built with `VMSWAP_DEFAULT_PLAINTEXT`), each device gets a
@@ -136,7 +217,9 @@ process whose fault failed is the one killed.
 pages from the available swap, and then pages **everything** on it
 back in: `uao_swap_off()` walks every aobj and `amap_swap_off()` every
 amap, reading each page whose slot falls in the device's range and
-dropping the slot.  If memory runs out on the way, or slots are still
+dropping the slot.  The amap list is walked with two marker entries,
+since its lock is dropped for each amap.  Slots marked bad may remain;
+the device counts them (`swd_npgbad`) so that the sums agree.  If memory runs out on the way, or slots are still
 in use afterwards, the device is enabled again and the call fails
 (`ENOMEM`, `EBUSY`).  Only then are the device's range in the drum and
 its blist freed.
