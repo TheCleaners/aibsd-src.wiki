@@ -120,6 +120,18 @@ effects reliably, so the `__noinline` worker and the `volatile` store
 remain the belt to its braces: arithmetic in a separate, non-inlined
 function cannot be moved across the calls that surround the call.
 
+**Negation does not commute with directed rounding.**  Rounding upward
+of −(a·b) is the negation of rounding *downward* of a·b.  A compiler that
+computes `-huge*huge` as `-(huge*huge)`, as happens on arm, gets
+−`DBL_MAX` where rounding downward wants −∞.  A negative operand that
+must be negative before the multiplication is a variable of its own:
+
+```c
+static volatile const double huge = DBL_MAX, nhuge = -DBL_MAX;
+
+return val < 0 ? nhuge*huge : huge*huge;   /* overflow in the caller's direction */
+```
+
 ## Built-ins that are not what the library promises
 
 The compiler replaces some library calls with inline code, and the

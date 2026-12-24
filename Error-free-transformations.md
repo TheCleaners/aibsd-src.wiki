@@ -100,6 +100,18 @@ round-to-nearest only.  libm uses `fma()` wherever the target has one
 in hardware and builds variants for x86-64-v3 where the baseline does
 not ([Compiler hazards](Compiler-hazards-in-numerical-code#fused-multiply-add-contraction)).
 
+An instruction called multiply-accumulate is not necessarily an fma.
+32-bit arm's VFP `vmla` rounds the product and then the sum, two
+roundings; only VFPv4's `vfma` rounds once.  On arm `fma` and `fmaf` are
+therefore picked when the library is loaded: `vfma` where `AT_HWCAP`
+has `HWCAP_VFPv4`, the software versions (`src/s_fma.c`, `s_fmaf.c`) on
+older processors such as Cortex-A8 and A9
+(`lib/libm/arch/arm/libm_dispatch.c`; the resolver's argument is the
+word, see [The auxiliary vector](The-auxiliary-vector-and-CPU-features#32-bit-arm-the-aarch32-words)).
+A two-rounding "fma" breaks every algorithm on this page, and with them
+the functions built on it; `tests/lib/libm/t_fma.c` checks single
+rounding in every mode.
+
 ## Double-word arithmetic
 
 A **double-word** number is an unevaluated sum h + l with |l| at most

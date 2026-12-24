@@ -30,6 +30,21 @@ x 2^k must stay normal.  Code that "scales tiny numbers up by 2^113"
 works for x near the bottom of double's range but not for a binary128
 x near 2^-16494, which 2^113 cannot lift anywhere near 1.
 
+**Both ends of the range round too.**  `ldexp` and `scalbn` are exact
+only while the result is normal.  Below that they round once, in the
+caller's mode: a result between half the least subnormal and the least
+subnormal rounds to nearest to the least subnormal, not to zero, so
+the cut-off below which the result is certainly zero lies one exponent
+lower than "no fraction bit left" suggests.  Above the range the result
+is ±∞ or ±`DBL_MAX` depending on the direction, which the code gets by
+multiplying `huge*huge` (or `tiny*tiny` below) and so rounding in the
+caller's mode; the negative ones need their own negative constants
+([Compiler hazards](Compiler-hazards-in-numerical-code#constant-folding-and-the-dynamic-mode)).
+libc has its own `ldexp` (`lib/libc/compat/gen/compat_ldexp_ieee754.c`),
+which takes precedence over libm's weak alias in a program that links
+both, so the two must agree; `tests/lib/libm/t_ldexp.c` checks both
+ends in every mode.
+
 ## Scaling tiny arguments into range before splitting
 
 Example: `sinpil(x) = sin(π x)` for tiny binary128 x is π x, which
@@ -82,6 +97,25 @@ ix &= 0x7fffffff;               /* an integer x leaves -0 rounding downward */
 The general rule: an exact zero computed by subtraction has a
 mode-dependent sign, so code that branches on bits must clear the sign
 of such a value, or compare values (−0 == 0) instead of patterns.
+
+## Rounding to an integer by adding 2^52
+
+For |x| < 2^52 the sum `x + 2^52` has no fraction bits left, so the
+addition rounds x to an integer in the current mode, once; subtracting
+2^52 again is exact.  `rint` and `rintf` are this (`TWO52[sx]`, with
+the sign of x, so a negative x is not first lifted through zero).
+
+fdlibm's `rint` first folds the fraction bits below the one-half bit
+into one sticky bit, so that an evaluation in a wider format cannot
+round twice.  The fold has to keep that bit inside the number for every
+exponent: a fold that shifts it out loses a fraction of 0.25, and
+`rintf(-2773618.25)` rounding downward then returns -2773618 instead
+of -2773619.  Rounding to nearest hides such a loss (a quarter rounds away
+either way), the directed modes show it.  `rintf` needs no folding
+at all, since its sum rounds only once in single precision; `rint`
+keeps the bit at the right place for exponents 18 and 19, where it
+falls into the low word.  `tests/lib/libm/t_round_exact.c` has the
+cases.
 
 ## Parity of huge integers, and out-of-range conversions
 

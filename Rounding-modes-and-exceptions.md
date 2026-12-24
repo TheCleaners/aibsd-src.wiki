@@ -173,6 +173,15 @@ feupdateenv(&env);              /* restore, re-raise the rest */
 mode functions are written once, on each port's own `fenv_t`
 (`lib/libm/src/fenv_c23.c`), so no port can lack them.
 
+**`FE_DFL_ENV` is the environment a program starts in.**  The kernel
+sets the floating-point control register at exec; `fesetenv(FE_DFL_ENV)`
+must give back exactly that.  On 32-bit arm the kernel starts programs
+with subnormal numbers and NaN propagation wherever the hardware does
+them itself, which is every VFPv3 and later; so from ARMv7 on
+`FE_DFL_ENV` is round-to-nearest with no flush-to-zero and no default
+NaN, and only older processors keep `FZ` and `DN`
+(`lib/libm/arch/arm/fenv.c`, checked in `tests/lib/libm/t_fenv_c23.c`).
+
 ## Source pointers
 
 `lib/libm/arch/*/fenv.c` (the per-port environment);
