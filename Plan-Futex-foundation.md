@@ -21,7 +21,15 @@ same futex.  A timed wait takes an absolute or relative deadline on
 list of held robust locks; when the thread exits or execs
 (`lwp_thread_cleanup`, also reached from `exit1`), the kernel walks the
 list, sets `FUTEX_OWNER_DIED` in each futex word the thread still owns,
-and wakes one waiter.  LWP IDs come from the PID space, so an owner's
+and wakes one waiter.  **Marking a dead thread's futex is a release**,
+like the unlock it stands for: the next owner takes the lock from the
+mark, so it must see everything the dead thread stored under the lock,
+and the kernel's read of the list entry's link must come before the new
+owner's store to it.  The kernel therefore issues `membar_release()`
+before it changes the word (`release_futex()`, `sys/kern/sys_futex.c`),
+pairing with the acquire with which user space takes the lock; on
+machines that reorder stores (arm, riscv) the new owner could otherwise
+see old data.  LWP IDs come from the PID space, so an owner's
 ID in a futex word is unique system-wide, as the robust protocol
 requires.  The priority-inheritance operations (`FUTEX_LOCK_PI` and
 the rest) are not implemented.
