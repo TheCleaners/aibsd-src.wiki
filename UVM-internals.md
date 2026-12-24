@@ -569,7 +569,8 @@ the policy wants its inactive queue refilled.  One pass of
    page is freed at once; if it had a swap slot it now lives only in
    swap (`uvmexp.swpgonly`).  A dirty page gets a swap slot in the
    current cluster, is marked `PG_BUSY | PG_PAGEOUT`, dequeued, and
-   written with the cluster; if no slot can be had it is reactivated.
+   written with the cluster; if no slot can be had it is reactivated
+   ([Swap and the page daemon](Swap-and-the-page-daemon#paging-out)).
 
 After the pass, `uvmpdpol_balancequeue` moves pages from the active to
 the inactive queue (clearing referenced bits), and if free memory is

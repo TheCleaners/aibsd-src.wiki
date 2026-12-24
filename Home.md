@@ -88,6 +88,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 7. [Shared memory objects](Shared-memory-objects) [written] —
    `shm_open` and memfd in the kernel: names, limits, mappings past the
    end.
+8. [Swap and the page daemon](Swap-and-the-page-daemon) [written] —
+   swap devices and priorities, slots and the drum, where anonymous
+   pages keep their slots, paging out in clusters, encryption, paging
+   in, removing swap.
 
 ### B5. Files and storage
 

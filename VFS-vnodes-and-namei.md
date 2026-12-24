@@ -1,4 +1,4 @@
-*Part B5, chapter 1 (The kernel: files and storage) · previous: [Shared memory objects](Shared-memory-objects) · [contents](Home) · next: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)*
+*Part B5, chapter 1 (The kernel: files and storage) · previous: [Swap and the page daemon](Swap-and-the-page-daemon) · [contents](Home) · next: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes)*
 
 # VFS, vnodes and namei
 

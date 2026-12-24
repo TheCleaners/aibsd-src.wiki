@@ -1,4 +1,4 @@
-*Part B4, chapter 7 (The kernel: memory) · previous: [Memory and DMA](Memory-and-DMA) · [contents](Home) · next: [VFS, vnodes and namei](VFS-vnodes-and-namei)*
+*Part B4, chapter 7 (The kernel: memory) · previous: [Memory and DMA](Memory-and-DMA) · [contents](Home) · next: [Swap and the page daemon](Swap-and-the-page-daemon)*
 
 # Shared memory objects
 
