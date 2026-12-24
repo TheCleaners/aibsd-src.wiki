@@ -151,9 +151,8 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 1. [System calls and other numbered ABIs](Numbered-ABI-spaces)
    [written] — `syscalls.master`, compat, library versions.
-2. exec and ELF loading [todo] — `execve`, the exec switch, ELF
-   loading, the stack and auxiliary vector set-up.  Pointers:
-   `sys/kern/kern_exec.c`, `exec_elf.c`.
+2. [exec and ELF loading](exec-and-ELF-loading) [written] — `execve`,
+   the exec switch, the point of no return, ELF loading, the stack.
 3. [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
    [written].
 4. [Signals and stack unwinding](Signals-and-stack-unwinding)

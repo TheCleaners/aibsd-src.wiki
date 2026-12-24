@@ -1,4 +1,4 @@
-*Part B8, chapter 3 (The kernel: the user boundary) · previous: [System calls and other numbered ABIs](Numbered-ABI-spaces) · [contents](Home) · next: [Signals and stack unwinding](Signals-and-stack-unwinding)*
+*Part B8, chapter 3 (The kernel: the user boundary) · previous: [exec and ELF loading](exec-and-ELF-loading) · [contents](Home) · next: [Signals and stack unwinding](Signals-and-stack-unwinding)*
 
 # The auxiliary vector and CPU features
 

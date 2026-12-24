@@ -1,4 +1,4 @@
-*Part B8, chapter 1 (The kernel: the user boundary) · previous: [Power management](Power-management) · [contents](Home) · next: [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)*
+*Part B8, chapter 1 (The kernel: the user boundary) · previous: [Power management](Power-management) · [contents](Home) · next: [exec and ELF loading](exec-and-ELF-loading)*
 
 # Numbered ABI spaces: system calls, sysconf names, library versions
 
