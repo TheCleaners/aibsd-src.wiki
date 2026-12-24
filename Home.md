@@ -117,7 +117,7 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 ### B6. Networking
 
-1. [Mbufs](Mbufs) [todo] — packet buffers, clusters, chains, tags.
+1. [Mbufs](Mbufs) [written] — packet buffers, clusters, chains, tags.
 2. [Network interfaces](Network-interfaces) [todo] — `ifnet`, input
    queues, `if_transmit`, which paths run without the kernel lock.
 3. [The IP stack](The-IP-stack) [todo] — routing, IPv4 and IPv6 input
