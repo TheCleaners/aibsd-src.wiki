@@ -1,4 +1,4 @@
-*Part B8, chapter 5 (The kernel: the user boundary) · previous: [Signals and stack unwinding](Signals-and-stack-unwinding) · [contents](Home) · next: [Security: kauth and secmodel](Security-kauth-and-secmodel)*
+*Part B8, chapter 6 (The kernel: the user boundary) · previous: [Core dumps and process inspection](Core-dumps-and-process-inspection) · [contents](Home) · next: [Security: kauth and secmodel](Security-kauth-and-secmodel)*
 
 # Linux binary emulation
 

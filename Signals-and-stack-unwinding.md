@@ -1,4 +1,4 @@
-*Part B8, chapter 4 (The kernel: the user boundary) · previous: [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features) · [contents](Home) · next: [Linux binary emulation](Linux-binary-emulation)*
+*Part B8, chapter 4 (The kernel: the user boundary) · previous: [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features) · [contents](Home) · next: [Core dumps and process inspection](Core-dumps-and-process-inspection)*
 
 # Signals and stack unwinding
 

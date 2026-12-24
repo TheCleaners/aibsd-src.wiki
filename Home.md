@@ -174,8 +174,11 @@ only).  The project's plans are kept apart, under [Project](#project).
    [written].
 4. [Signals and stack unwinding](Signals-and-stack-unwinding)
    [written].
-5. [Linux binary emulation](Linux-binary-emulation) [written].
-6. [Security: kauth and secmodel](Security-kauth-and-secmodel)
+5. [Core dumps and process inspection](Core-dumps-and-process-inspection)
+   [written] — when a core is written, the ELF core format and which
+   memory goes in, ptrace's requests and stops, sysctl and procfs.
+6. [Linux binary emulation](Linux-binary-emulation) [written].
+7. [Security: kauth and secmodel](Security-kauth-and-secmodel)
    [written] — credentials, authorization scopes and listeners, the
    security models.
 
