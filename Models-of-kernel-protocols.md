@@ -643,6 +643,16 @@ does both, `check-sync` and `run-models`
   products or divisions of 64-bit unknowns are slow, so checked
   arithmetic is written in small 32-bit steps with constant loop
   bounds.
+- **Model the protocol, not the bug.**  A model written because of one
+  fault covers the whole protocol the fault lived in: every operation
+  on the structure, every actor that touches it.  `kern/ChildList.run.c`
+  checks every operation on a process's child list, not just the order
+  that prompted it; `kern/SchedMigrate.tla` has priority changes, affinity,
+  processor-set binding and CPUs going offline beside the migration it was
+  written for.  A model as narrow as its bug proves only that the bug
+  is gone.  When the code later gains a step (a thread that gives way
+  between pieces of work), the model is checked against it and its
+  `MANIFEST` entry renewed, and widened where the step is new to it.
 - **Re-run the broken variants after every change to the model.**
   Adding a process or a rule can make every variant fail for a new,
   shared reason that hides the fault each was kept for; check that

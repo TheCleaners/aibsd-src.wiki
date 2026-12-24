@@ -191,9 +191,71 @@ atf-run may rely on running alone without saying so.  Under kyua:
   when its timer was stopped can still interrupt a later waitpid(2);
   loop on `EINTR`.
 
+**Slow machines: `timeout_factor`.**  Test cases' time limits are
+written for real hardware.  On an emulated machine running several
+programs at once a case can take longer than its limit and be reported
+as broken with nothing wrong.  kyua's configuration variable
+`timeout_factor` (kyua.conf(5); `kyua -v timeout_factor=4 test`)
+multiplies the limits of test cases, of their cleanup routines and of
+listing a program's cases; unset, the limits stand as written.  The
+factor is a means for the machine, not a cure for a test whose limit is
+too tight everywhere (next section).
+
+**The runner's own signal handler must not allocate.**  kyua ends a
+case that is over its time from a `SIGALRM` handler.  A handler that
+takes timers out of a map, collects them in a vector or writes a log
+line calls malloc(3); arriving while kyua itself is in malloc, it
+damages the heap, and the rest of the run is lost much later.  The
+handler only walks the map, which does not change while `SIGALRM` can
+be delivered, and arms the next alarm; fired timers stay in the map
+until their owner removes them
+(`external/bsd/kyua/dist/utils/signals/timer.cpp`).  kyua's own tests
+of the timers are built in `tests/usr.bin/kyua`.
+
 A failure that appears only beside other tests is told apart from one
 that fails alone by running the case again on its own: the CI run
 does this for every failed case ([System tests](System-tests#the-automated-run)).
+
+## Tests must not assume a fast machine
+
+A test that passes on a fast machine and fails on a slow or loaded one
+(emulated, sharing the CPUs with other tests) almost always assumed a
+speed.  The rules:
+
+- **A time limit that only bounds a hang is not tight.**  If the
+  expected event normally comes, the limit costs nothing where it does
+  and only decides how long a hang takes to be noticed: a ping that is
+  to be answered gets 30 seconds, a case a minute.  Short limits belong
+  only where the test expects *no* event (a ping that must stay
+  unanswered).
+- **Lifetimes the test has to beat scale with the measured setup.**  A
+  test that must look at an object before it expires (an ARP or ND
+  entry, an IPv6 address lifetime, a NAT mapping, an SA) and runs many
+  commands to set it up measures how long the setup took and chooses
+  the lifetime from that: `scaled_time start min max` in
+  `tests/net/net_common.sh` returns twice the seconds since `start`,
+  within `[min, max]`.  On a fast machine the minimum, the value the
+  test had before, is used.  Where nothing in the test depends on the
+  lifetime's length, make it long (state timeouts of an hour).
+- **Retry only when the time really was over.**  A test of "nothing
+  happens before T" (no rekeying before `rekey_after_time`) that a slow
+  machine needed longer than T for is no failure: then, and only then,
+  it tries again with twice T, up to a cap.  An event before T is still
+  an error (`wg_rekey` in `tests/net/if_wg/t_misc.sh`).
+- **Keep reading until the condition holds.**  "Read until there is
+  nothing, then wait for the condition" assumes the data has arrived;
+  on a slow machine there can be nothing to read yet while the sender
+  still holds the rest.  Loop on reading until the condition itself is
+  reported (`EVFILT_EMPTY` in `tests/kernel/kqueue/t_empty.c`).
+- **Wait for a state, never sleep for a time**
+  ([stress tests](#writing-stress-tests)).
+
+**Check a fix by making the machine slow.**  Delaying every command
+(every rump client call, or a `sleep` before the step at risk) by a few
+seconds reproduces the slow machine on a fast one: the old test has to
+fail at the step seen on slow machines, the new one has to pass.  A
+loop of several hundred runs under load before and after gives the
+rate.
 
 ## Unit tests in a rump kernel
 
