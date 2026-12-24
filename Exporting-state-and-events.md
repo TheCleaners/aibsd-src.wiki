@@ -53,6 +53,36 @@ before the caller has looked at it.  sysctl(9) says so.
 `tests/models/kern/SysctlNode.tla` checks the rule
 ([Models of kernel protocols](Models-of-kernel-protocols)).
 
+*Tables read in two calls.*  A table whose size changes -- the routing
+table and interface list (`net.route`, `NET_RT_DUMP`, `NET_RT_IFLIST`),
+the ARP and neighbour caches, the process list -- is read by asking for
+its size first (`oldp` NULL) and then reading into a buffer of that
+size.  The size the kernel answers has some slack (the routing sysctls
+add a tenth, `sysctl_rtable()` in `sys/net/rtsock.c`), but between the
+two calls the table can grow by more.  The second call then fails with
+**`ENOMEM`** (sysctl(3): the buffer is too small), and the rule for
+callers is to free the buffer, ask for the size again and read again,
+in a loop, until the read succeeds or fails with another error:
+
+```c
+for (;;) {
+	if (sysctl(mib, n, NULL, &len, NULL, 0) == -1)
+		return -1;
+	if ((buf = malloc(len)) == NULL)
+		return -1;
+	if (sysctl(mib, n, buf, &len, NULL, 0) == 0)
+		break;			/* len is what was read */
+	free(buf);
+	if (errno != ENOMEM)
+		return -1;
+}
+```
+
+`getifaddrs(3)`, netstat(1), route(8), arp(8), ndp(8), route6d(8),
+rwhod(8) and ldpd(8) read their tables this way;
+`tests/lib/libc/net/t_getifaddrs.c` calls `getifaddrs` while another
+process adds and removes addresses.
+
 *Names programs parse.*  Some sysctl strings are read by programs,
 not just people, and their format is an interface.  `hw.model` is the
 machine's name for the CPU: system-information tools and libraries
