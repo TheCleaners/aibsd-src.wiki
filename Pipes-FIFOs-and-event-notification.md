@@ -154,28 +154,90 @@ attaches a new knote to the child and reports `NOTE_CHILD`.
 
 ## epoll
 
-`epoll_create1(2)`, `epoll_ctl(2)` and `epoll_wait(2)`
-(`sys/kern/sys_epoll.c`, from FreeBSD's Linux emulation) are built on
-kqueue: an epoll descriptor is a kqueue, and each registration becomes
-one or two knotes (`epoll_to_kevent()`):
+`epoll_create1(2)`, `epoll_ctl(2)` and `epoll_wait(2)` (system calls in
+`sys/kern/sys_epoll.c`, the queue in `sys/kern/kern_event.c` beside the
+kqueue code it shares) answer one question: **what would poll(2)
+report?**  An epoll descriptor is a kqueue marked `kq_epoll`, but its
+knotes do not judge readiness; they only say that something happened
+to the object.  `epoll_wait` then asks the object with `fo_poll` and
+reports the result, so epoll agrees with poll for every kind of
+descriptor.
 
-| epoll | kqueue |
-|---|---|
-| `EPOLLIN`, `EPOLLRDNORM` | `EVFILT_READ` |
-| `EPOLLOUT`, `EPOLLWRNORM` | `EVFILT_WRITE` |
-| `EPOLLET` (edge-triggered) | `EV_CLEAR` |
-| `EPOLLONESHOT` | `EV_DISPATCH` (disabled after one event, re-armed by `EPOLL_CTL_MOD`) |
-| `EPOLLRDHUP` | `EV_EOF` |
-| an empty event mask | `EVFILT_READ` added disabled |
+- **Items.**  A registration is an item, the pair (queue, descriptor),
+  with up to two knotes, because many objects keep separate lists for
+  readers and writers: the `EVFILT_READ` knote is the item itself, the
+  `EVFILT_WRITE` knote only passes activations on to it (`kn_item`).
+  The events asked for and the user's 64-bit data live in the item.
+- **The list is of items to look at**, not of items that are ready.
+  `epoll_scan()` takes an item off the list before it asks the object,
+  so anything that happens from then on puts it back.  An item whose
+  object reports nothing asked for stays off the list until the next
+  activation.  A reported item goes back to the end of the list, since
+  it stays ready until the program acts, unless it is edge-triggered
+  or one-shot.
+- **Events** have the values and meanings of the poll events
+  (`EPOLLIN` is `POLLIN`, and so on), and all events of one descriptor
+  are reported together in one entry.  `EPOLLERR` and `EPOLLHUP` are
+  reported without being asked for.  `EPOLLET` reports an item again
+  only after something happens to its object;
+  `EPOLLONESHOT` reports it once and then disables it until
+  `EPOLL_CTL_MOD` arms it again.
+- **One waiter per activation.**  An activation wakes one thread in
+  `epoll_wait`; a thread that leaves while more remains on the list
+  wakes the next.
+- **Limits.**  One call returns at most 1024 events
+  (`EPOLL_WAIT_MAX`), and more wait for the next call.  `kevent(2)` on
+  an epoll descriptor is `EBADF`, and the epoll calls on a kqueue are
+  `EINVAL`.
+- **Nested queues.**  An epoll descriptor may watch another; its
+  `fo_poll` scans that one.  `EPOLL_CTL_ADD` fails with `ELOOP` if the
+  new watch would make a loop, or a chain of more than 5 instances
+  (epoll(2)); `tests/kernel/t_epoll.c` checks both (`watch_loops`,
+  `watch_depth`).
 
-The user's 64-bit data travels in the knote's extension fields
-(`kext_data`), with the epoll and target descriptors (`kext_epfd`,
-`kext_fd`).  `epoll_wait` collects kevents and turns them back
-(`kevent_to_epoll()`).  Since an epoll descriptor may watch another,
-`epoll_ctl` refuses to create a loop or a nesting deeper than 5
-(`epoll_check_loop_and_depth()`).  `eventfd(2)` and `timerfd_create(2)`
-(`sys_eventfd.c`, `sys_timerfd.c`) are descriptors made to be watched
-this way.
+`eventfd(2)` and `timerfd_create(2)` (`sys_eventfd.c`, `sys_timerfd.c`)
+are descriptors made to be watched this way.  The queue's scan and its
+nesting are described by two models, `tests/models/kern/EpollScan.tla`
+and `EpollNest.tla` ([Models of kernel protocols](Models-of-kernel-protocols)).
+
+## The end of a connection
+
+poll(2) has three events that come unasked: `POLLERR`, `POLLHUP` and
+`POLLNVAL` (a descriptor that is not open).  POSIX makes `POLLHUP` and
+`POLLOUT` exclusive: after a hang-up a write does not block, it fails.
+A poller that wants none of the ordinary events is still woken for
+them.  What each object reports at the end, in poll's terms (epoll
+reports the same with the `EPOLL` names, kqueue as `EV_EOF`):
+
+| Object | Condition | Reported |
+|---|---|---|
+| socket | an error is pending (returned by the next operation or `SO_ERROR`) | `POLLERR`, asked or not; to select(2) an exceptional condition |
+| socket | the peer will send no more | `POLLIN` (a read returns end-of-file at once), `POLLRDHUP` if asked; not `POLLHUP`, since writing may still work |
+| socket | nothing can be received or sent any more | `POLLHUP`, unless `POLLOUT` was asked for: then `POLLOUT` alone, since programs that wait for writability may look for nothing else |
+| socket | urgent (out-of-band) data waits | `POLLPRI`, `POLLRDBAND` if asked |
+| pipe, read end | the writer has closed | `POLLHUP`, with `POLLIN` if asked |
+| pipe, write end | the reader has closed | `POLLERR`, with `POLLOUT` if asked (the write fails with `EPIPE`) |
+| FIFO, read side | no writer any more | `POLLHUP`, and then no `POLLOUT` |
+| terminal, either side of a pty | hang-up, or the other side of the pty closed | `POLLHUP`, with `POLLIN` if asked (a read returns at once); never `POLLOUT` |
+| revoked descriptor | its vnode is dead | the events asked for, without `POLLOUT` when `POLLHUP` is among them |
+
+kqueue sets `EV_EOF`, as it does for pipes and sockets, on the read
+and write filters of a terminal after a hang-up and on those of either
+side of a pty whose other side has closed; a write filter with
+`EV_EOF` also returns, since a write would fail at once.  On the master
+side of a pty, `EV_EOF` ends when the slave side is opened again
+(kqueue(2)).
+
+An object whose state changes at the end of a connection wakes all its
+pollers without saying which event happened (`selnotify` with no
+band), because more than one thing becomes true at once; they look
+again.  A socket records every poller on its receive side, since errors
+and the end of the connection are reported there whatever was asked.
+
+Tests: `tests/lib/libc/sys/t_poll.c` (sockets, FIFOs, ptys),
+`tests/kernel/kqueue/read/t_ttypty.c`, and `tests/kernel/t_epoll.c`,
+which checks that epoll reports what poll does, a hang-up unasked, and
+that a waiter sleeps on when only something it did not ask for is true.
 
 ## Rules
 
@@ -200,6 +262,9 @@ this way.
 - `sys/kern/kern_event.c` (`kqueue_register`, `kqueue_scan`, `knote`,
   `knote_activate`, `knote_fdclose`, the process filter),
   `sys/sys/event.h`
-- `sys/kern/sys_epoll.c`, `sys_eventfd.c`, `sys_timerfd.c`
+- `sys/kern/sys_epoll.c`, `sys_eventfd.c`, `sys_timerfd.c`; the epoll
+  queue in `kern_event.c`
+- `sys/kern/uipc_socket.c` (`sodopoll`), `sys/kern/tty.c`
+  (`ttpoll`), `sys/kern/tty_pty.c`, `sys/miscfs/deadfs/dead_vnops.c`
 - pipe(2), mkfifo(2), select(2), poll(2), kqueue(2), epoll(2),
   kfilter_register(9), select(9)
