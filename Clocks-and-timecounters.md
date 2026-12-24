@@ -1,7 +1,5 @@
 *Part B2, chapter 5 (The kernel: execution) · previous: [Time, timers and scheduling](Time-timers-and-scheduling) · [contents](Home) · next: [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues)*
 
-*placeholder*
-
 # Clocks and timecounters
 
 The kernel keeps time with three kinds of hardware: a free-running

@@ -1,7 +1,5 @@
 *Part B2, chapter 2 (The kernel: execution) · previous: [Execution contexts and deferred work](Execution-contexts-and-deferred-work) · [contents](Home) · next: [Threads, processes and tasks](Threads-processes-and-tasks)*
 
-*placeholder*
-
 # Interrupts, traps and soft interrupts
 
 How the CPU leaves what it is doing: a **trap** is caused by the

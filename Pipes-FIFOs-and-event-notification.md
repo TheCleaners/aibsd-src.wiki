@@ -1,7 +1,5 @@
 *Part B5, chapter 3 (The kernel: files and storage) · previous: [Files, descriptors and device nodes](Files-descriptors-and-device-nodes) · [contents](Home) · next: [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)*
 
-*placeholder*
-
 # Pipes, FIFOs and event notification
 
 A pipe is the simplest way for two processes to exchange bytes; a FIFO

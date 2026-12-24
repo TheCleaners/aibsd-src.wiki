@@ -1,7 +1,5 @@
 *Part B8, chapter 2 (The kernel: the user boundary) · previous: [System calls and other numbered ABIs](Numbered-ABI-spaces) · [contents](Home) · next: [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)*
 
-*placeholder*
-
 # exec and ELF loading
 
 `execve(2)` replaces the program a process runs: the same process,

@@ -1,7 +1,5 @@
 *Part B7, chapter 9 (The kernel: devices) · previous: [Power management](Power-management) · [contents](Home) · next: [System calls and other numbered ABIs](Numbered-ABI-spaces)*
 
-*placeholder*
-
 # Random numbers
 
 The kernel and every program need unpredictable numbers: keys,

@@ -1,7 +1,5 @@
 *Part B4, chapter 8 (The kernel: memory) · previous: [Shared memory objects](Shared-memory-objects) · [contents](Home) · next: [VFS, vnodes and namei](VFS-vnodes-and-namei)*
 
-*placeholder*
-
 # Swap and the page daemon
 
 Anonymous memory (process heaps and stacks, copy-on-write copies,

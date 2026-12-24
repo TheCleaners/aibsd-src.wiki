@@ -1,7 +1,5 @@
 *Part B7, chapter 4 (The kernel: devices) · previous: [USB](USB) · [contents](Home) · next: [Firmware](Firmware)*
 
-*placeholder*
-
 # Device tree and ACPI
 
 PCI and USB devices announce themselves: the kernel reads IDs and

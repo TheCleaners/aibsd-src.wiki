@@ -1,7 +1,5 @@
 *Part B8, chapter 5 (The kernel: the user boundary) · previous: [Signals and stack unwinding](Signals-and-stack-unwinding) · [contents](Home) · next: [Linux binary emulation](Linux-binary-emulation)*
 
-*placeholder*
-
 # Core dumps and process inspection
 
 A debugger needs a process's memory, registers and threads, either

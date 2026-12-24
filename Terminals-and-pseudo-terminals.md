@@ -1,7 +1,5 @@
 *Part B7, chapter 7 (The kernel: devices) · previous: [The console](Console-and-display) · [contents](Home) · next: [Power management](Power-management)*
 
-*placeholder*
-
 # Terminals and pseudo-terminals
 
 A terminal is a character device with a long list of duties: it edits
