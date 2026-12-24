@@ -568,6 +568,21 @@ its own plan page when it starts.
   `<search.h>` and others); narrowing them, with a check that names of
   unclaimed options stay hidden, comes with the GCC 16 header work
   ([Headers and the standards modes](Headers-and-standards-modes#xsi-names-stay-out-of-the-posix-mode)).
+- **F5 Costs measured first**: before any class of protection gets a
+  switch or changes its default ([Backlog](Backlog#netbsd-core-changes)
+  153), and before the fixed choices of rows 154-162 are reordered,
+  their costs are measured; until then every cost there is an estimate
+  from reading.  First the modules' `DIAGNOSTIC` follows the kernel's:
+  `sys/modules/Makefile.inc` adds `-DDIAGNOSTIC` to every module
+  whatever the kernel was built with, so a kernel without it still runs
+  modules with it, and a measurement of the kernel alone would be
+  wrong.  Then a build profile without `DIAGNOSTIC` and with the
+  compiler's fillings and checks as variables, and a set of kernels
+  that each differ in a few classes (a screening design, so that a
+  dozen kernels separate the main effects), each timed on whole loads
+  (a parallel build, a server, start-up of many small programs) and on
+  small ones per class.  Comparisons with Linux are like for like: the
+  same compiler level and the same CPU features on both sides.
 - **C1 Futex foundation** (done): libc wrappers for the kernel's existing
   `__futex` and robust-list calls; on them, robust and process-shared
   mutexes in libpthread, and `pthread_cond_clockwait` and the other
@@ -2079,7 +2094,9 @@ its own plan page when it starts.
   Navarro, Iyer, Druschel and Cox's (OSDI 2002, "Practical,
   Transparent Operating System Support for Superpages"), whose
   implementation is FreeBSD's `vm_reserv.c` (BSD-2-Clause); it is
-  ported onto UVM objects, with its notices, not reinvented.
+  ported onto UVM objects, with its notices, not reinvented.  Among the fixed costs of the system it is expected to be one of the
+  largest for programs with big heaps and for compilers (an estimate
+  from reading; measured under F5).
   - *Where UVM stands*: no reservations and no interface for
     allocating large pages.  The x86 pmap uses large pages only for
     the kernel's own mappings (its image and the direct map), and the
