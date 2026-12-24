@@ -61,7 +61,7 @@ happen on the ports in this table:
 | evbarm, aarch64 | 64-bit Arm boards, the Raspberry Pi 4 and 5 among them | the second target, built with both toolchains; the Raspberry Pi has its own track ([Roadmap](Roadmap#raspberry-pi-track-evbarm)) |
 | i386 | 32-bit x86 | built with both toolchains; its libraries also run on amd64 ([32-bit libraries on amd64](32-bit-libraries-on-amd64)) |
 | evbarm, earmv7hf | 32-bit Arm boards | built with both toolchains |
-| riscv | 64-bit RISC-V | the GNU toolchain in progress |
+| riscv | 64-bit RISC-V | the GNU toolchain in progress; fast soft interrupts ([Interrupts](Interrupts-traps-and-soft-interrupts#riscv)) and one TLB flush for a range of kernel mappings ([Page tables](Page-tables-TLBs-and-memory-types#the-tlb-and-why-it-makes-everything-harder)) |
 
 The others are kept in the tree and are brought up to the current
 toolchain after these.  A

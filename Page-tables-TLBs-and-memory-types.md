@@ -110,6 +110,18 @@ page.  The rule of thumb: **after changing or removing a live entry,
 shoot down every address whose translation went through it** — the
 last part is the one that bites (see [the pitfall](#pitfall-stale-translations-of-page-tables)).
 
+The machine-independent pmap in `sys/uvm/pmap/` (riscv, mips, Book E
+powerpc and, with `pmap_mi`, aarch64) has the same duty.  Where a port defines
+`PMAP_TLB_INVALIDATE_RANGE` (riscv), `pmap_kremove()` clears all the
+kernel mappings of a range first and then flushes the range once with
+`pmap_tlb_invalidate_range()`: the mappings must be gone from every
+TLB when the call returns, not after each page.  On riscv
+`tlb_invalidate_range()` (`sys/arch/riscv/riscv/riscv_tlb.c`) issues
+`sfence.vma` per page locally, or flushes everything beyond 64 pages,
+and asks the other harts with one SBI remote-fence call for the whole
+range.  Pages that were mapped uncached are still done one by one,
+because their caches are cleaned after their own flush.
+
 CPUs may also fill TLBs **speculatively**: a translation can be cached
 for an address the program never actually reached.  Never assume an
 entry is not cached because "nothing used that address".

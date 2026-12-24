@@ -126,7 +126,7 @@ current CPU soon.  The rules come from the design:
   pending does nothing; it runs once, and must handle all the work
   that accumulated.
 - **Fast soft interrupts.**  On ports with `__HAVE_FAST_SOFTINTS`
-  (x86, aarch64, most ARM and others) each level is an interrupt source of
+  (x86, aarch64, riscv, most ARM and others) each level is an interrupt source of
   its own with a pending bit, so a soft interrupt runs as soon as the
   IPL drops below its level, interrupting the current thread rather
   than waiting for the scheduler.  `Xsoftintr` switches to the
@@ -153,6 +153,38 @@ There `spl` does use hardware: the IPL is written to the GIC's
 priority mask register, so masked interrupts stay at the controller;
 the framework still records pending IPLs for interrupts it had to hold
 and soft interrupts.
+
+## riscv
+
+riscv enters the kernel through one trap vector (`stvec`, set in
+`sys/arch/riscv/riscv/locore.S`); `scause` says whether it was an
+exception or an interrupt, and which (`trap.c`).  Interrupts come in
+three classes, each with an enable bit in the `sie` register: external
+ones from the platform interrupt controller (PLIC, `riscv/dev/plic.c`),
+the timer, and software interrupts, which carry inter-processor
+interrupts sent through the SBI firmware.  `spl` is a table lookup
+(`riscv/spl.S`, `ipl_sie_map`): `IPL_VM` masks external interrupts,
+`IPL_SCHED` the timer too, `IPL_HIGH` software interrupts as well.
+
+Soft interrupts are fast (`__HAVE_FAST_SOFTINTS`): a pending bit per
+level in `ci_softints`, checked whenever `splx` lowers the IPL, and
+`softint_deliver()` (`riscv/softint_machdep.c`) switches to the level's
+thread with `cpu_fast_switchto()` (`cpu_switch.S`) on top of the
+interrupted LWP.  What the switch has to get right:
+
+- `softint_dispatch()` is given the interrupted LWP, which it returns
+  to;
+- the soft interrupt thread starts at the top of its own stack every
+  time, not where it stopped when it last blocked;
+- the handler runs with interrupts enabled, also when it is entered
+  from the end of a hardware interrupt, and the interrupted LWP's
+  state is restored afterwards, also when the handler blocked;
+- when the handler blocks, the CPU's count of held spin mutexes is
+  corrected to what `mi_switch()` expects;
+- no user memory and no floating point are touched meanwhile.
+
+Kernel preemption does not happen yet on riscv: the request for it is
+not delivered by `softint_deliver()`.
 
 ## Rules
 
