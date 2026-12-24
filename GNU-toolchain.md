@@ -255,14 +255,14 @@ programs.
 
 | Port | State |
 |---|---|
-| amd64, i386 | complete: full build, every release kernel (Xen included), modules, and the core tests pass |
-| aarch64, earmv7hf, riscv64 | in progress: the compilers build and the native configuration is generated; full builds and kernels are still to do |
+| amd64, i386, aarch64, earmv7hf | complete: full build, the release kernels (on amd64 Xen's included), modules, and the test suite passes |
+| riscv64 | in progress: the compiler builds and the native configuration is generated; the full build and kernels are still to do |
 | the other ports | after these |
 
 `external/gpl3/gcc/README.gcc16` keeps the same state per port and
 step (tools, libgcc, native configuration, kernels, release, boot,
-tests).  [todo: full builds and release kernels for aarch64,
-earmv7hf and riscv64; then the minor ports.]  [todo: GCC under
+tests).  [todo: the full build and kernels for riscv64; then the minor
+ports.]  [todo: GCC under
 `/usr/lib/gcc-16` with alternatives(8), next to LLVM under
 `/usr/lib/llvm-23`; today it installs as `/usr/bin/gcc` with its headers
 in `/usr/include/gcc-16`.]

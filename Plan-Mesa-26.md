@@ -131,7 +131,10 @@ shaders; they follow with the Vulkan drivers.
   (`MKCOMPATX11`) are i386's configuration, built for the x86-64
   baseline, with llvmpipe on a compat `libLLVM.so`
   ([32-bit libraries on amd64](32-bit-libraries-on-amd64)).  Other
-  architectures still build Mesa 21.3, without LLVM.
+  architectures, 32-bit arm among them, and aarch64's 32-bit compat
+  libraries still build Mesa 21.3, without LLVM; its C++ is compiled as
+  C++14, as its own build does, since GCC 16's default C++20 deprecates
+  some of what it does with enumerations.
 
 ## What full Mesa needs besides
 

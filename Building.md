@@ -166,6 +166,19 @@ own helpers and is skipped by a compiler that does not claim C23.  This
 is a stand-in, listed in the [Backlog](Backlog#build-tooling): the two
 replacement files go once clang's own headers define the macros.
 
+## The x86-64 level of the userland
+
+amd64's userland is built for the baseline that every amd64 processor
+runs (x86-64-v1) unless `X86_64_LEVEL` in `mk.conf` asks for more: 2,
+3 (AVX2, BMI, FMA) or 4 (AVX-512), as the x86-64 psABI defines the
+levels.  It adds `-march=x86-64-v<level> -mtune=generic`
+(`share/mk/bsd.sys.mk`); any other value stops the build.  The level
+covers the 64-bit userland only.  Everything under `sys/` -- the
+kernel, its modules (`NOX86_64_LEVEL` in `bsd.kmodule.mk`), the boot
+loaders and the rump kernels -- and the 32-bit libraries stay at the
+baseline: a kernel that starts on any processor can still say what is
+wrong with a userland that does not.
+
 ## Known noise
 
 `ld: bootx64.efi.so.tmp: error: PHDR segment not covered by LOAD
