@@ -9,6 +9,8 @@ terms, (N) NetBSD terms, (a) aiBSD-specific ones.
 
 
 
+**ACPI** — the firmware's description of a PC's (and an Arm server's) devices and power controls: tables plus a namespace of objects with bytecode methods (AML) the kernel interprets; drivers match on `_HID`/`_CID`. [Device tree and ACPI](Device-tree-and-ACPI#acpi).
+
 **acquire, release** — memory-ordering guarantees: a release store
 makes earlier writes visible before it, an acquire load keeps later
 accesses after it; paired, they publish data between CPUs.  See
@@ -133,6 +135,10 @@ memory: range-checked copies that return `EFAULT` instead of faulting.
 then copying it for the writer; used for private file mappings and
 `fork`.
 
+**core dump** — a file (`%n.core` by default) holding a dead process's memory, registers and threads as an ELF file with notes, for a debugger. [Core dumps and process inspection](Core-dumps-and-process-inspection#the-elf-core-format).
+
+**cprng_strong, cprng_fast** (N) — the kernel's random-number generators: a Hash_DRBG per CPU seeded from the entropy pool, and a cheap ChaCha generator for non-key uses. [Random numbers](Random-numbers#generators-in-the-kernel).
+
 **crash dump** (N) — the kernel's memory written to the dump device
 at a panic, saved by savecore(8) at the next boot and read with
 crash(8) or gdb. [Debugging](Debugging-the-kernel#crash-dumps).
@@ -147,10 +153,14 @@ reads it to type probe arguments.  [CTF](CTF-type-data-for-DTrace).
 
 **current** (L) — the running task. [Threads](Threads-processes-and-tasks).
 
+**cylinder group** — one of the regions an FFS file system is divided into, each with a superblock copy, bitmaps, an inode table and data blocks. [UFS2](UFS2-between-NetBSD-and-FreeBSD#the-layout-on-disk).
+
 **ddb** (N) — the in-kernel debugger, entered on a panic or from the
 console. [Debugging](Debugging-the-kernel#ddb-the-in-kernel-debugger).
 
 **decay-usage scheduling** — the BSD time-sharing policy (SCHED_4BSD): a thread's priority falls as it uses CPU (`l_estcpu`) and recovers as the estimate decays, faster when the load is low. [Time, timers and scheduling](Time-timers-and-scheduling#time-sharing-priorities).
+
+**device tree (FDT)** — the board description an Arm or RISC-V boot loader hands the kernel: a tree of nodes with `compatible` strings and properties; NetBSD's `fdt` bus offers each node to drivers. [Device tree and ACPI](Device-tree-and-ACPI#the-device-tree).
 
 **devres, devm_\*** (L) — managed resources, released automatically
 when the driver detaches or the device goes. [Devices](Devices-and-drivers).
@@ -183,6 +193,10 @@ binary emulation's own user space lives; a process of that emulation
 looks up absolute paths there first, then from the real root.
 [Linux binary emulation](Linux-binary-emulation#the-emulation-root-emullinux).
 
+**entropy pool** (N) — the Keccak sponge into which device samples are mixed; the kernel's generators are seeded from it once it holds 256 bits. [Random numbers](Random-numbers#the-entropy-pool).
+
+**exec switch (`execsw`)** (N) — the table of executable formats and emulations `execve` tries in priority order, each with a probe. [exec and ELF loading](exec-and-ELF-loading#the-exec-switch).
+
 **fbt** (N) — DTrace's function-boundary-tracing provider: a probe at
 the entry and return of every kernel function, with argument types from
 CTF. [CTF](CTF-type-data-for-DTrace#how-the-kernel-reads-it).
@@ -196,9 +210,15 @@ finished. [Compat layer](Linux-compatibility-layer).
 **folio** (L) — a group of pages managed together; Linux's newer unit
 of page-cache memory.
 
+**fragment** — the part of an FFS block (up to an eighth) a file's last partial block may occupy alone. [UFS2](UFS2-between-NetBSD-and-FreeBSD#the-layout-on-disk).
+
+**fstrans** (N) — per-mount transactions around vnode operations, so that a file system can be suspended (for a snapshot or unmount) once the operations in progress end. [VFS, vnodes and namei](VFS-vnodes-and-namei#vnode-operations).
+
 **GEM, TTM** (L) — DRM's buffer-object managers: GEM the common
 interface (handles, mmap), TTM the memory manager for GPUs with their
 own VRAM (amdgpu, radeon, nouveau).
+
+**genfs** (N) — code most file systems share: the vnode lock, page I/O, rename, default operations (`sys/miscfs/genfs`). [VFS, vnodes and namei](VFS-vnodes-and-namei#genfs-code-file-systems-share).
 
 **GOT, PLT** — global offset table and procedure linkage table: the
 table of addresses an object reaches other objects' symbols through,
@@ -272,6 +292,8 @@ fires; `KNOTE` runs the filters of an object's knotes.
 device; a sysfs directory on Linux, lifetime only on aiBSD.
 [Devices](Devices-and-drivers).
 
+**line discipline** — the layer of a terminal that edits input lines, echoes and turns control characters into signals; other disciplines (SLIP, Bluetooth's H4) reuse a serial port for a protocol. [Terminals and pseudo-terminals](Terminals-and-pseudo-terminals#the-line-discipline).
+
 **LOCKDEBUG** (N) — the kernel option that checks lock use at run time:
 recursion, sleeping locks in interrupts, locks held across sleeps,
 freed live locks.  It does not check lock order.
@@ -319,6 +341,10 @@ of Python generators are made at import time and kept.
 writing a value to an address the OS gave it (on x86, in the local
 APIC's range).  MSI-X keeps one address/data pair per vector in a table
 in a BAR.
+
+**name cache** — the kernel's memory of (directory, name) → vnode lookups, negative ones included; one tree per directory on NetBSD. [VFS, vnodes and namei](VFS-vnodes-and-namei#namei-from-a-path-to-a-vnode).
+
+**namei** (N) — path-name lookup: turns a path into vnodes component by component, through the name cache, mount points and symbolic links. [VFS, vnodes and namei](VFS-vnodes-and-namei#namei-from-a-path-to-a-vnode).
 
 **NMI** — non-maskable interrupt: reaches a CPU even with interrupts
 blocked; on NetBSD an unclaimed NMI enters ddb.
@@ -368,6 +394,10 @@ kernel threads belong to proc0.
 writer-side wait (or a deferred free, `pserialize_defer`); references
 held across sleeps; sleepable counts.
 [Reading without locks](Reading-without-locks).
+
+**pseudo-terminal (pty)** — a pair of devices, a terminal side a shell uses and a master side a terminal emulator or sshd drives. [Terminals and pseudo-terminals](Terminals-and-pseudo-terminals#pseudo-terminals).
+
+**ptrace** — the system call by which a debugger stops, reads, writes and resumes another process. [Core dumps and process inspection](Core-dumps-and-process-inspection#ptrace).
 
 **RCU** (L) — read-copy-update: lock-free readers, writers wait for a
 grace period before freeing. [Reading without locks](Reading-without-locks#linux-and-the-compat-layer).
@@ -421,6 +451,8 @@ pressure to make a subsystem free caches.  UVM has no such hook yet.
 signal handler returns to; it calls `setcontext` on the saved context,
 and its CFI lets an unwinder step from the handler to the interrupted
 code. [Signals and unwinding](Signals-and-stack-unwinding#the-trampolines-unwind-information).
+
+**silly rename** — what an NFS client does when an open file is removed: it renames it to a hidden `.nfsA...` name and removes that at last close, since the server keeps no open state. [The NFS client](The-NFS-client#names-and-directories).
 
 **slack** — how much later than its deadline a timer may fire, so that timers whose windows overlap share one interrupt; `callout_schedule_ns(c, when, slack)` (a).
 
@@ -497,8 +529,12 @@ range of a process, with the file, offset and `vm_ops`; its
 `vm_ops->fault` is called on access to a page not yet mapped.  The
 UVM counterpart is a map entry and its object's pager.
 
+**vnode, vcache** (N) — the kernel's object for an active file, whatever the file system, and the cache that finds vnodes by a file system's key. [VFS, vnodes and namei](VFS-vnodes-and-namei#the-vnode).
+
 **wait channel (`wchan`)** (N) — the address an LWP sleeps on, named
 again by whoever wakes it; nothing is stored there. [LWPs, their locks and sleep queues](LWPs-their-locks-and-sleep-queues#wait-channels).
+
+**WAPBL** (N) — FFS's write-ahead physical block log: metadata blocks are committed to a log before they are written in place, so a crash needs only a replay. [UFS2](UFS2-between-NetBSD-and-FreeBSD#keeping-the-metadata-consistent-wapbl).
 
 **windup** — the timecounter update that folds the counts since the last one into the base time and publishes a new timehands; coarse clocks return the time as of the last windup.
 
@@ -509,3 +545,5 @@ shmem pages are wirings.
 **write-combining (WC)** — a caching mode where writes are buffered
 and sent in bursts, reads uncached; used for mapping GPU buffers.
 Mixing WC and cached mappings of one page is undefined on some CPUs.
+
+**xid** — an RPC call's transaction ID, by which a reply is matched to its call. [Kernel RPC](Kernel-RPC#sending-waiting-and-matching).
