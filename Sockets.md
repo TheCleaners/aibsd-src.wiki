@@ -2,12 +2,14 @@
 
 # Sockets
 
-*Status: partial — connection state and shutdown are written; the
-rest of the scope below is [todo].*
-
-The socket layer between system calls and protocols: `struct socket`,
-socket buffers and their locking, the protocol switch (`protosw`),
-`soreceive` and `sosend`, and how socket events reach poll and kqueue.
+The socket layer sits between the system calls and the protocols.  A
+socket is a file (`DTYPE_SOCKET`, with `soo_read`, `soo_poll` and the
+rest in `sys/kern/sys_socket.c`) whose object is a `struct socket`; the
+socket owns two **socket buffers**, one per direction, and points to
+the protocol's control block (`so_pcb`: an `inpcb` for TCP and UDP, an
+`unpcb` for local sockets).  The layer queues data, waits for space or
+data, enforces the buffer limits, and leaves everything about the wire
+to the protocol, which it reaches through the protocol switch.
 
 ## Two descriptions of a socket
 
@@ -107,15 +109,186 @@ Local sockets carry open files as `SCM_RIGHTS` control messages; how
 they are converted on sending and installed on receiving is in
 [Files, descriptors and device nodes](Files-descriptors-and-device-nodes#passing-descriptors-over-a-local-socket).
 
-## Not yet written
+## The socket and its lock
 
-[todo: `struct socket` and its lock (shared with the protocol control
-block), socket buffers and their limits, the accept queues
-(`so_q0`/`so_q`), `sosend`/`soreceive` in detail, how socket events
-reach poll and kqueue (`sb_sel`, `filt_soread`), socket options.]
+`struct socket` (`sys/sys/socketvar.h`) holds the type and options,
+the state (`so_state`, above), the protocol (`so_proto`, its `protosw`)
+and control block, the two buffers `so_snd` and `so_rcv`, the pending
+error (`so_error`, `so_rerror`), the owner for `SIGIO` (`so_pgid`), the
+accept queues, an optional upcall for kernel users (the NFS server
+gets told of arriving requests this way), and the creator's
+credentials.  Sockets come from a pool cache; `socreate()` makes one
+and calls the protocol's `pr_attach`.
+
+**The lock is a pointer.**  `so_lock` points to a mutex that may be
+shared with other sockets and with the protocol's own structures, and
+it may change while the socket lives (rules in the comment at the top
+of `sys/kern/uipc_socket2.c`):
+
+- `solock(so)` takes the mutex `so_lock` points to, then checks that
+  the pointer still points there, and retries if it moved meanwhile.
+- Only a thread holding the current lock may change the pointer, after
+  `membar_release()`; `solockreset()` then wakes every waiter on the
+  socket's condition variables so they wait again under the new lock.
+- A lock a socket has ever pointed to stays valid until the socket is
+  gone, since other threads may still be trying to take it.
+- A socket on a listening socket's accept queues shares that socket's
+  lock.
+
+Which lock a socket gets is the protocol's choice.  **TCP, UDP and raw
+IP sockets all use `softnet_lock`** (`sosetlock()`), one mutex for every
+Internet socket in the system, which is also what the protocol soft
+interrupts take; the PCB tables and `tcpcb`s are protected by it.
+**Local sockets** (`sys/kern/uipc_usrreq.c`) are finer: datagram
+sockets and listening stream sockets use the global `uipc_lock`, a
+connected stream pair shares one lock of its own, and a connection in
+progress moves the connecting socket to `uipc_lock` until it is
+complete and back after.  That a pointer, not a mutex, is the lock is
+what makes these changes possible.
+
+## Socket buffers
+
+A `struct sockbuf` is a chain of records (`sb_mb`, linked by
+`m_nextpkt`; `sb_lastrecord` and `sb_mbtail` keep appends O(1)) with
+its accounting and limits:
+
+| Field | Meaning |
+|---|---|
+| `sb_cc` | bytes of data in the buffer |
+| `sb_hiwat` | the buffer's size: data beyond it does not fit |
+| `sb_mbcnt` / `sb_mbmax` | memory of the mbufs and clusters holding the data, and its limit (twice `sb_hiwat`), so that many small mbufs cannot pin much memory |
+| `sb_lowat` | low-water mark: how much data (receive) or space (send) makes the buffer "ready" for poll and kqueue |
+| `sb_timeo` | `SO_RCVTIMEO` / `SO_SNDTIMEO` |
+| `sb_flags` | `SB_LOCK`, `SB_NOTIFY` (someone waits), `SB_ASYNC` (send `SIGIO`), `SB_UPCALL`, `SB_KNOTE`, `SB_AUTOSIZE` |
+| `sb_sel` | the selinfo for poll and kqueue |
+
+`sbspace()` is the room left by both measures.  A record in a buffer of
+a protocol with `PR_ADDR` starts with an `MT_SONAME` mbuf (the
+sender's address), followed by `MT_CONTROL` mbufs (ancillary data) and
+the data; `sbappendaddr()`, `sbappendcontrol()`, `sbappendrecord()`
+build records, `sbappend()` / `sbappendstream()` add to a byte stream,
+`sbdrop()` removes acknowledged or consumed data.
+
+**Sizes.**  `SO_SNDBUF` and `SO_RCVBUF` set `sb_hiwat` through
+`sbreserve()`, which refuses more than `kern.sbmax` (256 KiB by default)
+scaled down for mbuf overhead, and charges the size to the user's
+`RLIMIT_SBSIZE` (`chgsbsize()`).  TCP grows the receive buffer of a
+socket with `SB_AUTOSIZE` as the window fills, within
+`net.inet.tcp.recvbuf_max`.
+
+**Two locks.**  The socket lock protects the buffer's fields and is
+held for any change.  `SB_LOCK`, taken with `sblock()` and released with
+`sbunlock()`, is a long-term lock on the buffer's *data queue*, held
+across sleeps for a whole `sosend()` or `soreceive()`: it keeps a second
+sender from interleaving its data with the first's, and a second
+reader from taking data the first is copying out.  The socket lock is
+dropped during copies to and from user space (`uiomove()`), which may
+fault and sleep; `SB_LOCK` is what still excludes the others then.
+
+## Listening and accepting
+
+`listen()` sets `SO_ACCEPTCONN` and the queue limit `so_qlimit`, the
+backlog capped at `somaxconn` (`SOMAXCONN`, 128).  A protocol that sees
+a connection attempt calls `sonewconn(head, soready)`, which creates a
+socket for it, sharing the head's lock, and puts it on:
+
+- `so_q0`, the **incomplete** connections, until the handshake is done
+  (`soisconnected()` moves it on), or directly
+- `so_q`, the **completed** connections that `accept()` takes from.
+
+When the two queues together exceed one and a half times
+`so_qlimit`, `sonewconn()` refuses (an accept filter, accept_filter(9),
+may first release the oldest connection it holds).  TCP keeps its
+half-open connections in the SYN cache instead of `so_q0` and creates
+the socket only when the handshake completes
+([The IP stack](The-IP-stack#tcp-and-udp)).  Sockets still queued when
+the listening socket is closed are aborted.
+
+## Sending
+
+`sosend()` (`sys/kern/uipc_socket.c`) takes the socket lock and
+`sblock(&so->so_snd)`, then loops:
+
+1. Checks the state (`EPIPE`, `ENOTCONN`, `EDESTADDRREQ`, above) and a
+   pending `so_error`.
+2. Computes the space.  An atomic send (`PR_ATOMIC`: one record) larger
+   than the whole buffer fails with `EMSGSIZE`; if the data, or at
+   least `sb_lowat` of it for a stream, does not fit, a non-blocking
+   socket gets `EWOULDBLOCK` and a blocking one waits in `sbwait()` with
+   `SB_LOCK` dropped, then starts over.
+3. Builds an mbuf chain from user space: clusters for large amounts,
+   small mbufs for little (copied with the socket lock dropped).
+4. Passes the chain, the address and any control mbufs to the
+   protocol, `pr_send` (`pr_sendoob` for `MSG_OOB`), which queues it in
+   the send buffer (TCP, which keeps it for retransmission) or sends it
+   at once (UDP).
+
+A stream send may go round several times, giving each piece to the
+protocol as space frees; an atomic send is one piece.
+
+## Receiving
+
+`soreceive()` takes the lock and `sblock(&so->so_rcv)`, then:
+
+1. Waits (`sbwait()`) while there is less than `sb_lowat`, or for
+   `MSG_WAITALL` less than the whole request, unless an error, end of
+   file or a complete record is there, or the call does not block.
+2. For a protocol with addresses, takes the `MT_SONAME` mbuf of the
+   first record and returns it as the source address.
+3. Takes the `MT_CONTROL` mbufs; a domain that passes kernel objects
+   in them converts them for the receiving process
+   (`dom_externalize`;
+   [passing descriptors](Files-descriptors-and-device-nodes#passing-descriptors-over-a-local-socket)).
+4. Copies data out, with the socket lock dropped around each
+   `uiomove()`, up to the end of the record for a record protocol (the
+   rest of a record that does not fit is dropped and `MSG_TRUNC`
+   reported) or as far as asked for a stream.  Out-of-band data and
+   its mark (`SS_RCVATMARK`, `so_oobmark`) stop a stream read at the
+   mark.
+5. Frees what was consumed and tells the protocol (`pr_rcvd`), which
+   lets TCP open its window again.
+
+## Waking readers and writers
+
+When data arrives or space frees, the protocol calls
+`sorwakeup(so)` / `sowwakeup(so)`, which call `sowakeup()` if anyone is
+interested.  `sowakeup()` notifies, in one place, every kind of waiter:
+
+- **threads in `sbwait()`**: `cv_broadcast(&sb->sb_cv)`;
+- **poll and select**, and **kqueue**: `selnotify(&sb->sb_sel, ...)`,
+  which also runs the knotes attached to the buffer.  The kqueue
+  filters (`filt_soread`, `filt_sowrite`, `filt_soempty` for
+  `EVFILT_EMPTY`, `filt_solisten` for a listening socket's read filter)
+  report the amount (`kn_data`), end of file and errors; a read filter
+  fires at `sb_lowat` or at `NOTE_LOWAT`'s own mark;
+- **`SIGIO`** to `so_pgid` when `O_ASYNC` set `SB_ASYNC`;
+- **the upcall** of a kernel user, `so_upcall`, for `SB_UPCALL`.
+
+Since the notification is called with the socket lock held, the
+knote filters are called with `NOTE_SUBMIT` and do not lock again.
+
+## Rules for protocol writers
+
+1. Every entry point of `pr_usrreqs` runs with the socket locked,
+   except `pr_attach`, which assigns the lock and takes it
+   (`sosetlock()` or its own choice).
+2. Change `so_state` only through `soisconnecting()`,
+   `soisconnected()`, `soisdisconnecting()`, `soisdisconnected()`,
+   `socantsendmore()` and `socantrcvmore()`, which wake the right
+   waiters.
+3. Append to a receive buffer only after checking `sbspace()`; on no
+   room, drop the data and call `soroverflow()`, which counts it and,
+   for a socket with `SO_RERROR`, reports `ENOBUFS` to the reader.
+4. Never sleep while holding the socket lock except through `sbwait()`
+   or `sblock()`, which drop it; never copy to user space with it held.
+5. A protocol that changes `so_lock` follows the rules above: hold the
+   old lock, `membar_release()`, `solockreset()`, keep the old lock
+   alive.
 
 ## Source pointers
 
 - `sys/kern/uipc_socket.c`, `uipc_socket2.c`, `uipc_syscalls.c`,
   `sys/sys/socketvar.h`, `sys/sys/protosw.h`
-- socket(2), sockopt(9)
+- `sys/kern/sys_socket.c` (the file operations),
+  `sys/kern/uipc_usrreq.c` (local sockets)
+- socket(2), sockopt(9), accept_filter(9)

@@ -122,8 +122,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    queues, `if_transmit`, which paths run without the kernel lock.
 3. [The IP stack](The-IP-stack) [written] — routing, IPv4 and IPv6 input
    and output, TCP and UDP.
-4. [Sockets](Sockets) [partial] — the socket layer, socket buffers,
-   protocol switches; connection state and shutdown.
+4. [Sockets](Sockets) [written] — the socket layer, socket buffers,
+   locks, sending and receiving, accept queues, events; connection
+   state and shutdown.
 5. [Kernel RPC](Kernel-RPC) [todo] — the RPC under NFS.
 6. [Wi-Fi and net80211](Wi-Fi-and-net80211) [written] — 802.11 for a
    host, virtual access points, the new stack beside the legacy one.
