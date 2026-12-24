@@ -159,6 +159,48 @@ On i386 the double operations run in the x87 at 64 bits and are stored
 to double, so they are rounded twice, both times toward zero, which is
 the same as once.
 
+### fmaf in double, rounded to odd without changing the mode
+
+A processor without a fused multiply-add instruction (and an amd64
+program built for the baseline) gets `fmaf` from `lib/libm/src/s_fmaf.c`,
+which computes in double.  The product of two floats is exact in
+double (24 + 24 bits fit in 53); the sum `xy + z` is the one rounding
+that can go wrong, because converting it to float rounds again.
+
+In the directed modes the two roundings go the same way, and rounding
+twice toward zero (or up, or down) is the same as rounding once, so the
+double sum is returned as it is.  In round-to-nearest the sum is
+rounded to odd after the fact, without switching the rounding mode:
+
+1. If the rounded sum's last bit is already 1, it is what rounding to
+   odd gives, whether the sum was exact or not: the exact value lies
+   within half a unit of it, and truncating then setting the last bit
+   lands on it from either side.
+2. Otherwise the exact error of the sum is computed with Knuth's
+   TwoSum (six operations; [Error-free transformations](Error-free-transformations#twosum)).
+   If it is zero, the sum was exact and is kept.
+3. If not, the result steps one unit to the neighbour on the side of
+   the exact sum, which has its last bit set: that is the truncation
+   with the sticky bit.
+
+Two shortcuts look tempting and are wrong.  Testing exactness with
+`result - xy == z` fails because that subtraction rounds too: when
+`xy` lies just beside half a unit of `z`'s last place, the test holds
+for an inexact sum.  And recognising the dangerous sums by the halfway
+pattern of a normal float misses results that are subnormal floats:
+they have fewer significant bits, so their halfway points sit higher
+in the double's significand, and a value can be halfway for a
+subnormal result while looking harmless for a normal one.  An odd
+double is never halfway between two numbers of 51 significant bits
+or fewer, so never between two floats, normal or subnormal, which is why rounding to odd settles both
+cases at once.
+
+`tests/lib/libm/t_fma.c` checks `fma` and `fmaf` in all four rounding
+modes against a table computed exactly with rational arithmetic
+(`gen_fma_cases.py`, `fma_cases.h`): random operands, near-total
+cancellation, exact zeros, overflow, and sums just beside halfway,
+half of them with subnormal results.
+
 ### A two-step conversion: binary128 to bfloat16
 
 The same technique serves conversions that go through an intermediate
