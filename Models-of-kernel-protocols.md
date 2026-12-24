@@ -838,6 +838,8 @@ Each kind of checking shows something the others cannot:
 | Can these threads get in each other's way? | TLA+ with TLC | a test shows the orders it met |
 | Does this hold for any number of steps, not only up to a bound? | an inductive invariant, checked with Apalache | TLC enumerates states |
 | Is this barrier needed, and enough? | GenMC; Dartagnan for other memory models | TLA+ has one global order |
+| May the page-table walker still use an entry, or see a table before its contents? | an architecture-level checker: herd7 with its `vmsa` variant, isla-axiomatic; litmus7 to run the same tests on the CPU | TLA+ can only assume what the walker does; GenMC knows no walker |
+| Is a parser safe for any input, or arithmetic right for all values? | CBMC on the real function; a fuzzer for long structured input | a model is a transcription |
 | Does this arithmetic hold for all inputs? | CBMC; an exhaustive run where the solver gives out | tests miss the corner |
 | Is this field always used under its lock? | the compiler's thread-safety analysis | a model does not see the thousandth caller |
 | A race that needs a rare schedule | controlled, seeded scheduling | a stress loop cannot replay it |
@@ -848,6 +850,44 @@ Apalache checks bounded runs and inductive invariants through an SMT
 solver; Dartagnan reads LLVM IR, takes the memory model as a file and
 unrolls loops to a bound; CBMC's loop contracts replace a loop by an
 invariant it proves, so the number of rounds no longer matters.
+
+**Four kinds of question, four tools.**  The choice follows the shape of
+the question, not the subsystem:
+
+- **Many actors and the order of their steps** -- threads, interrupts,
+  devices, whoever tears an object down -- is TLA+: protocols such as
+  detach against open, a request's life cycle, a session's handshake.
+- **Memory ordering in C** -- whether a barrier is needed and whether it
+  is enough -- is GenMC over C11 atomics, with Dartagnan where a memory
+  model GenMC lacks is needed (RISC-V, the Linux kernel memory model).
+- **Parsers and arithmetic** -- one function, any input -- is CBMC on the
+  function's own text compiled on the host with stubs, which needs no
+  test input and copes with functions of about a hundred lines; for long
+  structured input (file systems, DWARF, the module loader) a fuzzer on a
+  host build scales where CBMC does not, and where a reference exists
+  (another libc, a naive version, MPFR) a differential test is cheapest.
+  What CBMC proves about a function rests on assumptions about its
+  callers: they go into the model's header, each as an assertion or a
+  check in the code.
+- **Page tables against the hardware** need a checker that knows the
+  walker: herd7's `vmsa` variant and isla-axiomatic model translation
+  reads, faults, TLB invalidation and its barriers on AArch64, and
+  litmus7 runs the same tests on a CPU.  The TLA+ models of shootdown
+  and relocation assume facts about the walker ("after the invalidation
+  and its barrier, no walk begun before can still fill the TLB", "a new
+  table is seen with its contents"); these tools are what confirms them.
+  Neither covers RISC-V or x86 paging: there the assumption is written in
+  the model's header with the section of the privileged specification or
+  of the vendor manual it rests on, and a stress test on hardware stands
+  in for the proof.
+
+What none of these sees: that a store must be visible before a device
+or system-register write takes effect (interrupts sent as messages), a
+wait for work whose function takes a lock the waiter holds (a cross-call,
+callout, workqueue or drain under that lock; a run-time checker that
+counts such waits as lock-order edges finds the class), assembly, and
+whether the model matches the code at all, which only checking traces of
+the running code against the model shows.
 
 **When not to model**: with one actor (write a test), for a rule about
 many callers (annotate or assert), for the quality of a policy
@@ -904,6 +944,119 @@ Planned unless marked done, ranked by benefit against effort:
     the fault still valid, then attach again and replay of the
     interrupted request; a device model (TLA+), before any code
     ([Roadmap H1](Roadmap#phase-3--developer-platform-and-buses)).
+
+### The routine for every model
+
+1. **A variant that must fail.**  Each property has a broken variant
+   that the checker must reject, and the variants run with the model
+   (above); one that stops failing is a failure of the model.
+2. **A fixed bug is put back.**  When a bug is fixed in code that has a
+   model, the model is first run with the bug restored and must fail.
+   If it cannot show the bug, the model is widened until it can, or its
+   header says why the bug is out of its reach.
+3. **Then the model is widened** to the whole protocol the bug lived in,
+   as the rule "model the protocol, not the bug" says, and the
+   "Not modelled" lines of its header are closed one by one: each
+   becomes a wider model, a test, an assertion, or a written reason.
+
+Around it: a renewed `MANIFEST` hash carries a line in its commit saying
+what was compared; the constants and structure fields a model relies on
+are pinned as well as its functions; a function that changes often is
+pinned by the region the model covers rather than whole; and the broken
+variants of the TLA+ models are to move into the tree, so that a nightly
+run sees each one still fail.  After each new model or check, what it
+found is counted against what it cost; a kind of check that finds
+nothing on code known to be new is not extended.
+
+### Next, by kind of code
+
+The ranked list above continues with these candidates.  For each, what
+the protocol must guarantee:
+
+*Process and kernel life cycles* (TLA+ unless said):
+- **Stop, continue, suspend, exit, core dump and ptrace** of a process
+  with several LWPs, as an exhaustive harness on the real functions:
+  every LWP reaches the state its process is in, a continued process
+  leaves none stopped, exit and a core dump see every LWP held.
+- **Detach against a second detach, open and the device list**: a device
+  is detached once, an open either gets a device that stays until close
+  or fails, and no reference outlives the softc.
+- **Futex queue, abort, requeue and owner death** (a C harness first,
+  then TLA+; widens item 7): a waiter is woken, times out or is moved,
+  exactly one of them, and holds its reference until it returns.
+- **Messages carried by interrupts** -- ipi(9), xcall(9), soft interrupts
+  -- (GenMC; herd7 for the interrupt itself): what the sender stored
+  before sending is visible to the handler.
+- **Adaptive mutex and rwlock words** (GenMC, per release protocol):
+  a release publishes the critical section to the next owner, and a
+  waiter's bit is never lost.
+- **The descriptor table** -- lookup, close, growth -- (GenMC, TLA+ for
+  close): a lookup returns a file that stays valid until released, or
+  none.
+- **Passive references** -- localcount, psref, module hooks, devsw, pool
+  cache group lists -- (GenMC, one small TLA+): nothing is freed while a
+  reference taken before the unpublication is held.
+
+*Memory management*:
+- **Page-table updates against the walker** (herd7, isla, litmus7; about
+  ten patterns of a few lines each): publishing a new entry, removing one
+  and reusing the page, replacing a valid entry by break-before-make.
+- **Page loans and ownership** (TLA+, with compiler lock annotations on
+  the fault path): a page has one owner at a time, and a loaned page is
+  never written by the lender.
+- **Swap slots** (TLA+): a slot is free or held by exactly one owner.
+- **amap reference counts** (exhaustive harness on the real file): the
+  count equals the number of holders through every split and copy.
+- **The modified bit** (TLA+, one variant per pmap): a page written
+  through any mapping is seen as modified before its mapping goes.
+- **Interrupt entry, IPL and soft interrupts**: a handler never runs
+  above its level, and a soft interrupt raised is run.
+- **Page daemon wakeups and tickets** (GenMC, then TLA+): a waiter for
+  free memory is woken when its ticket is served.
+
+*Storage, network, drivers*:
+- **NFS client unstable writes and COMMIT** (exhaustive harness on the
+  range functions, then TLA+): data acknowledged as unstable is kept
+  until a COMMIT covers it.
+- **What a crash or a failed write leaves on an FFS disk with WAPBL**:
+  a recording block device in rump that cuts the write stream at every
+  point and replays it, with an enumerator of the states; the tool does
+  not exist yet, and it is the only check of FFS's write order.
+- **One request life cycle for disk drivers** (TLA+, parameterised;
+  each driver an instance): submit, complete, time out, reset and detach,
+  every request ending exactly once.  The ATA channel's freeze and
+  recovery is one instance.
+- **wg(4) sessions and handshake**: a key is used only inside its
+  session's lifetime, and a session is freed once.
+- **The NFS server's duplicate request cache**: a retransmitted
+  non-idempotent request is answered from the cache, not run twice.
+- **Neighbour cache, SACK scoreboard, reassembly** (exhaustive harnesses
+  on the real source): the data structures stay consistent for every
+  sequence of inputs within the bounds.
+- **Before the big lock goes**: design models of NFS client requests and
+  of route updates and frees, written before that work begins.
+
+*User space and sequential code* (no function of `lib/` or `libexec/`
+has a model yet):
+- **libpthread's process-shared and robust objects**, then the private
+  mutex, condition variable and rwlock with destroy and timeouts (TLA+
+  and GenMC, with stubs for `_lwp_park`, `_lwp_unpark` and `__futex`
+  written once): a waiter returns once its condition was signalled or its
+  time passed, and an owner's death is reported to exactly one next
+  owner.
+- **A regular-expression matcher**: a specification of some thirty
+  lines, run exhaustively over small expressions and subjects against the
+  matcher, before a matcher of our own is written.
+- **Parsers of untrusted input in the kernel** (CBMC on the real text,
+  the same text under a sanitizer on the host, fuzz targets): no read or
+  write outside the input and its buffers.
+- **Layouts of the 32-bit and Linux structures** (a layout check at build
+  time) and **system-call arithmetic** (CBMC): every field where the
+  other ABI has it, and no overflow in rounding of times and sizes.
+- **ld.elf_so**: the TLS layout (exhaustive harness), park tokens and the
+  loader's lock, dlopen and dlclose (TLA+).
+- **String functions in assembly**, on every port: exhaustive comparison
+  with a specification over small sizes and alignments.
 
 Deliberately not modelled: the whole pmap, the fault path, FFS
 allocation, scheduler fairness -- a model small enough to check would

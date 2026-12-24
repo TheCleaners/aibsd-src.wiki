@@ -2351,7 +2351,37 @@ its own plan page when it starts.
     and the packet-filter evaluator (npf's bytecode) for termination
     and memory safety.
   - The ranked list of what to model next is the
-    [modelling plan](Models-of-kernel-protocols#modelling-plan).
+    [modelling plan](Models-of-kernel-protocols#modelling-plan), by
+    kind of code: process and kernel life cycles (stop and ptrace of
+    multi-threaded processes, detach against open, futexes, messages
+    carried by interrupts, the lock words, the descriptor table, passive
+    references), memory management (page-table updates against the
+    walker, page loans, swap slots, amap counts, the modified bit),
+    storage, network and drivers (NFS unstable writes, FFS crash states,
+    one request life cycle for disk drivers, wg sessions, the NFS
+    server's duplicate request cache), and user space, which has no model
+    yet (libpthread's shared and robust objects, a regular-expression
+    specification, parsers, ld.elf_so's TLS layout and locks, the
+    assembly string functions).
+  - **The tool follows the question**
+    ([choosing a tool](Models-of-kernel-protocols#the-right-tool-for-each-part)):
+    TLA+ for protocols between many actors, GenMC (Dartagnan for RISC-V
+    and the Linux memory model) for memory ordering in C, CBMC on the real
+    function for parsers and arithmetic with fuzzing for long inputs, and
+    an architecture-level checker (herd7's `vmsa` variant, isla, litmus7
+    on the CPU) for page tables against the hardware walker.  No such
+    checker covers RISC-V or x86 paging; there a model's assumptions cite
+    the manual's section and a hardware stress test stands in.  Two
+    tools are still missing: a crash-state enumerator for file systems
+    in rump, and stubs of the park and futex calls for models of user
+    space.
+  - **The routine**: every model has a variant that must fail; when a
+    bug is fixed in modelled code, the bug is put back and the model must
+    find it, or is widened until it does; then it is widened to the whole
+    protocol and its "Not modelled" lines are closed.  What each model or
+    check finds is counted against its cost, and a kind that finds
+    nothing on new code is not extended.  No proof assistant and no
+    modelling language beside TLA+ and C.
   - Order: the specifications and models first (they also document),
     then code-level checking where the code is stable; a change to a
     proved component carries its proof update.  The way models are
@@ -2515,7 +2545,14 @@ its own plan page when it starts.
      under 1(e); the pass waits on the trace format.
 
      **Sanitizer and schedule-perturbation kernels**, the run-time
-     check for code not yet annotated:
+     check for code not yet annotated.  The first step is a LOCKDEBUG
+     kernel in nightly CI, then KASAN, then KCSAN, each triaged before
+     the next; beside them a few static rules of the project's own, run
+     on every push (return with a lock, a read section or a passive
+     reference still held; use after the call that frees or releases;
+     one condition
+     variable signalled for waiters that wait for different things),
+     each with a counted list of reviewed exceptions:
      - A KCSAN kernel (the sampling data-race detector,
        `sys/kern/subr_csan.c`) and a KASAN kernel join the test kernels
        on the dev virtual machine, beside the kernels that run with
