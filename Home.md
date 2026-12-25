@@ -193,7 +193,10 @@ only).  The project's plans are kept apart, under [Project](#project).
 6. [Core dumps and process inspection](Core-dumps-and-process-inspection)
    [written] — when a core is written, the ELF core format and which
    memory goes in, ptrace's requests and stops, sysctl and procfs.
-7. [Linux binary emulation](Linux-binary-emulation) [written].
+7. [Linux binary emulation](Linux-binary-emulation) [written] — how a
+   Linux binary is recognized, one Linux system call from trap to
+   return, clone onto LWPs and futexes, signals, `ioctl`s, what is
+   missing, adding and testing a system call.
 8. [Security: kauth and secmodel](Security-kauth-and-secmodel)
    [written] — credentials, authorization scopes and listeners, the
    security models.
