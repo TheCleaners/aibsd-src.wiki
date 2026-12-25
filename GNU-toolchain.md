@@ -158,6 +158,16 @@ against when a probe result moves it in upstream's map
 `_BitInt` helpers that programs built by older compilers import
 (`bitint.ver`).
 
+libgcc must hold every helper the compiler may call, or a program
+that uses a type fails to link rather than to compile.  A hand-written
+list per port has to follow every type the compiler learns
+(`_Float16`, `__bf16`, conversions between `_BitInt` and floating
+point).  riscv therefore takes GCC's own soft-fp rules
+(`riscv/t-softfp` in `libgcc/config.host`), as its Linux builds do,
+and the binary128 conversions come from soft-fp there; 32-bit Arm adds
+the `__fp16` conversions and the `_BitInt` ones that its version
+script already names (`config/arm/t-netbsd-eabi`).
+
 ## Warnings and how they are answered
 
 Base and kernels build with `-Werror`, so every new warning of a new
@@ -261,12 +271,12 @@ programs.
 | Port | State |
 |---|---|
 | amd64, i386, aarch64, earmv7hf | complete: full build, the release kernels (on amd64 Xen's included), modules, and the test suite passes |
-| riscv64 | in progress: the compiler builds and the native configuration is generated; the full build and kernels are still to do |
+| riscv64 | kernels run and the system boots with a userland built by GCC 16; the comparison of the test suite is still to do.  Its 32-bit compatibility libraries are built with the riscv32 configuration of the same tools |
 | the other ports | after these |
 
 `external/gpl3/gcc/README.gcc16` keeps the same state per port and
 step (tools, libgcc, native configuration, kernels, release, boot,
-tests).  [todo: the full build and kernels for riscv64; then the minor
+tests).  [todo: the test comparison for riscv64; then the minor
 ports.]  [todo: GCC under
 `/usr/lib/gcc-16` with alternatives(8), next to LLVM under
 `/usr/lib/llvm-23`; today it installs as `/usr/bin/gcc` with its headers
