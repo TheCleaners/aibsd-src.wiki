@@ -1,4 +1,4 @@
-*Part B5, chapter 11 (The kernel: files and storage) · previous: [The NFS client](The-NFS-client) · [contents](Home) · next: [Mbufs](Mbufs)*
+*Part B5, chapter 11 (The kernel: files and storage) · previous: [The NFS server](The-NFS-server) · [contents](Home) · next: [Mbufs](Mbufs)*
 
 # vnd, cgd and fss
 

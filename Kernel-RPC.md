@@ -110,7 +110,7 @@ For each request that has been sent and not answered it advances
   reply resets it.
 
 On UDP the timer **retransmits** the same chain with the same xid
-(the server's duplicate request cache recognizes it), halves the
+(the server's [duplicate request cache](The-NFS-server#the-duplicate-request-cache) recognizes it), halves the
 congestion window and stops timing that request (an RTT sample from a
 retransmitted request is ambiguous, Karn's rule).  The **congestion
 window** (`nm_cwnd`, scaled by 256, from 1 up to 32 requests) limits

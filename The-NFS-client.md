@@ -1,4 +1,4 @@
-*Part B5, chapter 9 (The kernel: files and storage) · previous: [tmpfs](tmpfs) · [contents](Home) · next: [vnd, cgd and fss](Disk-pseudo-devices)*
+*Part B5, chapter 9 (The kernel: files and storage) · previous: [tmpfs](tmpfs) · [contents](Home) · next: [The NFS server](The-NFS-server)*
 
 # The NFS client
 
@@ -6,7 +6,8 @@ NetBSD's NFS client speaks NFSv2 and NFSv3 (`sys/nfs/`).  A file on an
 NFS mount is a vnode like any other: its data lives in the page cache,
 its I/O goes through the buffer and strategy interfaces of
 [Block I/O and caches](Block-I-O-and-caches), and every operation the
-server must see becomes a [kernel RPC](Kernel-RPC).  The client's work
+server must see becomes a [kernel RPC](Kernel-RPC) to a server such as
+NetBSD's own ([The NFS server](The-NFS-server)).  The client's work
 is mostly caching: of attributes, of permissions, of names and of
 data, each with its own rule for when to ask the server again.
 

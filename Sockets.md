@@ -164,8 +164,9 @@ they are converted on sending and installed on receiving is in
 the state (`so_state`, above), the protocol (`so_proto`, its `protosw`)
 and control block, the two buffers `so_snd` and `so_rcv`, the pending
 error (`so_error`, `so_rerror`), the owner for `SIGIO` (`so_pgid`), the
-accept queues, an optional upcall for kernel users (the NFS server
-gets told of arriving requests this way), and the creator's
+accept queues, an optional upcall for kernel users (the
+[NFS server](The-NFS-server#from-the-socket-to-a-reply) is told of
+arriving requests this way), and the creator's
 credentials.  Sockets come from a pool cache; `socreate()` makes one
 and calls the protocol's `pr_attach`.
 

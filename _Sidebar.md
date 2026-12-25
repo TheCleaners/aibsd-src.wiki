@@ -33,6 +33,7 @@
 - [B5 WAPBL](WAPBL-the-metadata-log)
 - [B5 tmpfs](tmpfs)
 - [B5 NFS client](The-NFS-client)
+- [B5 NFS server](The-NFS-server)
 - [B5 vnd, cgd, fss](Disk-pseudo-devices)
 - [B6 Mbufs](Mbufs)
 - [B6 Interfaces](Network-interfaces)

@@ -129,8 +129,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    sizes, the nfsnode, attribute and access caches, close-to-open
    consistency, names and directories, `nfsiod`, unstable writes and
    the write verifier, the kernel lock.
-10. The NFS server [todo] — `nfsd`, requests from the socket to VFS,
-    exports, the duplicate request cache.
+10. [The NFS server](The-NFS-server) [written] — `nfsd` threads,
+    requests from the socket to VFS, file handles and exports, write
+    gathering, the duplicate request cache.
 11. [vnd, cgd and fss](Disk-pseudo-devices) [written] — disks made from
     files, encrypted disks, snapshots.
 

@@ -1028,7 +1028,7 @@ the protocol must guarantee:
   recovery is one instance.
 - **wg(4) sessions and handshake**: a key is used only inside its
   session's lifetime, and a session is freed once.
-- **The NFS server's duplicate request cache**: a retransmitted
+- **The [NFS server's duplicate request cache](The-NFS-server#the-duplicate-request-cache)**: a retransmitted
   non-idempotent request is answered from the cache, not run twice.
 - **Neighbour cache, SACK scoreboard, reassembly** (exhaustive harnesses
   on the real source): the data structures stay consistent for every
