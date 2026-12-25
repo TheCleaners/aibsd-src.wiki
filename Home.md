@@ -116,8 +116,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    strategy routines and the disk queue, physio, nested buffers, vnd
    as a worked example.
 5. [Disks, partitions and wedges](Disks-partitions-and-wedges) [written]
-   — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, bufq
-   strategies.
+   — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, dksubr,
+   ld(4) and its back ends, bufq strategies, open, close, revoke and
+   detach through specfs.
 6. [UFS2 between NetBSD and FreeBSD](UFS2-between-NetBSD-and-FreeBSD)
    [written] — FFS's layout and allocation, the WAPBL log, soft
    dependencies and snapshots, the `fs_flags` bits that diverged and
