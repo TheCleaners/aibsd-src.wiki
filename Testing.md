@@ -249,6 +249,15 @@ speed.  The rules:
   reported (`EVFILT_EMPTY` in `tests/kernel/kqueue/t_empty.c`).
 - **Wait for a state, never sleep for a time**
   ([stress tests](#writing-stress-tests)).
+- **Act only when the other side says it is ready.**  A child that
+  must be watching for an event before the parent causes it tells the
+  parent so.  A signal that arrives after the child has set it to be
+  ignored but before its kqueue watches for it is discarded, and the
+  child then waits until the time limit; `tests/kernel/kqueue/t_sig.c`
+  has the child write a byte to a pipe once `kevent()` has registered
+  the filter, and the parent reads that byte before it sends the
+  signal.  On a fast machine the order usually comes out right by
+  itself, which is why the handshake is needed.
 
 **Check a fix by making the machine slow.**  Delaying every command
 (every rump client call, or a `sleep` before the step at risk) by a few
@@ -506,6 +515,16 @@ can make a test fail or hang:
   module test on a booted kernel (`tests/modules`, with a tester
   module running the same test bodies as the rump test) is required
   evidence; the rump run is the fast first check, not the proof.
+- **Every call on a rump descriptor must go to the rump kernel.**  A
+  test that maps the system calls to their rump names with macros
+  (`#define accept rump_sys_accept`, as in
+  `tests/net/net/t_socket_afinet.c`) has to map every call it makes on
+  a rump descriptor.  One left out goes to the host's kernel with the
+  same number, which names another object there or none: the call
+  fails, or works on the host's object and tests the host.  rumphijack, which the shell-script tests use, decides by the
+  descriptor itself: it hands out rump descriptors above an offset
+  (`FD_SETSIZE/2` by default, `lib/librumphijack/hijack.c`), so a call
+  on one reaches the rump kernel whatever the program calls.
 - **The calling host thread runs on an implicit lwp**, which
   `rump_lwproc_curlwp()` reports as NULL and which cannot be switched
   back to; run tests that create processes in a kthread.
