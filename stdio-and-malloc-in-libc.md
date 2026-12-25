@@ -97,7 +97,8 @@ the buffer's base and `_p` through the stream's write function, looping
 over short writes.  A write that fails sets `__SERR` and returns `EOF`;
 the bytes not yet written are not kept.  FreeBSD's `__sflush()` moves
 them to the front of the buffer instead, so that a later fflush(3) after
-`EAGAIN` or `EINTR` writes them.
+`EAGAIN` or `EINTR` writes them ([Backlog](Backlog#netbsd-core-changes)
+row 167).
 
 **Many bytes at once.**  fwrite(3), fputs(3) and printf go through
 `__sfvwrite()` (`fvwrite.c`) with a list of pieces.  On a fully
