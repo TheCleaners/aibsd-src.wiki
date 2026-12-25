@@ -9,7 +9,9 @@ this with two caches and one request type: the **page cache** holds
 file data, the **buffer cache** holds mostly file-system metadata,
 and both hand their transfers to drivers as a `struct buf`, through a
 **strategy routine**.  Raw device nodes bypass both caches with
-**physio**.  This chapter explains each piece and how they meet.
+**physio**.  This chapter explains each piece, follows a read and a
+write through the page cache step by step, shows how dirty data reaches
+the disk, and ends with the rules a change has to keep.
 
 ## Two caches
 
@@ -145,7 +147,7 @@ while they change it.
 
 ```mermaid
 flowchart TD
-  %% level: 2. Parent: the level 1 map (Diagrams). Children: when does a vnode change its state (VFS), what is on the disk at each moment of a commit (WAPBL).
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: when does a vnode change its state (VFS), what is on the disk at each moment of a commit (WAPBL), what happens when a read misses the page cache (below).
   %% code: sys/ufs/ufs/ufs_readwrite.c ffs_write -> ubc_uiomove; sys/miscfs/genfs/genfs_io.c genfs_do_putpages, genfs_do_io; sys/kern/vfs_bio.c bwrite, bdwrite, biodone2; sys/kern/vfs_wapbl.c wapbl_flush, wapbl_biodone; sys/dev/dkwedge/dk.c dkstart, dkiodone
   W["write(2) on FFS"] --> PC["page cache: v_uobj"]
   W --> OP["wapbl_begin .. wapbl_end"]
@@ -166,6 +168,173 @@ flowchart TD
 take?*  Data and metadata part at the top and meet again only in the
 disk's queue: nothing below orders one against the other.  With a log,
 metadata reach the disk twice.
+
+## A read, step by step
+
+A `read(2)` of a block that is not in memory crosses UBC, the pager,
+the file system and the disk driver, and comes back through two
+completion callbacks:
+
+1. **The copy.**  `ffs_read()` (the `READ` body in
+   `sys/ufs/ufs/ufs_readwrite.c`) calls `ubc_uiomove()` for at most the
+   rest of the file.  `ubc_alloc()` (`sys/uvm/uvm_bio.c`) finds the
+   window for that 64 KiB of the file in a hash, or takes the least
+   recently used free window and drops its old mappings, and returns
+   its kernel address.  `uiomove()` copies from it.
+2. **The fault.**  A window page that is not mapped faults, and
+   `ubc_fault()` asks the vnode's pager for the pages from the fault on
+   to the end of the window (`uvn_get()` in `sys/uvm/uvm_vnode.c`).
+   For a read of a regular file, `uvn_get()` first feeds the read-ahead
+   context (below), then calls `VOP_GETPAGES`.
+3. **The pages.**  `genfs_getpages()` (`sys/miscfs/genfs/genfs_io.c`)
+   finds or allocates the pages, busy; new ones carry `PG_FAKE` (their
+   contents are not valid yet).  If all are valid, nothing is read.
+4. **The blocks.**  `genfs_getpages_read()` maps the pages into kernel
+   space (`uvm_pagermapin()`), takes one buffer header for the whole
+   range, and walks it with `VOP_BMAP`: each contiguous run of blocks
+   becomes a nested buffer sent to `VOP_STRATEGY` on the device vnode;
+   a hole is zero-filled in memory and its pages marked `PG_RDONLY`
+   (below).
+5. **The disk.**  The driver's strategy routine queues each buffer and
+   starts the hardware ([The strategy routine](#the-strategy-routine)).
+6. **Completion.**  The interrupt handler calls `biodone()`; in the
+   soft interrupt, each nested buffer's callback subtracts its bytes
+   from the parent, and the last one completes the parent, which wakes
+   the thread in `biowait()` ([Nested bufs](#nested-bufs)).
+7. **Back up.**  `genfs_getpages()` clears `PG_FAKE` and returns the
+   pages; `ubc_fault()` enters them into the window with `pmap_enter()`
+   and un-busies them; the faulting `uiomove()` instruction runs again
+   and the copy continues.  `ubc_release()` gives the window back to
+   the free list, keeping its mappings for the next user of the same
+   part of the file.
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: which way does a write to a file take (above). Children: none.
+  %% code: sys/ufs/ufs/ufs_readwrite.c READ; sys/uvm/uvm_bio.c ubc_uiomove, ubc_alloc, ubc_fault, ubc_fault_page; sys/uvm/uvm_vnode.c uvn_get; sys/uvm/uvm_readahead.c uvm_ra_request; sys/miscfs/genfs/genfs_io.c genfs_getpages, genfs_getpages_read; sys/dev/dksubr.c dk_strategy, dk_start, dk_done; sys/kern/vfs_bio.c biodone, biodone2, nestiobuf_iodone, biowait
+  participant T as reading thread
+  participant U as UBC window
+  participant G as genfs pager
+  participant D as disk driver
+  participant S as soft interrupt
+  T->>U: ubc_uiomove(): ubc_alloc() finds a window, uiomove() copies
+  U->>U: page not mapped: fault, ubc_fault()
+  U->>G: uvn_get(): uvm_ra_request(), then VOP_GETPAGES
+  G->>G: pages busy, new ones PG_FAKE, VOP_BMAP for each run
+  G->>D: nested bufs: VOP_STRATEGY on the device vnode
+  D->>D: dk_strategy(): translate, bufq_put(), dk_start()
+  G->>G: biowait() on the parent buffer
+  D->>S: interrupt: dk_done(), biodone() queues the buffer
+  S->>S: biodone2(): nestiobuf_iodone() per child
+  S->>G: last child: biodone(parent) wakes biowait()
+  G->>U: PG_FAKE cleared, pages returned
+  U->>U: pmap_enter() into the window, pages un-busied
+  U->>T: fault returns, uiomove() continues, ubc_release()
+```
+
+*Level 3 ([diagrams](Diagrams)).  What happens, and on which thread,
+when a read misses the page cache?*  The reading thread sleeps in
+`biowait()` with the pages busy; the soft interrupt, not the reader,
+completes the nested buffers and wakes it.
+
+**Read-ahead.**  Each vnode has a read-ahead context
+(`sys/uvm/uvm_readahead.c`).  The first read starts a window of
+`MAXPHYS` (64 KiB) after it.  A later read that falls inside the window
+counts as sequential: the context starts asynchronous `VOP_GETPAGES`
+calls for the part of `[offset, offset + window)` not yet requested,
+but only when at least `2 * MAXPHYS` is missing, so that read-ahead
+does not turn into many small transfers.  The window then grows by the
+size of the read, up to 16 times `MAXPHYS` (1 MiB).  A read outside the
+window starts over.  `posix_fadvise(POSIX_FADV_SEQUENTIAL)` sets the
+window to the maximum at once, and `POSIX_FADV_RANDOM` turns read-ahead
+off.  The asynchronous reads complete through `uvm_aio_aiodone()`,
+which un-busies the pages; nobody waits for them.
+
+## A write, step by step
+
+`ffs_write()` (the `WRITE` body) works one file-system block at a time,
+with the vnode locked exclusively, which `ubc_alloc()` relies on: it
+asserts that no other write to the same object holds the window.
+
+1. **Sizes.**  Before writing past the end of the file it raises
+   `v_writesize` (`uvm_vnp_setwritesize()`), the size the pager may
+   write up to, and only after the copy `v_size`
+   (`uvm_vnp_setsize()`), the size readers see.  Between the two,
+   reads stop at the old end and the new pages can be filled.
+2. **Blocks first.**  A page must not become dirty before a block
+   exists under it, or a later write-back would have nowhere to go.
+   For a partial block, `ufs_balloc_range()` (`ufs_inode.c`) gets the
+   pages busy (reading what is already on disk), allocates the blocks
+   (`GOP_ALLOC`, which is `ffs_gop_alloc()`), marks the pages dirty and
+   clears `PG_RDONLY` on those now backed.  For a whole block written
+   at a block-aligned offset, nothing has to be read: the blocks are
+   allocated directly and the copy uses `UBC_FAULTBUSY`, which gets
+   the pages busy without reading them and zero-fills any part the
+   copy leaves unwritten after an error.
+3. **The copy.**  `ubc_uiomove()` with `UBC_WRITE` copies into the
+   window; the pages become dirty.
+4. **Write-behind.**  Each time the write crosses a `MAXPHYS`
+   boundary, FFS starts the write-back of the stretch it has just
+   finished (`VOP_PUTPAGES` with `PGO_CLEANIT | PGO_LAZY`), so a long
+   sequential write streams to the disk instead of piling up dirty
+   pages for the syncer.  An `MNT_ASYNC` mount skips this.
+
+**Holes and `PG_RDONLY`.**  A page that lies over a hole, read in as
+zeros, is marked `PG_RDONLY` and mapped read-only wherever it is
+mapped.  A later write to it through `mmap` faults; the fault calls
+`VOP_GETPAGES` for writing, which allocates the block
+(`genfs_getpages()` with block allocation on) before the page may be
+written.  So no dirty page is ever without a block.
+
+## How dirty data reaches the disk
+
+A page's dirtiness is one of three states (`uvm_pagegetdirty()`:
+clean, dirty, or unknown, when a mapping's modified bit may say more).
+The first page of an object to leave the clean state calls the
+object's `pgo_markdirty`; for a vnode, `uvn_markdirty()` puts the vnode
+on the syncer's work list (`VI_ONWORKLST`).  The object's page tree
+tags dirty pages (`UVM_PAGE_DIRTY_TAG`), so putpages visits only them.
+
+**The syncer** (`sched_sync()` in `sys/kern/vfs_subr.c`) keeps a ring
+of work lists, one per second of delay.  A vnode whose first page
+becomes dirty is placed `filedelay` (30) seconds ahead; one that gets
+its first dirty buffer is placed `dirdelay` (15) seconds ahead if it is
+a directory, `metadelay` (10) if it is the device of a mounted file
+system, and `filedelay` otherwise (`reassignbuf()`).  Once a
+second the syncer takes the next list.  For each vnode it can lock
+without waiting, it calls `VOP_FSYNC` with `FSYNC_LAZY`, which starts
+writes and does not wait for them; a vnode it could not lock goes back
+on the ring a little later.  It also calls `VFS_SYNC(mp, MNT_LAZY)` for
+each mount whose slot comes up, which writes the file system's own
+dirty metadata.  A vnode leaves the list when putpages finds it clean
+and it has no dirty buffers.
+
+**Putpages** (`genfs_do_putpages()`) walks the dirty pages of a range.
+For each one that needs writing it builds a cluster: up to
+`MAXPHYS / 2` of dirty pages before it and the rest after it, within
+the range the file system allows (`GOP_PUTRANGE`), busies them, and
+writes the cluster with one `genfs_do_io()`, which maps the file blocks
+with `VOP_BMAP` as reads do.  When it hopes to take the vnode off the
+syncer's list, it first write-protects every mapping of the pages it
+checks (`pmap_page_protect()`), so that a later store through `mmap`
+faults, marks the page dirty and puts the vnode back on the list.
+`v_numoutput` counts writes in flight; a synchronous caller waits for
+it to drop to zero.
+
+**The page daemon** writes dirty pages too, when it needs memory and
+finds them on its queues
+([UVM internals](UVM-internals#the-page-daemons-queues-are-lazy)), and
+**the buffer cache** writes its delayed buffers when the syncer's
+`VOP_FSYNC` reaches their vnode or when `getnewbuf()` needs one.
+
+**FreeBSD** unifies the two caches the other way round: FFS reads and
+writes file data with `bread()`, `cluster_read()` and `bwrite()` on
+buffers whose memory is the vnode object's own pages (`B_VMIO`,
+`sys/kern/vfs_bio.c`, `sys/ufs/ffs/ffs_vnops.c`), so the buffer is
+the interface and the page is the storage.  NetBSD's file data never
+enters a buffer except as the header of a transfer.  Both keep the same
+syncer ring from 4.4BSD (`syncer_workitem_pending` in each
+`vfs_subr.c`).
 
 ## struct buf: one I/O request
 
@@ -266,6 +435,45 @@ by `bp` and returns, completing it later with `biodone()`.
   device block; for NFS it returns the file vnode itself, so a caller
   that follows it ends up in `nfs_strategy()`.
 
+### The disk layer: queue, one runner, completion
+
+Drivers built on `dksubr.c` (wd(4), sd(4), cd(4), cgd(4), and ld(4)
+with the drivers attached through it) share the path from strategy to
+hardware (dksubr(9)):
+
+1. `dk_strategy()` checks the request against the partition and
+   translates its block number (`dk_strategy1()`, `dk_translate()`);
+   a request that fails there completes at once with its error.
+2. `dk_start()` puts the buffer into the disk's `bufq(9)` under
+   `sc_iolock` and then runs the queue, but only one thread at a time:
+   `sc_busy` counts to at most 2, the thread that raised it to 1 runs
+   the queue, and a thread that comes in meanwhile only raises it to 2,
+   which makes the runner go round once more, because the driver may
+   accept more now.
+3. The runner takes buffers from the queue and hands each to the
+   driver's `d_diskstart()` with the lock dropped.  A driver whose own
+   queue is full answers `EAGAIN` or `ENOMEM`; the buffer is then kept
+   aside (`sc_deferred`) and offered first next time, so the order
+   chosen by the queue is kept.
+4. When the hardware is done, the driver calls `dk_done()`, which
+   updates the disk statistics (`disk_unbusy()`, what iostat(8)
+   shows), feeds the block number to the entropy pool, and calls
+   `biodone()`.
+
+**The queue's order.**  `bufq_alloc()` picks a strategy by name, or the
+one with the highest preference when the driver asks for any
+(`BUFQ_DISK_DEFAULT_STRAT`); the preferences are `priocscan` 40,
+`readprio` 30, `disksort` 20, `fcfs` 10, so disks get `priocscan`
+unless configured otherwise, and the strategy of a disk can be changed
+with `dkctl(8) ... strategy`.  `priocscan` keeps one C-SCAN queue (an
+elevator that sweeps upward by raw block number and starts again at the
+bottom) per priority: `BPRIO_TIMECRITICAL`, `BPRIO_TIMELIMITED` and
+`BPRIO_TIMENONCRITICAL`.  When more than one queue holds work, each may
+send a burst of 64, 16 or 4 requests in turn, highest first, so the
+lowest is slowed but never starved.  A buffer's priority is set by its
+issuer with `BIO_SETPRIO()` (`sys/sys/buf.h`); the default is
+`BPRIO_TIMELIMITED`, which the page daemon's writes also get.
+
 ## Raw devices and physio
 
 A disk has two device nodes: the **block** device (`/dev/wd0a`),
@@ -338,6 +546,28 @@ The three buffers, the completion chain between them and the history
 of that check are the case study in
 [The NFS client](The-NFS-client#case-study-raw-buffers-credentials-and-an-invariant-that-outlived-its-reason).
 
+## Rules
+
+1. File data lives in pages and is reached through `ubc_uiomove()` or
+   `VOP_GETPAGES`/`VOP_PUTPAGES`; the buffer cache holds blocks a file
+   system addresses by block number.
+2. A write to a vnode's pages holds the vnode locked exclusively: one
+   writer per object at a time.
+3. A page never becomes dirty without a block under it: blocks are
+   allocated (`GOP_ALLOC`) before the copy, and a page over a hole
+   stays `PG_RDONLY` until they are.
+4. `v_writesize` is raised before the pages past the old end are
+   filled, and `v_size` only after the copy.
+5. A strategy routine starts the transfer and returns; it never waits
+   for the hardware.  `b_error` and `b_resid` are set before
+   `biodone()`, which is called exactly once per buffer.
+6. Completion callbacks run in soft-interrupt context and must not
+   sleep.
+7. A thread that waited for a busy buffer looks it up again: the buffer
+   may have become another block meanwhile.
+8. Pages being read or written stay busy until the transfer completes,
+   and stay in their object while busy.
+
 ## Try it
 
 - `sysctl vm.bufcache vm.bufmem vm.bufmem_lowater vm.bufmem_hiwater`
@@ -345,6 +575,10 @@ of that check are the case study in
 - `vmstat -m | grep -E '^buf|bufpl|biopl'` — the buffer memory pools
   and the header pools.
 - `vmstat -e | grep ubc` — UBC's window and fault counters.
+- `sysctl kern.bufq.strategies` and `dkctl wd0 strategy` — the queue
+  strategies built in and the one a disk uses.
+- `iostat -x 1` while a large file is copied: the write-behind keeps
+  the disk busy during the copy, not only at the syncer's turn.
 - `dtrace -n 'io:kernel::start { @[execname] = count(); }'` — who
   starts device I/O; `io:kernel::done`, `io:kernel::wait-start` and
   the `getblk`/`brelse` probes follow a buffer through the cache.
@@ -358,7 +592,7 @@ of that check are the case study in
 
 buffercache(9), bufferio(9) (`biodone`, `biowait`, `getiobuf`),
 bufq(9), physio(9), ubc(9), vnodeops(9) (`VOP_STRATEGY`, `VOP_BMAP`,
-`VOP_GETPAGES`), vnd(4); Silvers (FREENIX
+`VOP_GETPAGES`), vnd(4), dksubr(9), disk(9); Silvers (FREENIX
 2000) for UBC; Bach and McKusick et al. for the buffer cache's
 algorithms.  In this book: [UVM internals](UVM-internals) for the
 pages and the page daemon,

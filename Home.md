@@ -111,8 +111,10 @@ only).  The project's plans are kept apart, under [Project](#project).
    [written] — pipe buffers and locks, FIFOs on local sockets, select
    and poll, kqueue's knotes and filters, epoll on kqueue.
 4. [Block I/O: the page cache, the buffer cache and struct buf](Block-I-O-and-caches)
-   [written] — UBC and the buffer cache, `struct buf`, strategy
-   routines, physio, nested buffers, vnd as a worked example.
+   [written] — UBC and the buffer cache, a read and a write step by
+   step, read-ahead and write-behind, the syncer, `struct buf`,
+   strategy routines and the disk queue, physio, nested buffers, vnd
+   as a worked example.
 5. [Disks, partitions and wedges](Disks-partitions-and-wedges) [written]
    — disklabels, GPT, dk(4) wedges, `disk(9)` statistics, bufq
    strategies.
