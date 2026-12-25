@@ -10,9 +10,33 @@ it the smallest complete file system on NetBSD's VFS and a good one to
 read first.  It is MP-safe (`IMNT_MPSAFE`) and supports shared-lock and
 lockless name-cache lookups (`IMNT_SHRLOOKUP`, `IMNT_NCLOOKUP`), so it
 is the baseline other file systems are measured against.  This chapter
-covers its nodes and directories, how a file is created and looked up,
-memory accounting, the data path and where a file's pages live (memory
-or swap), whiteouts, mounting and unmounting, and the locks.
+covers its structure, nodes and directories (with what an index would
+change), how a file is created and looked up, memory accounting and
+limits, the data path, where a file's pages live (memory or swap) and
+how they are lent, whiteouts, mounting and unmounting, and the locks.
+
+## The structure at a glance
+
+```mermaid
+flowchart TD
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: where a tmpfs file's data page is (below).
+  %% code: sys/fs/tmpfs/tmpfs.h tmpfs_mount, tmpfs_node, tmpfs_dirent; sys/fs/tmpfs/tmpfs_subr.c tmpfs_newvnode, tmpfs_loadvnode, tmpfs_dir_attach; sys/kern/vfs_vnode.c vcache_get; sys/uvm/uvm_aobj.c
+  M["tmpfs_mount:<br/>tm_nodes list, limits, accounting"] --> R["root node"]
+  M --> N["every node<br/>on tm_nodes"]
+  R --> D["directory node:<br/>list of entries, parent link"]
+  D --> E["tmpfs_dirent:<br/>name, sequence number"]
+  E --> F["file node:<br/>attributes, link count"]
+  F --> A["anonymous UVM object"]
+  A --> P["resident pages"]
+  A --> S["swap slots"]
+  V["vnode, from the vnode cache,<br/>keyed by the node's address"] <--> F
+  V -. "shares the object lock,<br/>page requests passed on" .-> A
+```
+
+*Level 2 ([diagrams](Diagrams)).  What is a tmpfs mount made of?*
+Nodes live on the mount's list whether or not they have a vnode; a
+vnode is made on demand and shares the anonymous object's lock, and the
+object is the only copy of the file's data.
 
 ## Nodes
 
@@ -64,10 +88,40 @@ entry that names a node (unique unless the node has several hard
 links), so that removing or renaming it needs no search.
 
 `readdir` positions are **sequence numbers**, not list positions: each
-entry gets a number when it is first returned (`tmpfs_dir_getseq()`),
-from a counter, or once the counter runs out from a vmem(9) arena of
-free numbers, so offsets stay valid while entries are added and
-removed between calls.  `.` and `..` have fixed numbers.
+entry gets a number when it is added to the directory
+(`tmpfs_dir_getseq()`, from `tmpfs_dir_attach()`), so offsets stay
+valid while entries are added and removed between calls.  Numbers below
+2^30 come from a counter; once it has run out, numbers between 2^30 and
+2^31 come from a vmem(9) arena of the directory and go back to it when
+their entries are removed; an emptied directory starts counting again.
+`.`, `..` and the end of the directory have fixed numbers 0, 1 and 2,
+and all numbers stay below 2^31, so they fit a 32-bit offset.  A
+readdir that continues where the last one stopped finds its place
+directly (`tn_readdir_lastp`, one per directory); a seek elsewhere
+walks the list.
+
+### What an index would change
+
+Every operation on a directory starts from its list, and the costs
+follow from that:
+
+| Operation | How it finds its entry | Cost |
+|---|---|---|
+| lookup of an existing name | name cache first, then the list | constant for repeated names, linear on a miss |
+| lookup that finds nothing | a negative name-cache entry, then the list | linear on a miss |
+| create | always the list (a lookup for a create skips negative entries) | linear, so filling a directory with *n* files is quadratic |
+| remove, rename of a file with one link | the node's entry hint | constant |
+| readdir, continuing where the last call stopped | the entry the last call stopped at | constant per entry |
+| readdir after a seek, or after another reader of the same directory | the list, by sequence number | linear |
+| file handle to node (NFS) | the mount's node list | linear in the number of files |
+
+An index per directory, keyed by the name (a hash table or a tree),
+would make lookups and creates independent of the directory's size, at
+the price of memory per entry and per directory and of resizing as a
+directory grows; the sequence numbers would stay as they are, so
+readdir order and offsets would not change.  A table from node number
+to node would do the same for file handles.  Both are
+[Backlog](Backlog#netbsd-core-changes) row 148.
 
 Rename goes through the common genfs rename code
 (`tmpfs_rename.c`), which takes the locks of both directories in the
@@ -162,6 +216,25 @@ Shrinking a file zeroes the tail of the new last page and drops the
 pages and swap slots past the end (`uao_dropswap_range()`), returning
 them to the account.
 
+## Limits at a glance
+
+| Limit | Value | Where |
+|---|---|---|
+| memory | the mount's `-s` size, or what the system could still provide if smaller | `tmpfs_bytes_max()` |
+| nodes | the mount's `-n`, by default 3 plus one per KiB of the size limit | `tm_nodes_max` |
+| name length | 255 bytes (`_PC_NAME_MAX`) | `TMPFS_MAXNAMLEN` |
+| links per node | `LINK_MAX` (a new subdirectory counts against its parent) | `tmpfs_newvnode()` |
+| file size | 64-bit offsets (`_PC_FILESIZEBITS`), within the memory limit | `tmpfs_reg_resize()` |
+| entries per directory | 2^30 numbered by counter, then another 2^30 reused | `tmpfs_dir_getseq()` |
+
+statfs(2) reports the memory limit in pages as the size
+(`f_blocks`), the pages still available as free (`f_bfree`,
+`f_bavail`), and as free nodes the smaller of the nodes left under the
+node limit and the nodes the free memory could hold
+(`tmpfs_statvfs()`).  Since the memory limit follows free memory and
+swap, `df` shows a tmpfs mount shrinking as the rest of the system uses
+memory, though no file has changed.
+
 ## Data: read, write and mappings
 
 `tmpfs_read()` and `tmpfs_write()` copy through UBC windows on the
@@ -222,7 +295,7 @@ hash.
 
 ```mermaid
 stateDiagram-v2
-  %% level: 3. Parent: how memory comes back when it runs short (Swap and the page daemon). Children: none.
+  %% level: 3. Parents: how memory comes back when it runs short (Swap and the page daemon), what a tmpfs mount is made of (above). Children: none.
   %% code: sys/uvm/uvm_aobj.c uao_get, uao_find_swslot, uao_set_swslot, uao_dropswap_range, uao_pagein_page; sys/uvm/uvm_pdaemon.c uvmpd_scan_queue, uvmpd_dropswap; sys/fs/tmpfs/tmpfs_subr.c tmpfs_reg_resize
   [*] --> Absent
   Absent --> Resident: first fault, a zeroed page
@@ -267,6 +340,39 @@ The transitions in detail:
   is read in, its slot freed, and the page marked dirty.
 - **Truncate** (`tmpfs_reg_resize()`): pages past the new end are freed
   and their slots dropped with `uao_dropswap_range()`.
+
+## Page loans
+
+UVM can **lend** a page to another part of the kernel instead of
+copying it (`sys/uvm/uvm_loan.c`): the page's owner keeps it, the
+borrower maps it read-only and wired, the page's loan count goes up,
+and every user mapping of it becomes read-only.  A tmpfs file's pages
+are lent in two ways:
+
+- the **NFS server** answers a READ by lending the file's pages to the
+  reply's mbufs (`nfsrv_read()`, `uvm_loanuobjpages()` on the vnode's
+  object, which for tmpfs reaches the anonymous object through
+  `tmpfs_getpages()`); this is on by default (`nfsd_use_loan`);
+- a **socket send** may lend the pages of the user's buffer, which can
+  be a mapping of a tmpfs file, when it is large enough
+  (`sock_loan_thresh`); multiprocessor kernels leave this off.
+
+While a page is lent:
+
+- **writing breaks the loan, not the borrower**: a write through UBC
+  (`ubc_alloc()`, `ubc_fault()`) or a store through a mapping (which
+  faults, since the page is read-only) copies the page first
+  (`uvm_loanbreak()`), puts the copy in the file's place, and lets the
+  borrower keep the old contents; the reply on the wire is the file as
+  it was when it was read;
+- the page is wired, so the page daemon does not send it to swap;
+- if the file is truncated or removed meanwhile, the anonymous object
+  **disowns** the page: it becomes an orphan, freed when the last loan
+  ends (`uvm_unloanpage()`).
+
+The mount's account charges by file size, so a disowned page is no
+longer charged to the mount, although it stays in memory until the
+borrower lets go.
 
 ## Whiteouts and union mounts
 
@@ -357,6 +463,8 @@ in it); the other locks are taken under them and held briefly.
    new end in the same step, and returns their charge.
 7. A node's generation is never zero while it lives, and its top bit
    is the directory's whiteout flag, not part of the generation.
+8. A page that is lent out is never written in place: writers take a
+   copy first, and an owner that frees a lent page only disowns it.
 
 ## Source pointers
 
@@ -364,7 +472,7 @@ in it); the other locks are taken under them and held briefly.
   directories, resizing, times), `tmpfs_vnops.c`, `tmpfs_vfsops.c`,
   `tmpfs_mem.c` (accounting), `tmpfs_rename.c`, `TODO`
 - `sys/uvm/uvm_aobj.c` (anonymous objects, swap slots),
-  `sys/uvm/uvm_pdaemon.c` (page-out)
+  `sys/uvm/uvm_pdaemon.c` (page-out), `sys/uvm/uvm_loan.c` (loans)
 - `sys/kern/vfs_cache.c` (`cache_lookup`, `cache_lookup_linked`,
   `cache_enter_id`)
 - mount_tmpfs(8)

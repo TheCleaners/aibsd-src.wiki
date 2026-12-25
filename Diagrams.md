@@ -124,6 +124,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [The stages of exec](exec-and-ELF-loading#before-the-point-of-no-return)
 - [Where a stream's state lives](stdio-and-malloc-in-libc#where-a-stream-lives)
 - [How one system call serves three kinds of program](System-call-arguments-and-translation#thin-entries-one-common-function)
+- [What a tmpfs mount is made of](tmpfs#the-structure-at-a-glance)
 
 **Level 3.**
 - [When is a process stopped, and who decides it](LWPs-their-locks-and-sleep-queues#four-reasons-to-hold-still)
