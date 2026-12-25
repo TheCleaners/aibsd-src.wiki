@@ -174,7 +174,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    genfb, DRM's takeover, the network console.
 7. [Terminals and pseudo-terminals](Terminals-and-pseudo-terminals)
    [written] — `struct tty`, line disciplines, input and job control,
-   sessions and the controlling terminal, ptm and ptys.
+   a serial driver under the tty layer, sessions and the controlling
+   terminal, ptm and ptys and how a keystroke crosses them, FreeBSD's
+   design for comparison.
 8. [Power management](Power-management) [written] — `pmf(9)` and
    Linux's runtime PM.
 9. [Random numbers](Random-numbers) [written] — the entropy pool and
