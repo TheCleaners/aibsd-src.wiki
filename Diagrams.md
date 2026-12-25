@@ -150,6 +150,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [How a signalled thread gets from the condition variable to the mutex](Threads-in-user-space-libpthread#condition-variables)
 - [The life of a loaded object, and what keeps it mapped](The-dynamic-linker#what-keeps-an-object-loaded)
 - [When a cancellation request takes effect](Threads-in-user-space-libpthread#cancellation)
+- [When a stdio stream changes direction, and what happens to its buffer](stdio-and-malloc-in-libc#when-a-stream-changes-direction)
 - [The first call through a PLT entry (x86_64)](The-dynamic-linker#lazy-binding-and-the-plt)
 
 **Level 4.**
