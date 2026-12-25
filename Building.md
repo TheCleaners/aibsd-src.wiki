@@ -494,9 +494,9 @@ pairs) and `SPEC_EXTRA` (their modes); setting either replaces the
 emulator image's own list, so repeat its entries.  A `boot.cfg` with
 `consdev=com0` gives a serial console.
 
-While DRM does not compile, test images use a local-only kernel config
-`sys/arch/amd64/conf/AIBSD_NODRM` (GENERIC minus the DRM drivers,
-excluded from git).
+Test images use a kernel configuration of their own, kept outside the
+tree: `GENERIC` with the virtual display drivers added
+([System tests](System-tests#the-automated-run)).
 
 ## The test VM
 
@@ -510,9 +510,9 @@ has no driver for one).  Keep a copy of the domain XML outside libvirt, so the m
 recreated.  Keep two such VMs: one for interactive work, and an
 identical, disposable one whose disk automated test runs overwrite.
 
-With the host IOMMU enabled, a spare consumer AMD (RDNA3) or NVIDIA
-(Ampere) GPU can be passed through to test amdgpu or nouveau on real
-hardware.
+GPU drivers are tested on real machines booted over the network
+([System tests](System-tests#real-hardware-over-the-network)), not on
+a GPU passed through to the VM.
 
 ## Planned changes
 

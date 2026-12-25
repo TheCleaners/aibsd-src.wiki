@@ -61,6 +61,39 @@ with `build.sh -x`): the destination directory's `METALOG` carries the
 X entries, and the set-list check (`checkflist`) needs them.  A build
 with `MKLLVM=yes` is part of the run as well.
 
+**What a run tests.**  A full run covers the core test directories:
+the kernel, devices, modules, networking, file systems, rump, libc,
+libpthread, librt, libutil, libexec, config(1) and the headers.  A
+selective run starts from the last full run that passed and picks the
+directories and models from the paths changed since, by coarse rules:
+a change to headers, libc, libpthread, the dynamic linker, rump or the
+shared file-system code selects everything; man pages, set lists and
+tests outside the core only build the distribution and sets; text
+that is not built selects nothing.  Only a full run on a clean tree
+becomes the base for later selective runs.  The swap tests need swap,
+so the image adds a swap file before the tests start rather than
+letting them skip.
+
+**A result must describe this run.**  The run refuses to report on
+anything but its own build: the image is named by the release it was
+built for and must be newer than the run's start, the booted
+kernel's version must match the tree's, and a failure to make the
+sets, the kernel set or the image stops the run instead of booting
+an older image.  The console must show the run's own identifier and
+one summary per test directory; a directory with no results fails the
+run.  Every failed case is labelled by its rerun alone: "passed alone"
+(dependent on load or on a race), "fails alone too", or "no result
+alone".  Failures known and unrelated to the change are listed in a
+file the run reads, and named in its output when let through.
+
+**Watching the machines.**  A machine under test is followed by what
+it prints, stage by stage: firmware, boot loader, kernel, tests,
+done.  Each stage has a silence limit of its own, the test script
+prints a heartbeat line every 30 seconds while tests run, and a ddb
+prompt or a paused machine ends the wait at once.  Before the build, a
+small image is booted on every machine, so a machine that cannot boot
+at all is noticed before the build, not after it.
+
 ## The dev VM: install once, then copy
 
 Between full runs, a persistent VM keeps its installation, and only
