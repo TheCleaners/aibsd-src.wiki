@@ -152,6 +152,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [When a cancellation request takes effect](Threads-in-user-space-libpthread#cancellation)
 - [When a stdio stream changes direction, and what happens to its buffer](stdio-and-malloc-in-libc#when-a-stream-changes-direction)
 - [How a Linux thread's ID reaches its creator, and how a joiner learns it has ended](Linux-binary-emulation#processes-threads-and-futexes)
+- [What happens when a copy from user memory meets a page that is not there](System-call-arguments-and-translation#reading-and-writing-user-memory)
 - [The first call through a PLT entry (x86_64)](The-dynamic-linker#lazy-binding-and-the-plt)
 
 **Level 4.**

@@ -182,8 +182,9 @@ only).  The project's plans are kept apart, under [Project](#project).
 1. [System calls and other numbered ABIs](Numbered-ABI-spaces)
    [written] — `syscalls.master`, compat, library versions.
 2. [System-call arguments and translation layers](System-call-arguments-and-translation)
-   [written] — thin entries and common functions, netbsd32's
-   layouts and ioctls, Linux's values.
+   [written] — argument slots and padding, results and errors per
+   port, copyin and faults on user memory, thin entries and common
+   functions, netbsd32's layouts and ioctls, Linux's values.
 3. [exec and ELF loading](exec-and-ELF-loading) [written] — `execve`,
    the exec switch, the point of no return, ELF loading, the stack.
 4. [The auxiliary vector and CPU features](The-auxiliary-vector-and-CPU-features)
