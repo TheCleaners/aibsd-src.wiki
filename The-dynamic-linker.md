@@ -267,6 +267,12 @@ The vector registers are not saved, although floating-point arguments
 travel in them: the dynamic linker is compiled with `-mno-sse`, and on
 amd64 it links integer versions of the string functions instead of
 libc's SSE2 ones ([String functions in libc](String-functions-in-libc#amd64-the-sse2-versions-aibsd)).
+Other ports keep the linker's own floating-point code and save the
+argument registers instead: aarch64's binder saves `q0`–`q7`, and
+riscv's saves `fa0`–`fa7` where the ABI passes floating-point
+arguments in registers (`__riscv_float_abi_double`).  Either way the
+rule is the same: whatever the binder may touch and the ABI uses for
+arguments must come back as it was.
 `tests/libexec/ld.elf_so/t_lazy_args.c` checks that six integer and
 eight double arguments of a first call arrive.
 
