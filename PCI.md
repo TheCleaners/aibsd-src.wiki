@@ -5,7 +5,9 @@
 Nearly every GPU is a PCI (Express) device.  This chapter explains how
 PCI Express works, then shows how a
 PCI device is found, configured and talked to on NetBSD and on Linux,
-and how a Linux driver's `struct pci_dev` is built on NetBSD.  Read
+how NetBSD sizes and maps a BAR and sets up message-signalled
+interrupts step by step, and how a Linux driver's `struct pci_dev` is
+built on NetBSD.  Read
 [devices and drivers](Devices-and-drivers) first.
 
 ## What a PCI function offers
@@ -175,6 +177,42 @@ directly (then `bus_space_vaddr()` gives its kernel address);
 `BUS_SPACE_MAP_PREFETCHABLE` allows write-combining, which matters for
 framebuffers.
 
+**How a BAR is read** (`pci_mem_find()` and `pci_io_find()` in
+`sys/dev/pci/pci_map.c`), at `splhigh()` so nothing else touches the
+function meanwhile:
+
+1. save the BAR and the command register;
+2. turn the function's memory (or I/O) decoding off in the command
+   register, because all ones is not a valid address and the function
+   must not answer at it;
+3. write all ones to the BAR, read the mask back, and restore the BAR;
+   for a 64-bit BAR, probe the upper register the same way only when
+   bit 31 of the lower mask stayed zero, that is when the window is
+   2 GiB or larger; a smaller window leaves all upper bits writable,
+   and the upper register is not touched;
+4. restore the command register.
+
+The size is the lowest bit set in the mask.  The BAR's low bits give
+its type (memory or I/O, 32- or 64-bit), checked against what the
+driver asked for, and its prefetchable bit, reported to the caller as
+`BUS_SPACE_MAP_PREFETCHABLE` in the flags `pci_mapreg_info()` returns.
+A function with the **Enhanced Allocation** capability
+(`PCI_CAP_EA`, common on SoCs) has fixed windows described in that
+capability instead, and `pci_ea_find()` reads them from there.
+
+**How it is mapped** (`pci_mapreg_submap()`, which `pci_mapreg_map()`
+calls for the whole BAR): the host bridge must allow the space
+(`PCI_FLAGS_MEM_OKAY` or `PCI_FLAGS_IO_OKAY` in the attach args), the
+window is mapped with `bus_space_map()` with the **caller's** flags,
+and decoding is turned on.  A prefetchable BAR is therefore not mapped
+write-combining by itself: the driver passes
+`BUS_SPACE_MAP_PREFETCHABLE` when it wants that.  On x86 a mapping is
+uncached by default, write-combining with
+`BUS_SPACE_MAP_PREFETCHABLE` and cached with `BUS_SPACE_MAP_CACHEABLE`
+(`sys/arch/x86/x86/bus_space.c`).  The expansion ROM BAR has an enable
+bit, which mapping it sets.  `pci_mapreg_submap()` maps part of a BAR,
+which the MSI-X code uses for the vector table.
+
 ### Placing what the firmware left out
 
 On a PC or an ACPI arm64 machine the firmware assigns most BARs and
@@ -246,10 +284,122 @@ pci_intr_release(pa->pa_pc, ihps, 1);
 type given (pci_msi(9)).  The handler runs in hard interrupt context
 at the given IPL (see [Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts)).
 
+### Message-signalled interrupts, step by step
+
+1. **Allocation.**  `pci_intr_alloc(pa, &ihps, counts, max_type)`
+   (`sys/arch/x86/pci/pci_intr_machdep.c`) tries MSI-X with
+   `counts[PCI_INTR_TYPE_MSIX]` vectors (−1 means as many as the
+   function has), then MSI, then INTx, starting at `max_type`, each
+   time asking for the exact count; `counts[]` comes back with what was
+   given, and `pci_intr_type()` says which kind.  Each
+   `pci_intr_handle_t` names the function's MSI "pic" and the vector's
+   index in it.
+2. **The function's pic.**  The first allocation builds a pic for the
+   function (`msipic_construct_msi_pic()` or
+   `msipic_construct_msix_pic()`, `sys/arch/x86/pci/msipic.c`).  For
+   MSI-X it finds the vector table through the capability (which BAR,
+   at which offset) and maps it with `pci_mapreg_submap()`, never
+   prefetchable, since the table is registers.  An interrupt source is
+   reserved per vector.
+3. **Establishing.**  `pci_intr_establish_xname()` picks a CPU,
+   allocates an IDT vector on it, and has the pic **route** the vector
+   there.  For MSI-X, `msix_addroute()` turns MSI-X off in the
+   capability, writes the table entry (address: the local APIC message
+   base with the CPU's APIC ID as destination; upper address 0; data:
+   the IDT vector, edge-triggered, fixed delivery), clears the entry's
+   mask bit and turns MSI-X on again.  For MSI, `msi_addroute()` writes
+   the address and data registers of the capability itself and sets its
+   enable bit.
+4. **Delivery.**  To interrupt, the function writes the data to the
+   address; the local APIC of that CPU raises the IDT vector, and the
+   vector's stub runs the handler at its IPL.  The interrupt is
+   edge-triggered and the vector belongs to this source alone, so
+   nothing is shared and no status register has to be polled to find
+   the source.
+5. **Masking.**  An MSI-X vector has its own mask bit in its table
+   entry (`msix_hwmask()`); MSI is masked by clearing the capability's
+   enable bit, for the whole function (`msi_hwmask()`).
+6. **Teardown.**  The driver stops the device from interrupting, calls
+   `pci_intr_disestablish()` for each vector, then
+   `pci_intr_release(pc, ihps, count)`, which frees the sources and
+   the pic.
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: the level 1 map's device column (Diagrams). Children: none.
+  %% code: sys/arch/x86/pci/pci_intr_machdep.c pci_intr_alloc, pci_intr_establish_xname; sys/arch/x86/pci/pci_msi_machdep.c pci_msix_alloc_exact; sys/arch/x86/pci/msipic.c msipic_construct_msix_pic, msix_addroute, msix_hwmask; sys/arch/x86/x86/intr.c intr_establish_xname, idt_vec_alloc, interrupt_distribute
+  participant DRV as driver attach
+  participant K as kernel, x86 MSI code
+  participant F as PCI function
+  participant C as CPU, local APIC
+  DRV->>K: pci_intr_alloc(), MSI-X first, exact count
+  K->>F: read the MSI-X capability, map the vector table from its BAR
+  K-->>DRV: handles: pic and table index per vector
+  DRV->>K: pci_intr_setattr(MPSAFE), pci_intr_establish_xname()
+  K->>K: choose a CPU, idt_vec_alloc() on it
+  K->>F: MSI-X off, table entry: APIC address and vector, unmask, MSI-X on
+  F->>C: memory write of the data to the address
+  C->>K: IDT vector, stub runs the handler at its IPL
+  DRV->>K: interrupt_distribute() to another CPU
+  K->>F: new vector on the new CPU, entry rewritten
+```
+
+*Level 3 ([diagrams](Diagrams)).  Who writes what where before an MSI-X
+interrupt arrives, and what moving it to another CPU changes?*  The
+kernel owns the table entry: it is written with MSI-X off, and moving
+the interrupt means a new vector on the new CPU and a new entry, not a
+change on the device's side.
+
+**The kernel lock.**  A handler established at `IPL_VM` runs under the
+kernel lock (`intr_biglock_wrapper()`, `sys/arch/x86/x86/intr.c`)
+unless it was marked MP-safe before it was established:
+`pci_intr_setattr(pc, &ih, PCI_INTR_MPSAFE, true)`.
+
+**Which CPU.**  `interrupt_distribute(ih, kcpuset, NULL)` moves a
+vector to another CPU: a vector is allocated there and the pic routes
+again.  Drivers with a vector per queue spread them this way (nvme(4),
+ixg(4)), and intrctl(8) moves one from userland (`intrctl list`,
+`intrctl affinity`).
+
+**arm64.**  With a GICv3, the MSI address is the ITS's
+`GITS_TRANSLATER` register and the data an event number.  The ITS
+translates the pair (device ID, which is the function's PCI requester
+ID, and event ID) into an LPI, set up with its `MAPD` and `MAPTI`
+commands and aimed at a CPU through a collection
+(`sys/arch/arm/cortex/gicv3_its.c`).  The driver's calls are the same.
+
+**FreeBSD** names a function's vectors as interrupt resources: after
+`pci_alloc_msix(dev, &count)` the driver allocates `SYS_RES_IRQ`
+resources with IDs 1 to `count` and calls `bus_setup_intr()`, which
+takes two functions, a filter that runs in interrupt context and a
+handler that runs in an interrupt thread
+(`sys/dev/pci/pci.c`, `sys/sys/bus.h`).  NetBSD's handler runs in
+interrupt context only, and a driver that needs a thread schedules a
+soft interrupt or a work queue itself
+([Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts)).
+
 ### DMA
 
 The attach args' DMA tags are what the driver passes to bus_dma(9);
 see [memory and DMA](Memory-and-DMA).
+
+## Rules
+
+1. A BAR is written, or sized with all ones, only while the function's
+   decoding of that space is off; `pci_mapreg_info()` and
+   `pci_mapreg_map()` do this, other code that touches BARs must too.
+2. Register windows are mapped uncached; `BUS_SPACE_MAP_PREFETCHABLE`
+   only for memory whose reads have no side effects, and the driver
+   asks for it itself.
+3. A write that must have reached the device before the next step is
+   followed by a read from the device: writes are posted.
+4. A handler that does not need the kernel lock is marked
+   `PCI_INTR_MPSAFE` before it is established.
+5. The device stops interrupting before its vectors are disestablished,
+   and every vector is disestablished before `pci_intr_release()`.
+6. An MSI-X table entry changes only while MSI-X is off or the entry is
+   masked; the kernel's routing code does this, so drivers do not write
+   the table themselves.
 
 ## Linux
 
@@ -348,12 +498,16 @@ Where it differs from Linux:
 ## Try it
 
 - `pcictl pci0 list -n` lists functions and IDs; `pcictl pci0 dump -b
-  B -d D -f F` shows config space.
+  B -d D -f F` shows config space, decoded, with the BARs and the MSI
+  and MSI-X capabilities.
+- `intrctl list` shows each interrupt source, MSI and MSI-X vectors
+  by name, with counts per CPU; `vmstat -i` the totals.
 - In a driver's `_pci.c`, follow `linux_pci_dev_init()` into
   `linux_pci.c` and find where each Linux field comes from.
 
 ## Further reading
 
-pci(4), ppb(4), pcictl(8), pci(9), pci_intr(9), pci_msi(9),
-bus_space(9); `sys/dev/pci/pcivar.h`, `pci_map.c`, `pci.c`;
+pci(4), ppb(4), pcictl(8), intrctl(8), pci(9), pci_intr(9),
+pci_msi(9), bus_space(9); `sys/arch/x86/pci/msipic.c`,
+`pci_msi_machdep.c`, `pci_intr_machdep.c`; `sys/dev/pci/pcivar.h`, `pci_map.c`, `pci.c`;
 `sys/external/bsd/drm2/linux/linux_pci.c`, `drm2/pci/drm_pci.c`.

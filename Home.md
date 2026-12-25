@@ -161,7 +161,9 @@ only).  The project's plans are kept apart, under [Project](#project).
 
 1. [Devices and drivers](Devices-and-drivers) [written] — autoconf,
    matching, attach and detach, Linux's driver model beside it.
-2. [PCI](PCI) [written] — PCI Express, config space, BARs, MSI.
+2. [PCI](PCI) [written] — PCI Express, config space, how a BAR is
+   sized and mapped, MSI and MSI-X from allocation to delivery,
+   interrupt affinity, the Linux `pci_dev` on NetBSD.
 3. [USB](USB) [written] — enumeration, pipes, resets, xHCI, usbnet.
 4. [Device tree and ACPI](Device-tree-and-ACPI) [written] — described
    hardware: FDT nodes, providers and attach passes, ACPI's namespace,
