@@ -260,7 +260,7 @@ while `t_oproc` is set, another open of the same master fails with
 
 ```mermaid
 sequenceDiagram
-  %% level: 3. Parent: the level 1 map's device column (Diagrams). Children: none.
+  %% level: 3. Parent: descriptors, what lies between a number and an open file (Files, descriptors and device nodes). Children: none.
   %% code: sys/kern/tty_pty.c ptcwrite, ptsstart, ptcread, ptsread, ptcwakeup; sys/kern/tty.c ttyinput, ttyoutput, ttstart, ttread, ttypull
   participant E as terminal emulator
   participant M as master side, tty_pty.c

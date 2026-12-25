@@ -326,7 +326,7 @@ at the given IPL (see [Execution contexts and deferred work](Execution-contexts-
 
 ```mermaid
 sequenceDiagram
-  %% level: 3. Parent: the level 1 map's device column (Diagrams). Children: none.
+  %% level: 3. Parent: from a device interrupt to a soft interrupt (Interrupts, traps and soft interrupts). Children: none.
   %% code: sys/arch/x86/pci/pci_intr_machdep.c pci_intr_alloc, pci_intr_establish_xname; sys/arch/x86/pci/pci_msi_machdep.c pci_msix_alloc_exact; sys/arch/x86/pci/msipic.c msipic_construct_msix_pic, msix_addroute, msix_hwmask; sys/arch/x86/x86/intr.c intr_establish_xname, idt_vec_alloc, interrupt_distribute
   participant DRV as driver attach
   participant K as kernel, x86 MSI code
