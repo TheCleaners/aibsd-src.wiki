@@ -145,7 +145,18 @@ contains it.  The linker builds a sorted index of each object's FDEs,
 `.eh_frame_hdr`, and points a `PT_GNU_EH_FRAME` program header at it.
 The unwinder asks `dl_iterate_phdr` (the dynamic linker's, or in a
 static program libc's own, `lib/libc/dlfcn/dlfcn_elf.c`) for the loaded object whose segments
-contain the address, then binary-searches that object's index.
+contain the address, then binary-searches that object's index.  The
+linker builds the index only when asked (`--eh-frame-hdr`), and a
+static program needs it as much as a shared one: clang's driver
+passes the option for every link (`clang/lib/Driver/ToolChains/NetBSD.cpp`),
+and GCC's does for static links too (`LINK_EH_SPEC` in
+`gcc/config/i386/netbsd64.h`, `aarch64/aarch64-netbsd.h`,
+`arm/netbsd-eabi.h`).  An unwinder that finds FDEs only through the
+index finds none in a static program linked without it, and no
+exception thrown there is caught; the other way in is `crtbegin`'s
+registration of the program's `.eh_frame` with
+`__register_frame_info`, which happens only where the unwinder linked
+into the program defines that function.
 
 ### Return addresses and the off-by-one
 
