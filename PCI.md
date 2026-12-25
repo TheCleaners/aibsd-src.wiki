@@ -528,6 +528,8 @@ the fewest handlers (`intr_redistribute()`, through cross-calls to both
 CPUs and a 10 ms pause for the change to take hold); MSI and MSI-X
 vectors on the CPU stay where they are until moved with
 `intrctl affinity`.  No source can be moved onto a shielded CPU.
+Spreading new sources and moving MSI and MSI-X vectors off a shielded
+CPU are [Backlog](Backlog#netbsd-core-changes) row 168.
 
 ### DMA
 
