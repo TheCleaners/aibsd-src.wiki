@@ -156,6 +156,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [What happens when a copy from user memory meets a page that is not there](System-call-arguments-and-translation#reading-and-writing-user-memory)
 - [What happens, and on which thread, when a read misses the page cache](Block-I-O-and-caches#a-read-step-by-step)
 - [Who writes what where before an MSI-X interrupt arrives](PCI#message-signalled-interrupts-step-by-step)
+- [Which tables decide where a PCI function's INTx pin interrupts on x86](PCI#intx-on-x86-from-a-pin-to-a-vector)
 - [Which side owns which queue when a key is typed into a pseudo-terminal](Terminals-and-pseudo-terminals#pseudo-terminals)
 - [What happens to an open disk, with a read in progress, when its driver detaches](Disks-partitions-and-wedges#opening-closing-and-taking-a-disk-away)
 - [The first call through a PLT entry (x86_64)](The-dynamic-linker#lazy-binding-and-the-plt)

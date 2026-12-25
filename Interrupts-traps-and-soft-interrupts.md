@@ -93,7 +93,7 @@ nothing pending is left behind a lowered level.
 
 ```mermaid
 flowchart TD
-    %% level: 2. Parent: the level 1 map (Diagrams). Children: what happens to the interrupted thread when a soft interrupt blocks (below); who writes what where before an MSI-X interrupt arrives (PCI).
+    %% level: 2. Parent: the level 1 map (Diagrams). Children: what happens to the interrupted thread when a soft interrupt blocks (below); who writes what where before an MSI-X interrupt arrives (PCI); which tables decide where an INTx pin interrupts on x86 (PCI).
     %% read: sys/arch/amd64/amd64/spl.S spllower, Xdoreti, Xsoftintr; sys/kern/kern_softint.c softint_schedule
     irq["device interrupt"] --> masked{"source's level above<br/>ci_ilevel?"}
     masked -- no --> pend["bit set in ci_ipending"]

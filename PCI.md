@@ -159,6 +159,36 @@ access 32-bit registers.  `pci_get_capability(pc, tag, PCI_CAP_*,
 &offset, &value)` finds a capability.  `pci_get_powerstate()` and
 `pci_set_powerstate()` move between D0 and D3.
 
+**The command and status register** (`PCI_COMMAND_STATUS_REG`, offset
+4: command in the low half, status in the high half) holds the switches
+a driver depends on:
+
+| Bit | Name in `pcireg.h` | Effect |
+|---|---|---|
+| 0 | `PCI_COMMAND_IO_ENABLE` | the function answers I/O accesses to its I/O BARs |
+| 1 | `PCI_COMMAND_MEM_ENABLE` | the function answers memory accesses to its memory BARs |
+| 2 | `PCI_COMMAND_MASTER_ENABLE` | the function may start transactions of its own: DMA, and MSI writes |
+| 6, 8 | `PCI_COMMAND_PARITY_ENABLE`, `PCI_COMMAND_SERR_ENABLE` | report parity and system errors |
+| 10 | `PCI_COMMAND_INTERRUPT_DISABLE` | the function does not assert INTx |
+| 19 (status) | `PCI_STATUS_INT_STATUS` | the function is asserting INTx now |
+| 20 (status) | `PCI_STATUS_CAPLIST_SUPPORT` | the function has a capability list |
+
+The decode bits are turned on by `pci_mapreg_map()` for the space it
+maps (below); bus mastering is the driver's to turn on, since only it
+knows when its DMA rings are ready.  An MSI is a memory write by the
+function, so a function that uses MSI or MSI-X also needs bus
+mastering.  The status half's error bits are cleared by writing ones
+to them, so a read-modify-write of the whole register must write zeros
+there to leave them alone.
+
+`pci(4)` records each function's command register when its driver
+registers with pmf(9), usually during attach.  A suspend turns decoding and bus mastering off before moving
+the function to D3; resume restores the saved configuration space; a
+shutdown puts the bus master bit back as it was at attach, so a
+function the firmware did not let do DMA stops doing it before the
+next system takes over (`pci_child_suspend()`, `pci_child_resume()`,
+`pci_child_shutdown()` in `sys/dev/pci/pci.c`).
+
 ### Memory windows
 
 ```c
@@ -266,6 +296,22 @@ above 4 GB.  The rules:
 [todo: on i386, BARs are placed only below 4 GB even where the
 hardware could map higher ([Backlog](Backlog#netbsd-core-changes),
 core change 142).]
+
+**Other state the firmware leaves.**  Besides BARs and bridge windows,
+the kernel takes as found:
+
+- the **bus numbers** of every bridge;
+- the **interrupt line register** (`PCI_INTERRUPT_LINE`), which the
+  BIOS fills with the legacy IRQ it routed the function's pin to; x86
+  uses it only when neither ACPI nor the MP table maps the pin
+  (below);
+- the **command register**, including bus mastering on devices the
+  firmware used to boot (recorded and restored at shutdown, above);
+- firmware that keeps driving a device itself until told to stop:
+  xHCI and EHCI controllers carry a "BIOS owned" semaphore, and their
+  drivers request ownership and wait for the firmware to let go
+  before touching the controller (`sys/dev/usb/xhci.c`,
+  `sys/dev/pci/ehci_pci.c`).
 
 ### Interrupts
 
@@ -378,6 +424,111 @@ interrupt context only, and a driver that needs a thread schedules a
 soft interrupt or a work queue itself
 ([Execution contexts and deferred work](Execution-contexts-and-deferred-work#execution-contexts)).
 
+### INTx on x86: from a pin to a vector
+
+A function without MSI interrupts through its pin, A to D
+(`pa_intrpin`).  On x86 `pci_intr_map()`
+(`sys/arch/x86/pci/pci_intr_machdep.c`) turns the pin into an input of
+an I/O APIC:
+
+1. **The firmware's table.**  ACPI's `_PRT` objects, read at boot into
+   per-bus mapping tables (`sys/arch/x86/x86/mpacpi.c`; the older MP
+   table in `mpbios.c`), say which I/O APIC input serves each (bus,
+   device, pin).  Where an entry names a PCI **link device** instead of
+   a fixed input, the link is routed through ACPI then
+   (`acpi_pci_link_route_interrupt()`).
+2. **Bridges.**  For a bus without its own entries,
+   `intr_find_mpmapping()` (`sys/arch/x86/x86/mp.c`) steps up through
+   the bridge: behind a bridge, pin *p* of device *d* arrives at the
+   bridge as pin (*p* + *d*) mod 4 (`PPB_INTERRUPT_SWIZZLE()`), and
+   the lookup is repeated on the bridge's bus with the bridge's device
+   number, until a table answers.
+3. **The legacy fallback.**  With no table entry, the interrupt line
+   register gives an ISA IRQ, looked up in the ISA bus's mapping (or
+   used on the i8259 when there is no I/O APIC).
+
+`pci_intr_establish_xname()` then establishes the handler as
+**level-triggered** (`IST_LEVEL`): the kernel takes a slot and an IDT
+vector on a CPU (below), adds the handler to the source's chain, and
+programs the I/O APIC's redirection entry for the pin: the vector, the
+destination CPU's APIC ID, fixed delivery, level-triggered and, by the
+PCI default, active low (`apic_set_redir()`,
+`sys/arch/x86/x86/ioapic.c`).  Several functions may share one input:
+their handlers are on one chain, each checks its own device and returns
+whether it interrupted, and the input stays asserted until every
+device on it has been served.
+
+```mermaid
+flowchart TD
+  %% level: 3. Parent: from a device interrupt to a soft interrupt (Interrupts, traps and soft interrupts). Children: none.
+  %% code: sys/arch/x86/pci/pci_intr_machdep.c pci_intr_map, pci_intr_establish_xname; sys/arch/x86/x86/mp.c intr_find_mpmapping, intr_scan_bus; sys/arch/x86/x86/mpacpi.c mpacpi_findintr_linkdev; sys/arch/x86/x86/intr.c intr_allocate_slot, intr_establish_xname; sys/arch/x86/x86/ioapic.c apic_set_redir
+  pin["function's pin A-D"] --> look{"entry for bus, device, pin<br/>in the firmware's table?"}
+  look -- "no, bus behind a bridge" --> swz["pin swizzled by device number,<br/>look again on the bridge's bus"]
+  swz --> look
+  look -- "yes, a link device" --> link["ACPI routes the link"]
+  look -- "yes" --> io["I/O APIC input"]
+  link --> io
+  look -- "no table at all" --> line["interrupt line register:<br/>ISA IRQ"]
+  line --> io
+  io --> slot["slot and IDT vector on a CPU"]
+  slot --> redir["redirection entry: vector, CPU,<br/>level-triggered, active low"]
+  redir --> chain["the CPU's vector: stub,<br/>handlers on the chain"]
+```
+
+*Level 3 ([diagrams](Diagrams)).  Which tables decide where a PCI
+function's INTx pin interrupts on x86?*  The firmware's routing table
+decides; bridges are stepped through by the swizzle; the line register
+counts only when there is no table.
+
+### Vectors and slots on x86
+
+Each CPU has an array of interrupt **slots** (`ci_isources[]`, 56 of
+them), some reserved for the local APIC timer, IPIs and soft
+interrupts; a device source takes a free one.  With `PCPU_IDT` (in
+amd64's GENERIC) each CPU also has its own IDT, so a vector number is
+allocated per CPU and the same number can serve different sources on
+different CPUs.  `idt_vec_alloc()` takes the lowest free vector from
+the handler's IPL times 16 up to `0xef`: the local APIC ranks a vector
+by its upper four bits, so a source never ranks below its IPL in the
+APIC's eyes.  The local APIC timer (`0xc0`) and the IPI and TLB
+shootdown vectors (`0xe0`, `0xe1`) are fixed.  Masking by IPL is still
+done in software, by the slot's bit in `ci_ipending`
+([Interrupts](Interrupts-traps-and-soft-interrupts#device-interrupts)).
+
+### Where interrupts go, and moving them
+
+**Placement.**  A new I/O APIC, MSI or MSI-X source is put on the boot
+CPU, or on the first unshielded CPU with a free slot when the boot
+CPU's slots are full (`intr_allocate_slot()`); a source that already
+exists for the same pin keeps its CPU, and a new handler joins its
+chain.  Spreading is therefore explicit: drivers with a vector per
+queue move each vector with `interrupt_distribute()`, and the
+administrator moves any source with intrctl(8).
+
+**Moving one source** (`intr_set_affinity()`, behind
+`interrupt_distribute()` and `intrctl affinity -c cpu -i intrid`):
+
+1. a free slot and a new vector are allocated on the target CPU;
+2. the source is masked at its controller, and the kernel waits until
+   it is no longer pending on the old CPU;
+3. a cross-call to the old CPU removes the slot and frees the old
+   vector; the controller's old route is removed (`pic_delroute`);
+4. a cross-call to the new CPU installs the stub in the new vector; the
+   controller is routed there (`pic_addroute`: a new redirection entry
+   for an I/O APIC, a new address and data for MSI and MSI-X);
+5. the source is unmasked on the new CPU, and its event counter moves
+   with it.
+
+**Shielding a CPU.**  `intrctl nointr -c cpu` marks a CPU as taking no
+device interrupts (`SPCF_NOINTR`, `cpu_setintr()` in
+`sys/kern/kern_cpu.c`); `intrctl intr` undoes it.  The boot CPU cannot
+be shielded, and at least one CPU always stays unshielded.  Shielding
+moves the CPU's I/O APIC sources one by one to the unshielded CPU with
+the fewest handlers (`intr_redistribute()`, through cross-calls to both
+CPUs and a 10 ms pause for the change to take hold); MSI and MSI-X
+vectors on the CPU stay where they are until moved with
+`intrctl affinity`.  No source can be moved onto a shielded CPU.
+
 ### DMA
 
 The attach args' DMA tags are what the driver passes to bus_dma(9);
@@ -400,6 +551,10 @@ see [memory and DMA](Memory-and-DMA).
 6. An MSI-X table entry changes only while MSI-X is off or the entry is
    masked; the kernel's routing code does this, so drivers do not write
    the table themselves.
+7. Bus mastering is turned on by the driver once its DMA memory is set
+   up, and is needed for MSI and MSI-X as well as for DMA.
+8. A handler on a shared INTx line checks its own device first and
+   returns 0 when the interrupt was not its device's.
 
 ## Linux
 
