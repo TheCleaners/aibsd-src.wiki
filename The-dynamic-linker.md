@@ -1,4 +1,4 @@
-*Part C, chapter 5 (Userland foundations) · previous: [stdio and malloc in libc](stdio-and-malloc-in-libc) · [contents](Home) · next: [C++ runtime libraries](Cxx-runtime-libraries)*
+*Part C, chapter 5 (Userland foundations) · previous: [stdio and malloc in libc](stdio-and-malloc-in-libc) · [contents](Home) · next: [Program startup: crt0, initializers and finalizers](Program-startup)*
 
 # The dynamic linker
 
@@ -112,7 +112,9 @@ The program's entry, `__start` in `lib/csu/arch/x86_64/crt0.S`, aligns
 the stack and calls `___start` (`lib/csu/common/crt0-common.c`), which
 sets `environ` and `__progname`, initialises libc (`_libc_init`),
 registers the cleanup function with `atexit`, runs the program's own
-init array and calls `exit(main(argc, argv, environ))`.  A statically
+init array and calls `exit(main(argc, argv, environ))`
+([Program startup](Program-startup#from-the-entry-point-to-main) has
+each step).  A statically
 linked program takes the same path with no dynamic linker:
 `rtld_DYNAMIC` is null, so `___start` also runs the preinit array and
 applies the program's IFUNC relocations itself (`fix_iplta`).
@@ -435,13 +437,11 @@ order:
 3. initializers of the rest.
 
 Within one object the dynamic linker calls `DT_INIT` and then the init
-array from first to last.  The finalizers mirror this: the reversed
-order, objects without `DF_1_INITFIRST` first, and within an object
-`DT_FINI` and then the fini array, which the dynamic linker (and
-`crt0` for the program's own) walks from first to last.  The ELF gABI
-asks for the fini array in reverse order and before `DT_FINI`;
-code that has several finalizers in one object should not depend on
-their order.
+array from first to last.  The finalizers mirror this, in the order the
+ELF gABI gives: the reversed order across objects, objects without
+`DF_1_INITFIRST` first, and within an object the fini array from last
+to first, then `DT_FINI`
+([the order of initializers and finalizers](Program-startup#the-order-of-initializers-and-finalizers)).
 
 The program itself is left to `crt0`: the dynamic linker runs only its
 preinit array (`_rtld_call_preinit_functions`), and `___start` runs its
@@ -521,7 +521,7 @@ from being unmapped while a thread still works on it.
 
 ```mermaid
 classDiagram
-  %% level: 2. Parent: the level 1 map (Diagrams). Children: the life of a loaded object, the first call through a PLT entry (below).
+  %% level: 2. Parent: the level 1 map (Diagrams). Children: the life of a loaded object, the first call through a PLT entry (below); what exit runs, and in what order (Program startup).
   %% read: libexec/ld.elf_so/rtld.h Obj_Entry, Needed_Entry, Objlist_Entry; rtld.c _rtld_mutex, _rtld_waiter_shared, _rtld_waiter_exclusive; sys/sys/tls.h struct tls_tcb
   class Obj_Entry {
     next
@@ -692,8 +692,8 @@ descriptor.  The kernel reads them at `execve` time
 (`netbsd_elf_signature` and `netbsd_elf_note` in `sys/kern/exec_elf.c`);
 the dynamic linker does not.  The notes it understands include:
 
-- **The NetBSD tag** (`ELF_NOTE_TYPE_NETBSD_TAG`), from `crt0`'s
-  `sysident.S`, holding the `__NetBSD_Version__` the program was built
+- **The NetBSD tag** (`ELF_NOTE_TYPE_NETBSD_TAG`), from `crti.o`
+  (`lib/csu/common/sysident.S`), holding the `__NetBSD_Version__` the program was built
   for.  It is how the kernel tells a native program from a foreign
   one: without it, NetBSD's ELF loader declines the file and the next
   emulation, such as [Linux's](Linux-binary-emulation), may claim it.
@@ -712,7 +712,7 @@ the dynamic linker does not.  The notes it understands include:
 
 ### Several PaX notes in one program
 
-`crt0` contributes a PaX note with no flags set
+`crti.o` contributes a PaX note with no flags set
 (`lib/csu/common/sysident.S`, `.note.netbsd.pax`).  An object that
 needs something of the kernel can carry its own: the runtimes of the
 sanitizers that map shadow memory at fixed addresses (asan's

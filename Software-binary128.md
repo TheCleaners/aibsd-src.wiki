@@ -1,4 +1,4 @@
-*Part C, chapter 15 (Userland foundations) · previous: [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code) · [contents](Home) · next: [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)*
+*Part C, chapter 16 (Userland foundations) · previous: [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code) · [contents](Home) · next: [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)*
 
 # Software binary128
 

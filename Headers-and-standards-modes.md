@@ -1,4 +1,4 @@
-*Part C, chapter 20 (Userland foundations) · previous: [Regular expressions in libc](Regular-expressions-in-libc) · [contents](Home) · next: [Name and address lookup](Name-and-address-lookup)*
+*Part C, chapter 21 (Userland foundations) · previous: [Regular expressions in libc](Regular-expressions-in-libc) · [contents](Home) · next: [Name and address lookup](Name-and-address-lookup)*
 
 # Headers and the standards modes
 

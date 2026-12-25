@@ -242,46 +242,50 @@ only).  The project's plans are kept apart, under [Project](#project).
 4. [stdio and malloc in libc](stdio-and-malloc-in-libc) [written] —
    stream slots and their lock, flushing, jemalloc, fork.
 5. [The dynamic linker](The-dynamic-linker) [written]
-6. [C++ runtime libraries](Cxx-runtime-libraries) [written]
-7. [32-bit libraries on amd64](32-bit-libraries-on-amd64) [written]
+6. [Program startup: crt0, initializers and finalizers](Program-startup)
+   [written] — the start-up files, `___start` step by step, what a
+   static program does for itself, the gABI order of initializers
+   and finalizers, what `exit` runs, the initial thread's TLS.
+7. [C++ runtime libraries](Cxx-runtime-libraries) [written]
+8. [32-bit libraries on amd64](32-bit-libraries-on-amd64) [written]
 
 Floating point and bits in libc and libm, the numerical craft:
 
-8. [Floating-point formats](Floating-point-formats) [written] —
+9. [Floating-point formats](Floating-point-formats) [written] —
    binary16 to binary128 and the x87 format, ulps, hex floats.
-9. [Rounding modes and exceptions](Rounding-modes-and-exceptions)
+10. [Rounding modes and exceptions](Rounding-modes-and-exceptions)
    [written] — the four modes, the five flags, tininess, Annex F,
    correct rounding.
-10. [Error-free transformations](Error-free-transformations) [written]
+11. [Error-free transformations](Error-free-transformations) [written]
    — Fast2Sum, TwoSum, the exact product, double-word arithmetic.
-11. [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)
+12. [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd)
    [written] — the x87 on i386, the narrowing operations.
-12. [Directed rounding in composite functions](Directed-rounding-in-composite-functions)
+13. [Directed rounding in composite functions](Directed-rounding-in-composite-functions)
     [written] — evaluating in round-to-nearest, the range ends.
-13. [Splitting and scaling tricks](Splitting-and-scaling-tricks)
+14. [Splitting and scaling tricks](Splitting-and-scaling-tricks)
     [written] — exact scaling, parity, Newton steps, exactness tests.
-14. [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)
+15. [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)
     [written] — contraction, excess precision, `volatile`,
     `-frounding-math`.
-15. [Software binary128](Software-binary128) [written] — the helper
+16. [Software binary128](Software-binary128) [written] — the helper
     ABI, honouring the environment, which runtime a process gets.
-16. [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)
+17. [Bit operations in libc and libm](Bit-operations-in-libc-and-libm)
     [written] — `<stdbit.h>`, `nextup`, `totalorder`, payloads.
-17. [Testing numerical code](Testing-numerical-code) [written] — ulp
+18. [Testing numerical code](Testing-numerical-code) [written] — ulp
     tables, every mode, markers, failing variants.
 
 Standards in libc and its headers:
 
-18. [String functions in libc](String-functions-in-libc) [written] —
+19. [String functions in libc](String-functions-in-libc) [written] —
     reading past the end without faulting, amd64's SSE2 versions, what
     each port has in assembly, no overlapping copies, huge sizes and the bytes after a string.
-19. [Regular expressions in libc](Regular-expressions-in-libc)
+20. [Regular expressions in libc](Regular-expressions-in-libc)
     [written] — TRE behind `regcomp`, the required-literal prefilter,
     the rule for what POSIX leaves undefined.
-20. [Headers and the standards modes](Headers-and-standards-modes)
+21. [Headers and the standards modes](Headers-and-standards-modes)
     [written] — feature-test macros, hiding an extension without
     changing a layout, the header name tests.
-21. [Name and address lookup](Name-and-address-lookup) [written] —
+22. [Name and address lookup](Name-and-address-lookup) [written] —
     the name service switch, `getaddrinfo`, the DNS resolver,
     `getnameinfo`.
 

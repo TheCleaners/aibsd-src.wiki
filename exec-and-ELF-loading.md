@@ -213,7 +213,7 @@ libc run between `execve` and `main`?*  Inside the loader, TLS offsets
 come before relocation, because relocations contain them, and the TLS
 block after it, because its initial data may need relocating.  In a
 static program the kernel jumps to crt0, which does the loader's part
-itself.
+itself ([Program startup](Program-startup)).
 
 ## Rules
 

@@ -1,4 +1,4 @@
-*Part C, chapter 11 (Userland foundations) · previous: [Error-free transformations and double-word arithmetic](Error-free-transformations) · [contents](Home) · next: [Directed rounding in composite functions](Directed-rounding-in-composite-functions)*
+*Part C, chapter 12 (Userland foundations) · previous: [Error-free transformations and double-word arithmetic](Error-free-transformations) · [contents](Home) · next: [Directed rounding in composite functions](Directed-rounding-in-composite-functions)*
 
 # Double rounding, and rounding to odd
 

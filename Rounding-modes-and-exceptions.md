@@ -1,4 +1,4 @@
-*Part C, chapter 9 (Userland foundations) · previous: [Floating-point formats](Floating-point-formats) · [contents](Home) · next: [Error-free transformations and double-word arithmetic](Error-free-transformations)*
+*Part C, chapter 10 (Userland foundations) · previous: [Floating-point formats](Floating-point-formats) · [contents](Home) · next: [Error-free transformations and double-word arithmetic](Error-free-transformations)*
 
 # Rounding modes and exceptions
 

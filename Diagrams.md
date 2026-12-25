@@ -149,6 +149,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [How npf replaces its configuration while packets are inspected](npf-the-packet-filter#replacing-a-configuration-while-packets-flow)
 - [When an npf connection can be found, and when it is freed](npf-the-packet-filter#connections)
 - [In what order kernel, loader and libc run between execve and main](exec-and-ELF-loading#from-the-entry-point-to-main)
+- [In what order destructors and finalizers run when a program exits](Program-startup#what-exit-runs)
 - [How a signalled thread gets from the condition variable to the mutex](Threads-in-user-space-libpthread#condition-variables)
 - [The life of a loaded object, and what keeps it mapped](The-dynamic-linker#what-keeps-an-object-loaded)
 - [When a cancellation request takes effect](Threads-in-user-space-libpthread#cancellation)

@@ -1,4 +1,4 @@
-*Part C, chapter 13 (Userland foundations) · previous: [Directed rounding in composite functions](Directed-rounding-in-composite-functions) · [contents](Home) · next: [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)*
+*Part C, chapter 14 (Userland foundations) · previous: [Directed rounding in composite functions](Directed-rounding-in-composite-functions) · [contents](Home) · next: [Compiler hazards in numerical code](Compiler-hazards-in-numerical-code)*
 
 # Splitting and scaling tricks
 

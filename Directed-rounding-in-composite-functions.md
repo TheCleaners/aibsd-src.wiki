@@ -1,4 +1,4 @@
-*Part C, chapter 12 (Userland foundations) · previous: [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd) · [contents](Home) · next: [Splitting and scaling tricks](Splitting-and-scaling-tricks)*
+*Part C, chapter 13 (Userland foundations) · previous: [Double rounding, and rounding to odd](Double-rounding-and-round-to-odd) · [contents](Home) · next: [Splitting and scaling tricks](Splitting-and-scaling-tricks)*
 
 # Directed rounding in composite functions
 

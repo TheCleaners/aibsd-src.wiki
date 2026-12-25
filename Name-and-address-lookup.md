@@ -1,4 +1,4 @@
-*Part C, chapter 21 (Userland foundations) · previous: [Headers and the standards modes](Headers-and-standards-modes) · [contents](Home) · next: [The Linux compatibility layer](Linux-compatibility-layer)*
+*Part C, chapter 22 (Userland foundations) · previous: [Headers and the standards modes](Headers-and-standards-modes) · [contents](Home) · next: [The Linux compatibility layer](Linux-compatibility-layer)*
 
 # Name and address lookup
 
