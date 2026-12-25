@@ -528,26 +528,23 @@ set `debug=0x2` (or more) before the failure happens.
   (DisplayPort and MST, DSC, HDCP, HDMI), its list generated from
   `display/`'s Kbuild.
 - amdgpu: all of it compiles and links -- 935 sources, its build
-  lists generated from its Kbuild -- and the module
-  loads, runs amdgpu's `module_init` and unloads.  It has not yet
-  attached to a GPU: that needs real hardware (or passthrough) and,
-  first, the firmware-framebuffer handoff (see the
-  [Backlog](Backlog)).
+  lists generated from its Kbuild -- as a module and into a kernel.
+  It attaches to real GPUs, discrete ones and APUs, at boot on test
+  machines booted over the network, takes the console over from the
+  firmware's framebuffer through `drmfb`, and detaches with
+  `drvctl -d`, amdgpu's `remove` running in
+  full while another GPU keeps the console.
 - radeon (R100 to GCN 1.1) and nouveau (NVIDIA, NV04 to current with
   GSP firmware) are built the same way: Linux's sources unchanged,
   lists from their Kbuild, a short
   `<driver>_netbsd.c` attaching the Linux PCI driver, `drmfb` as the
   console.  NetBSD's old 5.6-era glue for both (per-driver framebuffer
   devices, the PCI attachments, a NetBSD `nouveau_vga.c`) is gone.
-  Both compile, link, load and unload as modules.  nouveau runs on an
-  Ampere GPU (GA104) passed through to the test VM: GSP firmware
-  (570.144) boots, VBIOS and VRAM are found, connectors and EDID are
-  read over DisplayPort, every mode the monitor offers sets, page
-  flips complete at the refresh rate with their events, and `drmfb`
-  is the console at 3840x2160.  It must be loaded by the boot loader:
-  the card's UEFI option ROM leaves a GOP framebuffer that `genfb`
-  claims during autoconfiguration otherwise.  Not yet tried: detach,
-  acceleration (needs Mesa).  radeon has not attached to a GPU yet.
+  Both compile, link, load and unload as modules.  radeon attaches to
+  a pre-GCN APU, reading the VBIOS from the ACPI VFCT table (an APU has
+  no PCI option ROM), with the console on `drmfb` and the firmware's
+  brightness requests reaching its backlight.  nouveau is not tested
+  on hardware.
   Not built: AGP (above), nouveau's SVM (needs HMM), its NV04-era
   TV/TMDS encoder modules, Tegra's integrated GPUs.
 - NetBSD's own ARM display drivers (Rockchip VOP, Allwinner display

@@ -437,10 +437,10 @@ order:
 3. initializers of the rest.
 
 Within one object the dynamic linker calls `DT_INIT` and then the init
-array from first to last.  The finalizers mirror this, in the order the
-ELF gABI gives: the reversed order across objects, objects without
-`DF_1_INITFIRST` first, and within an object the fini array from last
-to first, then `DT_FINI`
+array from first to last.  The finalizers run in the reversed order
+across objects, objects without `DF_1_INITFIRST` first.  Within an
+object the ELF gABI has the fini array run from last to first and then
+`DT_FINI`
 ([the order of initializers and finalizers](Program-startup#the-order-of-initializers-and-finalizers)).
 
 The program itself is left to `crt0`: the dynamic linker runs only its

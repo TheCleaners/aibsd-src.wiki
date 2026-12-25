@@ -121,7 +121,7 @@ constructor in a dynamic one.  It:
 
 ## The order of initializers and finalizers
 
-The ELF gABI fixes the order, and NetBSD's start-up code follows it.
+The ELF gABI fixes the order.
 
 **Within one object**, initializers run as
 
@@ -148,9 +148,9 @@ destructor.  `-z initfirst` (`DF_1_INITFIRST`) moves an object's
 initializers ahead of the others' and its finalizers behind
 ([the dynamic linker's order](The-dynamic-linker#initializers-and-finalizers)).
 
-A static program is one object: its preinit array, `_init` and init
-array run in that order from `crt0`, and its fini array and `_fini`
-run from the `atexit` handlers `crt0` registered.
+A static program is one object: `crt0` runs its preinit array and its
+initializers, and its finalizers run from the `atexit` handlers `crt0`
+registered.
 
 C++ objects with static storage duration fit into this through
 `__cxa_atexit`: the constructor of such an object runs from an init
@@ -182,10 +182,10 @@ sequenceDiagram
   M->>E: return value, or exit() called
   E->>E: thread_local destructors of this thread
   E->>P: handlers registered after start-up, last first: C++ static destructors, atexit() calls
-  E->>P: its finalizers: the fini array last entry first, then _fini
+  E->>P: its finalizers: the fini array and _fini
   E->>R: _rtld_exit (registered by crt0 first, so run last)
   R->>L: finalizers, dependents before their dependencies
-  L->>L: its fini array last entry first, then DT_FINI
+  L->>L: its finalizers: the fini array and DT_FINI
   L->>E: crtbeginS's finalizer among them: __cxa_finalize(its handle)
   E->>L: its C++ static destructors
   E->>E: __cleanup: flush stdio
@@ -198,9 +198,9 @@ last-in, first-out list: what registered last runs first, and `crt0`
 registered the dynamic linker's cleanup before the program's own fini
 array, so the libraries are finalized last.  Within a library the
 finalizer from `crtbeginS.o`, which calls `__cxa_finalize` for it, sits
-at the start of the fini array (or in `DT_FINI`), so it runs after the
-library's other finalizers of default priority, and its C++ objects
-outlive them.
+at the start of the fini array (or in `DT_FINI`), so in the gABI order
+it runs after the library's other finalizers of default priority, and
+its C++ objects outlive them.
 
 `_exit(2)` runs none of this, and a signal that kills the process
 skips it too, so buffered stdio output of a killed process is lost.
@@ -264,9 +264,9 @@ runs its first instruction.
    asked for them (`_thread_locale()` in
    `lib/libc/locale/setlocale_local.h`), which keeps ordinary libc
    calls safe there.
-2. **Finalizers mirror initializers**: reverse order within an object
-   and across objects, so a destructor may use whatever was
-   initialised before its constructor ran.  Code with several
+2. **Finalizers must mirror initializers**: reverse order within an
+   object (the gABI order) and across objects, so that a destructor
+   may use whatever was initialised before its constructor ran.  Code with several
    constructors in one object should not depend on more than this.
 3. **The program's constructors run after every library's**: a library
    may not assume that the program's constructors have run when its
