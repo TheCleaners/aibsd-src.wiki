@@ -113,7 +113,7 @@ device, and one write takes them all.
 
 ```mermaid
 flowchart TD
-    %% level: 2. Parent: the level 1 map (Diagrams). Children: where is the content of an anonymous page (UVM internals), why the daemon does not sleep through a wakeup (below).
+    %% level: 2. Parent: the level 1 map (Diagrams). Children: where is the content of an anonymous page (UVM internals), where is a tmpfs file's data page (tmpfs), why the daemon does not sleep through a wakeup (below).
     %% read: sys/uvm/uvm_pdaemon.c uvm_pageout, uvmpd_scan, uvmpd_scan_queue; uvm_pager.c uvm_aio_aiodone_pages; uvm_page.c uvm_page_unbusy
     kick["uvm_kick_pdaemon()<br/>free memory below the target"] --> pd["page daemon<br/>uvm_pageout()"]
     pd --> scan["uvmpd_scan_queue()"]

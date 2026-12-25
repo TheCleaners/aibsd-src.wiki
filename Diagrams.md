@@ -133,6 +133,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [Opening a device that is being detached](Devices-and-drivers#references)
 - [Which page a fault maps](UVM-internals#one-attempt-at-a-fault)
 - [Where the content of an anonymous page is](UVM-internals#amaps-and-anons)
+- [Where a tmpfs file's data page is, and what moves it](tmpfs#where-a-files-pages-live)
 - [When the CPU that removed a mapping may go on (x86)](Page-tables-TLBs-and-memory-types#the-x86-shootdown)
 - [When a CPU can keep its TLB across a kernel thread (x86)](Page-tables-TLBs-and-memory-types#lazy-switching-on-x86)
 - [What happens to the interrupted thread when a soft interrupt blocks](Interrupts-traps-and-soft-interrupts#soft-interrupts)

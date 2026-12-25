@@ -9,7 +9,10 @@ no on-disk format, no buffer cache and no block allocation, which makes
 it the smallest complete file system on NetBSD's VFS and a good one to
 read first.  It is MP-safe (`IMNT_MPSAFE`) and supports shared-lock and
 lockless name-cache lookups (`IMNT_SHRLOOKUP`, `IMNT_NCLOOKUP`), so it
-is the baseline other file systems are measured against.
+is the baseline other file systems are measured against.  This chapter
+covers its nodes and directories, how a file is created and looked up,
+memory accounting, the data path and where a file's pages live (memory
+or swap), whiteouts, mounting and unmounting, and the locks.
 
 ## Nodes
 
@@ -71,6 +74,74 @@ Rename goes through the common genfs rename code
 safe order and checks the cases (moving a directory under itself,
 replacing an entry) once for all file systems that use it.
 
+## Creating a file, step by step
+
+`tmpfs_create()`, `tmpfs_mkdir()`, `tmpfs_mknod()` and `tmpfs_symlink()`
+all end in `tmpfs_construct_node()` (`tmpfs_subr.c`), called with the
+directory's vnode locked exclusively after a lookup for `CREATE` has
+found no entry:
+
+1. For a symbolic link, the target string is allocated and charged to
+   the mount (rounded up to 32 bytes).
+2. A directory entry is allocated and charged, with a copy of the name.
+3. `vcache_new()` asks tmpfs for a new vnode (`tmpfs_newvnode()`):
+   - the directory must still have links (an unlinked directory takes
+     no new entries) and, for a new directory, fewer than `LINK_MAX`;
+   - a node comes from the mount's pool, charged and counted against
+     the node limit (`ENOSPC` past either);
+   - its ID is derived from its address, its generation is a random
+     non-zero number (zero marks a dead node), the four times are now;
+   - the owner is the caller's effective user, the group is the
+     directory's group;
+   - the part by type: a regular file gets its anonymous object,
+     created with the largest size an object can have, so that the
+     file can grow without replacing it; a directory starts with one
+     link, for its `.`;
+   - the vnode is set up (`tmpfs_init_vnode()`: for a regular file the
+     shared object lock) and the node joins `tm_nodes`.
+4. The new vnode is locked; a whiteout under the same name, if any, is
+   removed (see [Whiteouts](#whiteouts-and-union-mounts)).
+5. `tmpfs_dir_attach()` links the entry: it takes a sequence number,
+   points the entry at the node and raises the node's link count, sets
+   the node's entry hint, appends the entry to the directory's list and
+   grows the directory's size by one entry; for a new directory it also
+   sets the parent link and raises the parent's link count for `..`.
+6. The directory's modification and change times are marked, and the
+   new name is entered in the name cache.
+
+Each step that fails undoes the earlier ones in reverse order, so the
+mount's counters stay exact.
+
+## A lookup
+
+`tmpfs_lookup()` runs with the directory's vnode locked (shared for
+ordinary lookups, since the mount sets `IMNT_SHRLOOKUP`):
+
+1. After the directory's search check, the **name cache** answers
+   first (`cache_lookup()`): a positive entry gives the vnode, a
+   negative entry gives `ENOENT`, both without touching tmpfs's lists.
+2. An unlinked directory is empty, without `.` or `..`.
+3. `..` is the directory's parent link (`tn_parent`), `.` the
+   directory itself; neither is in the list.
+4. Otherwise `tmpfs_dir_lookup()` walks the list.  A name that is not
+   there is `ENOENT`, except as the last component of a create or a
+   rename, where it is `EJUSTRETURN`: the caller goes on to create the
+   entry.
+5. A found node is turned into a vnode with `vcache_get()`, keyed by
+   the node's address, which calls `tmpfs_loadvnode()` if the node has
+   no vnode now.
+6. The result, found or not found, is entered in the name cache,
+   except for a create.
+
+With `IMNT_NCLOOKUP`, namei walks cached components without calling
+tmpfs at all (`cache_lookup_linked()`).  It checks search permission
+itself, from the owner and mode that tmpfs gives the cache for each
+directory vnode (`cache_enter_id()`, called when the vnode is set up
+and after every `chmod` and `chown`).  For a removal, namei drops the
+cache entry of the last component and enters none; rename purges the
+entries of both directories and both nodes
+(`genfs_rename_cache_purge()`), and `rmdir` purges the parent's.
+
 ## Memory accounting
 
 A mount has a size limit (`-s`; without one, only the system's memory
@@ -131,6 +202,130 @@ memory pressure they go to swap, not away.  So every store after an
 `tests/fs/tmpfs/t_times.sh` (`mmap_write`) stores through a mapping in
 three `msync` cycles and checks that both times advance in each.
 
+## Where a file's pages live
+
+A page of a regular file is in one of four states, kept by the
+anonymous object (`sys/uvm/uvm_aobj.c`) and the page daemon, not by
+tmpfs:
+
+- **absent**: no page and no swap slot; it reads as zeros.  A file's
+  holes and its never-touched pages are absent and cost no memory,
+  though the accounting has charged them (above).
+- **resident, no slot**: in memory only.
+- **swapped**: on swap only; the object records the slot.
+- **resident with a slot**: in memory, with an identical copy on swap.
+
+The object finds slots in a table: an array for a small object, a hash
+of 16-page clusters (up to 256 buckets) for a large one.  Since tmpfs
+creates every object with the largest size, its files always use the
+hash.
+
+```mermaid
+stateDiagram-v2
+  %% level: 3. Parent: how memory comes back when it runs short (Swap and the page daemon). Children: none.
+  %% code: sys/uvm/uvm_aobj.c uao_get, uao_find_swslot, uao_set_swslot, uao_dropswap_range, uao_pagein_page; sys/uvm/uvm_pdaemon.c uvmpd_scan_queue, uvmpd_dropswap; sys/fs/tmpfs/tmpfs_subr.c tmpfs_reg_resize
+  [*] --> Absent
+  Absent --> Resident: first fault, a zeroed page
+  Resident --> Swapped: page daemon writes it to a new slot, frees the page
+  Swapped --> Both: fault reads the slot back, the slot is kept
+  Both --> Swapped: page daemon, unmodified, frees the page without a write
+  Both --> Resident: page daemon finds it modified, or swap short, or swapoff, the slot is freed
+  Resident --> Absent: truncate
+  Swapped --> Absent: truncate drops the slot
+  Both --> Absent: truncate
+  Resident: resident, no slot
+  Swapped: on swap only
+  Both: resident with a slot
+  Absent: absent, reads as zeros
+```
+
+*Level 3 ([diagrams](Diagrams)).  Where is a tmpfs file's data page,
+and what moves it?*  Only the page daemon writes to swap, and only
+faults read from it; a page read back keeps its slot until it is
+modified, so an unmodified page can leave memory again without a write.
+
+The transitions in detail:
+
+- **First fault** (`uao_get()`): a page is allocated, zeroed unless
+  the caller is about to overwrite all of it (a write that covers the
+  whole page), and marked as "not known to be clean" so the page
+  daemon checks the hardware's modified bit before it frees it.
+- **Page-out**: the page daemon takes a dirty swap-backed page, frees
+  any old slot, since the data has changed (`uvmpd_dropswap()`), writes
+  the page with others to a new cluster of slots, records the slot in
+  the object and frees the page.
+- **Fault on a swapped page**: the page is read from its slot
+  synchronously, and the slot stays recorded.  A page the daemon later
+  finds unmodified is freed without a write; a modified one loses its
+  slot before it is written again.
+- **Swap short**: when free memory is below target, the last scan
+  freed nothing and every swap slot is allocated, the page daemon frees
+  the slots held by resident pages on the active queue
+  (`uvmpdpol_balancequeue()`); those pages become dirty again, and the
+  freed slots take other pages.
+- **swapoff** (`uao_swap_off()`): every page with a slot on the device
+  is read in, its slot freed, and the page marked dirty.
+- **Truncate** (`tmpfs_reg_resize()`): pages past the new end are freed
+  and their slots dropped with `uao_dropswap_range()`.
+
+## Whiteouts and union mounts
+
+tmpfs can be the upper layer of a union mount (`mount -o union`,
+unionfs), which needs **whiteouts**: entries that hide a name in the
+layer below.  A whiteout is a directory entry whose node pointer is the
+marker `TMPFS_NODE_WHITEOUT`:
+
+- `VOP_WHITEOUT` creates one (`CREATE`) or removes one (`DELETE`); a
+  removal with `DOWHITEOUT` turns the removed entry into a whiteout.
+- A lookup that meets one reports `ISWHITEOUT` with `ENOENT` (or
+  `EJUSTRETURN` for a create); creating a file under that name removes
+  the whiteout first and marks the new node opaque (`UF_OPAQUE`), so the
+  lower layer's directory of the same name stays hidden.
+- readdir returns it with type `DT_WHT` and file number 1.
+- A directory that ever held a whiteout carries a flag in the top bit
+  of its generation number.  `rmdir` of a directory with entries fails
+  at once without it, and with it scans for entries that are not
+  whiteouts, then frees the whiteouts with the directory.
+
+## Mounting, changing limits, unmounting
+
+`tmpfs_mount()` (`tmpfs_vfsops.c`) takes the size and node limits and
+the root's owner, group and mode from mount_tmpfs(8), creates the root
+directory, and sets the mount's flags (`IMNT_MPSAFE`,
+`IMNT_SHRLOOKUP`, `IMNT_NCLOOKUP`, `IMNT_CAN_RWTORO`).
+
+A remount (`mount -u`) may change:
+
+- the size limit, to any value above what is in use
+  (`tmpfs_mntmem_set()`, `EBUSY` otherwise);
+- the node limit, to any value not below the number of nodes;
+- read-write to read-only, after closing files open for writing
+  (`vflush()` with `WRITECLOSE`, and `FORCECLOSE` with `-f`);
+- the root's owner, group and mode.
+
+`tmpfs_unmount()` flushes the vnodes (`vflush()`), then frees
+everything in two rounds over `tm_nodes`: first every directory's
+entries, detached and freed, then every node, which detaches a regular
+file's anonymous object and with it its pages and swap slots.  The
+memory and node counters reach zero at the end.
+
+## Compared with FreeBSD
+
+FreeBSD's tmpfs (`sys/fs/tmpfs`) has the same structure, with three
+differences:
+
+- **Directories** are red-black trees keyed by a 32-bit FNV hash of
+  the name, with colliding names in a list under the tree node; a
+  lookup is logarithmic in the directory's size.  The readdir cookie
+  is the hash itself, with flags for collisions, instead of a sequence
+  number drawn per entry.
+- **Pages**: a regular file's vnode uses the node's swap-backed object
+  as its own VM object (`v_object`), through a pager type of its own
+  that derives from the swap pager.  NetBSD keeps the vnode's object
+  separate, shares its lock with the anonymous object and passes page
+  requests on to it.
+- **Extended attributes** are supported, with a separate memory limit.
+
 ## Locks
 
 | Lock | Protects |
@@ -156,12 +351,21 @@ in it); the other locks are taken under them and held briefly.
    the same step.
 4. Data lives only in the anonymous object: anything that must survive
    (dirty state, swap slots) must stay there, never in the vnode.
+5. A directory's size is its number of entries times the size of an
+   entry, whiteouts included; `.` and `..` are not entries.
+6. Shrinking a file frees the pages and drops the swap slots past the
+   new end in the same step, and returns their charge.
+7. A node's generation is never zero while it lives, and its top bit
+   is the directory's whiteout flag, not part of the generation.
 
 ## Source pointers
 
 - `sys/fs/tmpfs/tmpfs.h` (structures), `tmpfs_subr.c` (nodes,
   directories, resizing, times), `tmpfs_vnops.c`, `tmpfs_vfsops.c`,
   `tmpfs_mem.c` (accounting), `tmpfs_rename.c`, `TODO`
-- `sys/uvm/uvm_aobj.c` (anonymous objects)
+- `sys/uvm/uvm_aobj.c` (anonymous objects, swap slots),
+  `sys/uvm/uvm_pdaemon.c` (page-out)
+- `sys/kern/vfs_cache.c` (`cache_lookup`, `cache_lookup_linked`,
+  `cache_enter_id`)
 - mount_tmpfs(8)
 - `tests/fs/tmpfs/`

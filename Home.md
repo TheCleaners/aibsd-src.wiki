@@ -126,7 +126,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    lock that is the transaction, records, the order of a commit, the
    tail, replay.
 8. [tmpfs](tmpfs) [written] — a file system in memory, on anonymous UVM
-   objects.
+   objects: nodes and directories, creating and looking up a file,
+   accounting, where a file's pages live (memory or swap), whiteouts,
+   remounting and unmounting, FreeBSD's design for comparison.
 9. [The NFS client](The-NFS-client) [written] — mounts and transfer
    sizes, the nfsnode, attribute and access caches, close-to-open
    consistency, names and directories, `nfsiod`, unstable writes and
