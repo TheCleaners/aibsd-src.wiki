@@ -85,7 +85,7 @@ learned in [the source map](Source-map) as you go.
 - Headers in `sys/external/bsd/drm2/include/linux/` (`sched.h`,
   `pid.h`): Linux's field and function names; functions renamed to
   `linux_*` with `#define`s so they cannot clash with NetBSD symbols.
-- The implementation in `sys/external/bsd/drm2/linux/linux_sched.c`,
+- The implementation in `sys/external/bsd/drm2/linux/linux_task.c`,
   a BSD licence header, and a comment at the top explaining the
   design and its limits.
 - Register it: `linux/files.drmkms_linux` (kernel builds),
@@ -157,3 +157,40 @@ kernel can honestly do (here: creating a writeback connector fails
 with `-ENODEV`, and the job functions assert they are unreachable —
 see the [stub policy](DRM-integration#stub-policy)); probe the
 callers again.
+
+## A third example: a structure both systems name
+
+Linux and NetBSD both have a `struct file`, and they are different
+structures; `struct device` is the same case.  Linux code must see
+Linux's, and the NetBSD kernel code it calls must keep seeing NetBSD's.
+The steps, as done for files (FreeBSD's LinuxKPI solves the same
+problem with its `struct linux_file`):
+
+1. **Find who uses the NetBSD name in code that Linux files will
+   include**: here `<sys/file.h>`, `<sys/filedesc.h>` and
+   `<sys/vnode.h>` declare functions and inlines on `struct file`.
+2. **Write a wrapper header** (`<linux/file_netbsd.h>`) that includes
+   those NetBSD headers first, so they are parsed with the NetBSD
+   meaning, and then renames the token: `#define file linux_file`.
+   NetBSD's structure stays reachable under its typedef, `file_t`,
+   which `<sys/file.h>` defined before the rename.
+3. **Force-include the wrapper** for every Linux source file, as
+   Kbuild force-includes its own headers: a `-include` line in
+   `sys/external/bsd/drm2/drm/files.drmkms` for kernels and in
+   `sys/modules/drmkms/Makefile.inc` for modules.  The rename then
+   holds from the first line, before any Linux header can mention the
+   name.
+4. **Give the Linux structure Linux's fields and lifetime**
+   (`linux_file.c`: its own reference count, `f_op`, `private_data`,
+   an inode), and **join the two at the edges only**: a descriptor
+   holds a NetBSD `file_t` whose operations call the Linux
+   `file_operations`, and `fd_install` is where one meets the other.
+5. **Test both meanings**: a test that goes through NetBSD's
+   descriptor operations into the Linux ones (`tests/dev/drm/t_linux_file`).
+
+The wrapper also is the place for names the NetBSD headers drag in
+that collide with plain words in Linux code: in kernels with options
+such as `COMPAT_43` or `MODULAR`, `<sys/ioctl.h>` brings in the 4.3BSD
+terminal flags of `<sys/ioctl_compat.h>`, among them `RAW`, which
+nouveau uses as an enum member, so the wrapper undefines them.
+

@@ -297,7 +297,8 @@ Standards in libc and its headers:
 3. [GPU drivers: lessons from amdgpu](GPU-drivers-lessons-from-amdgpu)
    [written]
 4. [Tutorial: porting a Linux API](Tutorial-porting-a-Linux-API)
-   [written] — one piece of work, end to end.
+   [written] — one piece of work, end to end; a GPL-shadowed header;
+   a structure both systems name.
 
 ## E. Building and testing
 
