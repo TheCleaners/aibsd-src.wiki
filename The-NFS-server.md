@@ -348,7 +348,8 @@ The server therefore remembers recent requests (Juszczak 1989, cited in
   (`nfsv2_repstat[]`), an mbuf copy of the whole reply otherwise.
 - **Size**: at most 64 entries (`NFSRVCACHESIZ`) on an LRU list; when
   it is full, the oldest entry is reused.  Entries have no timeout and
-  are dropped when the last nfsd exits.
+  are dropped when the last nfsd exits
+  ([Backlog](Backlog#netbsd-core-changes) row 164).
 - **Locking**: `nfsrv_reqcache_lock` covers the hash and the list;
   `RC_G_LOCKED` marks an entry that one nfsd is reading or changing, and
   others wait on its `rc_cv`.  Two nfsds that miss on the same request at
@@ -408,7 +409,8 @@ from many threads.
   flock(2) lock for each request; the range the client asked for is
   recorded and reported back, but two clients locking different ranges
   of one file exclude each other.  FreeBSD serves NLM in the kernel
-  (`sys/nlm/`) with byte-range locks through `VOP_ADVLOCK()`.
+  (`sys/nlm/`) with byte-range locks through `VOP_ADVLOCK()`
+  ([Backlog](Backlog#netbsd-core-changes) row 165).
 
 ## Tests
 
