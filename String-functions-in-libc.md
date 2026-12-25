@@ -8,7 +8,7 @@ byte at a time: they read 8 or 16 bytes per step.  Doing that inside
 the contract of a C function takes some care, because a string's
 length is not known in advance and the bytes beyond it may belong to
 someone else.  This chapter covers how the fast versions stay within
-the rules, the rules a caller must keep, and how the tests check both.
+the rules, which ports have them, the rules a caller must keep, and how the tests check both.
 
 ## Reading past the end without faulting
 
@@ -73,6 +73,44 @@ hidden.
   function with six integer and eight double arguments for the first
   time and checks they all arrive
   ([The dynamic linker](The-dynamic-linker)).
+
+## How a port's version replaces the C one
+
+libc lists every string function under its C name
+(`lib/libc/string/Makefile.inc`).  A port puts assembly versions in
+`common/lib/libc/arch/<cpu>/string/` or in its own
+`lib/libc/arch/<arch>/string/`, and the build adds those directories to
+make's search path; an assembly file wins over the C file of the same
+name, and `lib/libc/Makefile` takes the C file out of the source list
+when a port's makefile names the `.S` file itself.  Whatever a port
+leaves out is compiled from the portable C in
+`common/lib/libc/string/`.  The kernel's libkern searches the same
+`common/lib/libc` directories, so assembly there serves both; amd64's
+SSE2 versions live in libc's own directory for that reason.
+
+| Port | Assembly versions | How they work |
+|---|---|---|
+| amd64 | most of `<string.h>` | SSE2, 16 bytes per step ([above](#amd64-the-sse2-versions-aibsd)) |
+| aarch64 | `memcpy`, `memmove` and `bcopy` (one file, `bcopy.S`), `memset`, `memcmp`, `strlen`, `strnlen`, `strcat` | integer registers: 8 bytes per step for the searches, pairs of registers (`ldp`/`stp`) for copies; `memset` with zero clears whole cache blocks with `dc zva` when the system allows it (`DCZID_EL0`) |
+| 32-bit Arm | `memcpy`, `memmove`, `memset`, `memcmp`, `strcpy`, `strlcpy`, `strncpy`, `strcat`, `strlcat`, `strcmp`, `strncmp`, `strlen`, `strnlen`, `strchr`, `strrchr` | integer registers: a word per step for the searches, several registers per load and store (`ldm`/`stm`) for copies; NEON versions of some exist in the tree but are not the default |
+| i386 | `memchr`, `memcpy`, `memmove`, `memset`, `strcat`, `strchr`, `strcmp`, `strcpy`, `strlen`, `strrchr`, `strncmp`, `swab` | the searches and string copies 4 bytes per step with the zero-byte test; `memcpy` and `memset` with `rep movsl`/`rep stosl` |
+| riscv64 | none | the portable C: `memcpy`, `memmove` and `memset` work a `long` at a time once aligned, `memcmp` when both pointers are aligned; `strlen`, `strcmp` and the searches a byte at a time |
+
+The word-at-a-time versions keep the same rules as the SSE2 ones: wide
+reads aligned to their size, bytes before the string masked so they
+cannot match, and the end of a bounded area checked for wrapping
+(aarch64's `strnlen` sets the end to the top of the address space when
+`s + maxlen` carries).  The zero-byte test flags the least significant zero
+byte exactly, but a borrow can also flag a byte above a zero one.  In a
+word loaded in little-endian order the least significant byte comes
+first in memory, so the lowest flag is the first NUL; the big-endian
+aarch64 build therefore reverses each word it loads (`rev`) before the
+test.
+
+FreeBSD's arm64 libc takes most of its string functions from Arm's
+optimized-routines, with Advanced SIMD (NEON) versions of `memchr`,
+`strlen`, `strchr` and others, and picks `memcpy` and `memset` at run
+time (`lib/libc/aarch64/string/` in FreeBSD's tree).
 
 ## Rules for callers
 
@@ -141,7 +179,12 @@ function with a simple byte-at-a-time model:
   `simd/amd64_archlevel.h`, `simd/*.S`, `*_simd.c`
 - `common/lib/libc/arch/x86_64/string/` (integer versions: kernel and
   dynamic linker)
-- `common/lib/libc/arch/arm/string/`
+- `common/lib/libc/arch/aarch64/string/`,
+  `common/lib/libc/arch/arm/string/`,
+  `lib/libc/arch/arm/string/Makefile.inc`,
+  `common/lib/libc/arch/i386/string/`, `lib/libc/arch/i386/string/`
+- `common/lib/libc/string/` (the portable C), `lib/libc/Makefile`
+  (which C files a port's assembly replaces)
 - `libexec/ld.elf_so/arch/x86_64/Makefile.inc`
 - `tests/lib/libc/string/t_string_random.c`,
   `tests/libexec/ld.elf_so/t_lazy_args.c`

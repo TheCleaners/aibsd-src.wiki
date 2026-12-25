@@ -273,8 +273,8 @@ Floating point and bits in libc and libm, the numerical craft:
 Standards in libc and its headers:
 
 18. [String functions in libc](String-functions-in-libc) [written] —
-    reading past the end without faulting, amd64's SSE2 versions, no
-    overlapping copies, huge sizes and the bytes after a string.
+    reading past the end without faulting, amd64's SSE2 versions, what
+    each port has in assembly, no overlapping copies, huge sizes and the bytes after a string.
 19. [Regular expressions in libc](Regular-expressions-in-libc)
     [written] — TRE behind `regcomp`, the required-literal prefilter,
     the rule for what POSIX leaves undefined.
