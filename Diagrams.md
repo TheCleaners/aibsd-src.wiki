@@ -160,6 +160,7 @@ interrupts come back up to the scheduler.  Each box opens into the level
 - [Which tables decide where a PCI function's INTx pin interrupts on x86](PCI#intx-on-x86-from-a-pin-to-a-vector)
 - [Which side owns which queue when a key is typed into a pseudo-terminal](Terminals-and-pseudo-terminals#pseudo-terminals)
 - [What happens to an open disk, with a read in progress, when its driver detaches](Disks-partitions-and-wedges#opening-closing-and-taking-a-disk-away)
+- [When does a woken thread get a CPU, and who tells that CPU](Time-timers-and-scheduling#from-a-wakeup-to-running)
 - [The first call through a PLT entry (x86_64)](The-dynamic-linker#lazy-binding-and-the-plt)
 
 **Level 4.**

@@ -766,6 +766,113 @@ if a switch is wanted (`ci_want_resched`), and costs a load otherwise.
 The Linux workqueue thread does (`linux_work.c`); the work-queue models
 cover the yield, which happens with the queue's lock free.
 
+### From a wakeup to running
+
+A wakeup (`cv_signal()`, `cv_broadcast()`, a timeout, a signal) ends
+in `sleepq_remove()` (`sys/kern/kern_sleepq.c`), with the sleep queue
+and the LWP locked:
+
+1. The LWP leaves the sleep queue, and its wait channel and sleep
+   object are cleared.
+2. If it is stopped or suspended, it stays so: whoever stopped it sets
+   it running again.
+3. If it is still on its CPU (`LP_RUNNING`: it has queued itself and
+   not yet finished switching away), it is only marked `LSONPROC`, and
+   its own `mi_switch()` takes it as a preemption and keeps it runnable.
+4. Otherwise the scheduler's wake hook runs (for SCHED_4BSD, the batch
+   decay of a long sleep), `sched_takecpu()` picks a CPU (see
+   [Placement](#placement-and-migration)), and under that CPU's
+   `spc_mutex` the LWP becomes `LSRUN`, goes on the run queue at its
+   boosted priority, and `sched_resched_lwp()` compares that priority
+   with what the CPU runs.
+
+What the CPU is then asked to do depends on what it runs
+(`sched_resched_cpu()`, `cpu_need_resched()` on x86):
+
+| The target CPU runs | Request in `ci_want_resched` | How it learns of it |
+|---|---|---|
+| its idle LWP | `RESCHED_IDLE` | the store itself, when it waits in `mwait` on that word; otherwise an IPI |
+| something of lower priority, below `kern.sched.kpreempt_pri` | `RESCHED_UPREEMPT` | an AST (an IPI if remote); the switch happens on the way back to user mode |
+| something of lower priority, at least `kpreempt_pri`, on a port with kernel preemption | `RESCHED_KPREEMPT` | an IPI that triggers the preemption soft interrupt (`SIR_PREEMPT`), or that soft interrupt directly if local |
+| something of equal or higher priority | nothing | the LWP waits its turn on the queue |
+
+```mermaid
+sequenceDiagram
+  %% level: 3. Parent: reaching another CPU, which mechanism runs on top of which (Execution contexts and deferred work). Children: none.
+  %% code: sys/kern/kern_condvar.c cv_wakeup_one; sys/kern/kern_sleepq.c sleepq_remove; sys/kern/kern_runq.c sched_takecpu, sched_enqueue, sched_resched_lwp, sched_resched_cpu; sys/arch/x86/x86/x86_machdep.c cpu_need_resched; sys/kern/kern_idle.c idle_loop; sys/kern/kern_synch.c mi_switch, nextlwp, kpreempt
+  participant W as waker, CPU A
+  participant Q as CPU B's run queue
+  participant B as CPU B
+  participant T as woken LWP
+  W->>W: cv_signal(): sleep queue locked, sleepq_remove()
+  W->>Q: sched_takecpu() chooses B, spc_mutex of B, LSRUN, sched_enqueue()
+  W->>B: sched_resched_lwp(): priority above what B runs?
+  alt B is idle
+    W->>B: RESCHED_IDLE stored, mwait wakes (or an IPI)
+    B->>B: idle_loop() sees work, mi_switch()
+  else B runs a time-sharing thread
+    W->>B: RESCHED_UPREEMPT, AST by IPI
+    B->>B: on the way to user mode: preempt(), mi_switch()
+  else priority at least kpreempt_pri (x86)
+    W->>B: RESCHED_KPREEMPT, IPI, SIR_PREEMPT pending
+    B->>B: at the next point allowed: kpreempt(), mi_switch()
+  end
+  B->>Q: nextlwp(): head of the highest list, request cleared
+  B->>T: cpu_switchto()
+  T->>T: releases the previous LWP's lock, returns from its sleep
+```
+
+*Level 3 ([diagrams](Diagrams)).  When does a woken thread get a CPU,
+and who tells that CPU?*  The waker only queues the LWP and leaves a
+request; the target CPU switches at its own next safe point, which
+depends on what it was running.
+
+### Kernel preemption, step by step (x86)
+
+Kernel preemption is a request that waits for a point where switching
+is safe:
+
+1. `sched_resched_cpu()` sets `DOPREEMPT_ACTIVE` in the running LWP's
+   `l_dopreempt` and `RESCHED_KPREEMPT` in the CPU's request word.
+2. The CPU gets the preemption soft interrupt pending (`SIR_PREEMPT`,
+   through `X86_IPI_KPREEMPT` from another CPU).  It runs at
+   `IPL_PREEMPT`, just above `IPL_NONE`, so it is taken only when the
+   CPU's IPL drops to nothing, that is when no spin mutex is held.
+3. The preemption is also tried where code ends a section that forbade
+   it: `kpreempt_enable()` when the count reaches zero, and the release
+   of the kernel lock.
+4. `kpreempt()` (`sys/kern/kern_synch.c`) switches unless one of these
+   holds, and then defers, counting why: preemption disabled
+   (`kpreempt_disable()`, `l_nopreempt`), the kernel lock held or
+   wanted on this CPU, the IPL raised (the soft interrupt is triggered
+   again, to run when it drops); a soft interrupt thread is never
+   preempted.  Otherwise it marks the LWP preempting and calls
+   `mi_switch()`, which puts it back on its run queue as `LSRUN`.
+
+Holding an adaptive mutex does not stop preemption: a thread that wants
+the mutex sees its owner off its CPU and sleeps on the turnstile
+instead of spinning, and lends its priority to the owner
+([turnstiles](LWPs-their-locks-and-sleep-queues#turnstiles)).
+`vmstat -e | grep kpreempt` shows the immediate preemptions and the
+deferrals by reason.
+
+### The knobs
+
+| sysctl | Default | Meaning |
+|---|---|---|
+| `kern.sched.name` | `4.4BSD` | the policy compiled in (SCHED_4BSD) |
+| `kern.sched.rtts` | 100 ms | the round-robin quantum of `SCHED_RR` and of time-sharing turns |
+| `kern.sched.kpreempt_pri` | 128 where the port has kernel preemption (0 in `DEBUG` kernels), else 1000 (never) | lowest priority that preempts kernel code |
+| `kern.sched.cacheht_time` | 10 ms | an LWP that ran more recently is cache-hot: it stays on its CPU, and gentle stealing leaves it |
+| `kern.sched.skim_interval` | 10 ms | how often an idle CPU looks beyond its own core for work |
+| `kern.sched.min_catch` | 1 | how many migratable LWPs a queue must hold before a gentle thief takes one |
+| `kern.sched.timesoftints` | 0 | charge soft interrupt threads with their CPU time |
+
+Stealing (`sched_catchlwp()`) takes the highest-priority LWP that may
+migrate: not bound, allowed on the thief by its affinity, in the same
+processor set, and, unless the thief is a first-class CPU robbing a
+second-class one, not cache-hot.
+
 ### Placement and migration
 
 Where a waking LWP runs is decided in `sched_takecpu()`

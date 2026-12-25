@@ -51,7 +51,9 @@ only).  The project's plans are kept apart, under [Project](#project).
    Linux tasks.
 4. [Time, timers and scheduling](Time-timers-and-scheduling) [written]
    — timecounters, clock interrupts, the tick and idle CPUs without
-   one, callouts, sleeping with a timeout, user timers, the scheduler.
+   one, callouts, sleeping with a timeout, user timers, the scheduler:
+   run queues, priorities, from a wakeup to running, kernel preemption,
+   placement, stealing, the idle loop and the knobs.
 5. [Clocks and timecounters](Clocks-and-timecounters) [written] — the
    clocks programs see, counters and their qualities, the TSC, the
    real-time clock, steps, slews and the NTP discipline.
